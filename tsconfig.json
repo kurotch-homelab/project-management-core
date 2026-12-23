@@ -16,6 +16,7 @@
   "include": [
     "apps/*/src",
     "packages/*/src",
+    "packages/core-server/contracts/index.ts",
     "packages/*/test"
   ]
 }
