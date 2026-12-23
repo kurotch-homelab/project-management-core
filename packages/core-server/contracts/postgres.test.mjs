@@ -6,6 +6,7 @@ import test from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { Pool } from "pg";
 import { createMonthlyContractStore, ContractStoreError } from "./index.ts";
+import ids from "../../../spec/v1/examples/contracts/id-boundaries.json" with { type: "json" };
 import update from "../../../spec/v1/examples/contracts/update.json" with { type: "json" };
 import saved from "../../../spec/v1/examples/contracts/saved.json" with { type: "json" };
 import rejections from "../../../spec/v1/examples/contracts/rejections.json" with { type: "json" };
@@ -45,6 +46,14 @@ async function race(pool, stores, requests) {
   } finally {
     gate.release(true); // Disconnecting also releases the gate if an assertion failed.
   }
+}
+
+async function checkMaximumVersion(store, contract) {
+  assert.deepEqual(await store.read(scope, contract), contract);
+  const change = { ...contract, minimumSeconds: null, maximumSeconds: 1 };
+  await assert.rejects(store.save(scope, change), { code: "invalidInput" });
+  await assert.rejects(store.save(scope, { ...change, version: contract.version - 1 }), { code: "versionConflict" });
+  assert.deepEqual(await store.read(scope, contract), contract);
 }
 
 test("monthly contracts in an isolated PostgreSQL cluster", async t => {
@@ -116,6 +125,31 @@ test("monthly contracts in an isolated PostgreSQL cluster", async t => {
       assert.deepEqual(await store.read(scope, saved), saved);
     });
 
+    await t.test("valid ID characters round-trip unchanged in all four key columns", async () => {
+      for (const id of ids.accepted) {
+        const owner = { connectionId: id, organizationId: id, memberId: id };
+        const input = { ...first, clientId: id };
+        const expected = { ...input, version: 1 };
+        assert.deepEqual(await store.save(owner, input), expected);
+        assert.deepEqual(await store.read(owner, input), expected);
+        const stored = await admin.query(
+          "SELECT connection_id, organization_id, member_id, client_id FROM public.monthly_contracts WHERE client_id = $1",
+          [id],
+        );
+        assert.deepEqual(stored.rows, [{ connection_id: id, organization_id: id, member_id: id, client_id: id }]);
+      }
+    });
+
+    const final = { ...first, clientId: "last-version", minimumSeconds: 0, maximumSeconds: 0, version: Number.MAX_SAFE_INTEGER };
+    await t.test("the last representable update succeeds exactly once", async () => {
+      await store.save(scope, { ...first, clientId: final.clientId });
+      const previous = final.version - 1;
+      const seed = await admin.query("UPDATE public.monthly_contracts SET version = $1 WHERE client_id = $2", [previous, final.clientId]);
+      assert.equal(seed.rowCount, 1);
+      assert.deepEqual(await store.save(scope, { ...final, version: previous }), final);
+      await checkMaximumVersion(store, final);
+    });
+
     const racing = { ...first, clientId: "race" };
     let winner;
     await t.test("two concurrent creates and two updates from the winning version", async () => {
@@ -134,6 +168,7 @@ test("monthly contracts in an isolated PostgreSQL cluster", async t => {
       run("createdb", "recovered");
       run("pg_restore", "--single-transaction", "-d", "recovered", dir + "/updated.dump");
       const recovered = storeFor("recovered");
+      await checkMaximumVersion(recovered, final);
       for (const [owner, row] of [[scope, saved], [scope, winner], ...rows]) {
         assert.deepEqual(await recovered.read(owner, row), row);
       }

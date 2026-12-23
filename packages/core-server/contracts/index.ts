@@ -37,7 +37,7 @@ export class ContractStoreError extends Error {
 
 function contractKey(scope: ContractScope, { clientId, month }: ClientMonth) {
   const { connectionId, organizationId, memberId } = scope;
-  if (![connectionId, organizationId, memberId, clientId].every(id => typeof id === "string" && id.length > 0)
+  if (![connectionId, organizationId, memberId, clientId].every(id => typeof id === "string" && id.length > 0 && !id.includes("\0"))
     || typeof month !== "string" || !/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw new ContractStoreError("invalidInput");
   }
@@ -77,7 +77,7 @@ export function createMonthlyContractStore(pool: Pool) {
     async save(scope: ContractScope, contract: VersionedContract): Promise<VersionedContract> {
       const key = contractKey(scope, contract);
       const { minimumSeconds, maximumSeconds, version } = contract;
-      if (!isNonNegativeInteger(version)
+      if (!isNonNegativeInteger(version) || version === Number.MAX_SAFE_INTEGER
         || (minimumSeconds !== null && !isNonNegativeInteger(minimumSeconds))
         || (maximumSeconds !== null && !isNonNegativeInteger(maximumSeconds))
         || (minimumSeconds !== null && maximumSeconds !== null && minimumSeconds > maximumSeconds)) {
@@ -88,8 +88,7 @@ export function createMonthlyContractStore(pool: Pool) {
         ? db.insertInto("monthlyContracts").values({ ...key, ...limits, version: 1 })
           .onConflict(conflict => conflict.doNothing()).returning(fields)
         : db.updateTable("monthlyContracts").set({ ...limits, version: version + 1 })
-          .where(eb => eb.and(key)).where("version", "=", String(version))
-          .where("version", "<", String(Number.MAX_SAFE_INTEGER)).returning(fields);
+          .where(eb => eb.and(key)).where("version", "=", String(version)).returning(fields);
       const row = await write.executeTakeFirst();
       if (!row) throw new ContractStoreError("versionConflict");
       return toContract(row);
