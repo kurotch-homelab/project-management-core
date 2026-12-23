@@ -4,11 +4,17 @@
 
 ## WebとAPI
 
-TypeScript、Node.js 26 LTS、npm workspacesを候補とする。React、Vite、Cloudscapeで描画するWebとHonoのAPIを同じ版で配布する。契約の保存にはPostgreSQLとKyselyを使う案。
+初期構成は Node.js 24.22.3 LTS、npm 11.19.1 の workspaces、TypeScript 6.0.3 を使う。Web は React 19.3.1、Vite 8.4.5、Cloudscape Components 3.0.1442 と Global Styles 1.0.73 でビルドし、Hono 5.0.5 とその Node アダプター 2.1.13 が Web と API を同じポートで配信する。直接・間接依存の版はルートの `package-lock.json` に記録する。契約の保存にはPostgreSQLとKyselyを使う案。
 
 - `apps/web`と`apps/server`で起動と機能登録を行う。再利用する実装は`packages/core-web`と`packages/core-server`、時間の計算は`packages/domain`に置く。
 - `spec/v1`にOpenAPI 3.1、JSON Schema、合成データと期待値を置く。生成した型でWebとAPIをビルドし、実行時にも不正な入力を拒否できるか確認する。
 - 形式の変更では受信側で旧形式を読み取れるようにしてから送信側を切り替える。DBの変更は列やテーブルの追加から始める。
+
+### 起動構成の検証
+
+[初回の起動手順](../../README.md#web-と-api-を起動する)に沿って依存をインストールする。その後は `npm run typecheck`、`npm test`、`npm run build`、`npm start` をオフラインで実行できる。API 試験は初期状態の `GET /api/health`、未定義パス、書き込み要求を確認する。
+
+実ブラウザー試験では、事前に `npx playwright-core install chromium` で Chromium を用意する。Linux では Chromium が必要とする共有ライブラリと日本語フォントも用意する。既存の Chromium を使う場合は実行ファイルのパスを `CHROMIUM_PATH` に指定する。ビルド後に `npm run test:browser` を実行すると試験用サーバーが自動で起動する。幅1280px（ライト）と幅375px（ダーク）で外部へのリクエストを拒否し、一覧の1行、API の応答、取得失敗からのキーボードでの再確認を試す。
 
 ## 最初に合意する入出力
 

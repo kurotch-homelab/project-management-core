@@ -1,0 +1,10 @@
+{
+  "name": "@project-management/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hono/node-server": "2.1.13",
+    "@project-management/core-server": "0.1.0"
+  }
+}
