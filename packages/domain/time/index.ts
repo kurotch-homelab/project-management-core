@@ -32,13 +32,26 @@ function parseInstant(value: string) {
   return instant;
 }
 
+function sameInstant(a: string | null, b: string | null) {
+  return a === b || (a !== null && b !== null && Temporal.Instant.compare(a, b) === 0);
+}
+
+function sameEntry(a: TimeEntry, b: TimeEntry) {
+  return a.memberId === b.memberId && a.projectId === b.projectId && a.kind === b.kind &&
+    (a.billable ?? null) === (b.billable ?? null) && sameInstant(a.start, b.start) && sameInstant(a.end, b.end);
+}
+
 function billableIntervals(entries: readonly TimeEntry[], memberId: string, asOf: number) {
-  const seen = new Set<string>();
+  const seen = new Map<string, TimeEntry>();
   const intervals: { start: number; end: number }[] = [];
   for (const entry of entries) {
+    const previous = seen.get(entry.id);
+    if (previous) {
+      if (!sameEntry(previous, entry)) throw new RangeError("Conflicting records for the same time entry ID");
+      continue;
+    }
+    seen.set(entry.id, entry);
     if (entry.memberId !== memberId || entry.kind !== "work" || entry.billable !== true) continue;
-    if (seen.has(entry.id)) continue;
-    seen.add(entry.id);
 
     const start = parseInstant(entry.start).epochMilliseconds / 1000;
     let end = asOf;
@@ -52,19 +65,47 @@ function billableIntervals(entries: readonly TimeEntry[], memberId: string, asOf
   return intervals;
 }
 
+function offsetSegments(firstDate: Temporal.PlainDate, snapshot: Temporal.ZonedDateTime) {
+  // Every UTC offset is shorter than a day. This instant precedes every occurrence of firstDate.
+  let start = firstDate.subtract({ days: 1 }).toZonedDateTime("UTC").withTimeZone(snapshot.timeZoneId);
+  const segments: { start: number; end: number; offset: number }[] = [];
+  while (start.epochMilliseconds < snapshot.epochMilliseconds) {
+    const transition = start.getTimeZoneTransition("next");
+    const end = transition && transition.epochMilliseconds < snapshot.epochMilliseconds ? transition : snapshot;
+    segments.push({
+      start: start.epochMilliseconds / 1000,
+      end: end.epochMilliseconds / 1000,
+      offset: start.offsetNanoseconds / 1_000_000_000,
+    });
+    start = end;
+  }
+  return segments;
+}
+
 /** Entries are normalized records from one organization and connection. */
 export function summarizeBillableTime(context: TimeContext, entries: readonly TimeEntry[]) {
-  const asOf = parseInstant(context.asOf);
-  const today = asOf.toZonedDateTimeISO(context.timeZone).toPlainDate();
+  const asOf = parseInstant(context.asOf).toZonedDateTimeISO(context.timeZone);
+  const today = asOf.toPlainDate();
+  const daysSinceWeekStart = (today.dayOfWeek - isoWeekday[context.weekStartsOn] + 7) % 7;
+  const weekStart = today.subtract({ days: daysSinceWeekStart });
+  const monthStart = today.with({ day: 1 });
+  const firstDate = Temporal.PlainDate.compare(weekStart, monthStart) < 0 ? weekStart : monthStart;
+  const segments = offsetSegments(firstDate, asOf);
   const intervals = billableIntervals(entries, context.memberId, asOf.epochMilliseconds / 1000);
 
   function summarizePeriod(startDate: Temporal.PlainDate, days: number) {
     const endDateExclusive = startDate.add({ days });
-    const start = startDate.toZonedDateTime(context.timeZone).epochMilliseconds / 1000;
-    const end = endDateExclusive.toZonedDateTime(context.timeZone).epochMilliseconds / 1000;
+    // Encode wall-clock midnights on the same scale, then translate them by each segment's offset.
+    const localStart = startDate.toZonedDateTime("UTC").epochMilliseconds / 1000;
+    const localEnd = endDateExclusive.toZonedDateTime("UTC").epochMilliseconds / 1000;
     let actualSeconds = 0;
-    for (const interval of intervals) {
-      actualSeconds += Math.max(0, Math.min(end, interval.end) - Math.max(start, interval.start));
+    for (const segment of segments) {
+      const start = Math.max(segment.start, localStart - segment.offset);
+      const end = Math.min(segment.end, localEnd - segment.offset);
+      if (end <= start) continue;
+      for (const interval of intervals) {
+        actualSeconds += Math.max(0, Math.min(end, interval.end) - Math.max(start, interval.start));
+      }
     }
     const baselineSeconds = days * baselineSecondsPerDay;
     return {
@@ -76,10 +117,9 @@ export function summarizeBillableTime(context: TimeContext, entries: readonly Ti
     };
   }
 
-  const daysSinceWeekStart = (today.dayOfWeek - isoWeekday[context.weekStartsOn] + 7) % 7;
   return {
     today: summarizePeriod(today, 1),
-    week: summarizePeriod(today.subtract({ days: daysSinceWeekStart }), 7),
-    month: summarizePeriod(today.with({ day: 1 }), today.daysInMonth),
+    week: summarizePeriod(weekStart, 7),
+    month: summarizePeriod(monthStart, today.daysInMonth),
   };
 }

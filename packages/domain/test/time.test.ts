@@ -58,6 +58,51 @@ test("a week spanning February and March clips intervals at the local boundaries
   assert.equal(periods.today.actualSeconds, 2);
 });
 
+test("equivalent records count once, while conflicting copies of an ID fail in either order", () => {
+  const running = work("same-id", "2025-12-24T09:00:00Z", null);
+  const finished = { ...running, end: "2025-12-24T10:00:00Z" };
+  const same = { ...finished, start: "2025-12-24T18:00:00+09:00", end: "2025-12-24T19:00:00+09:00" };
+  assert.equal(summarizeBillableTime(context, [finished, same]).today.actualSeconds, 3600);
+  for (const conflicting of [
+    running, { ...finished, start: "2025-12-24T08:00:00Z" }, { ...finished, projectId: "other" },
+    { ...finished, billable: false }, { ...finished, kind: "break" as const }, { ...finished, memberId: "other" },
+  ]) {
+    for (const entries of [[conflicting, finished], [finished, conflicting]]) {
+      assert.throws(() => summarizeBillableTime(context, entries), /Conflicting records for the same time entry ID/);
+    }
+  }
+});
+
+test("a rollback across midnight counts only the portions on the selected day, week and month", () => {
+  const settings: TimeContext = {
+    ...context, timeZone: "America/St_Johns", weekStartsOn: "sunday", asOf: "2009-11-01T04:30:00Z",
+  };
+  // At 02:31Z, Nov 1 00:01 rolls back to Oct 31 23:01. Nov 1 resumes at 03:30Z.
+  for (const [start, end, seconds] of [
+    ["02:32:00", "02:33:00", 0],
+    ["02:30:00", "02:31:00", 60],
+    ["02:30:50", "02:31:10", 10],
+    ["03:29:50", "03:30:10", 10],
+    ["02:29:58", "03:30:03", 63],
+  ] as const) {
+    const entry = work("rollback", `2009-11-01T${start}Z`, `2009-11-01T${end}Z`);
+    const periods = summarizeBillableTime(settings, [entry]);
+    for (const period of Object.values(periods)) {
+      assert.equal(period.startDate, "2009-11-01");
+      assert.equal(period.actualSeconds, seconds);
+    }
+  }
+
+  const october = summarizeBillableTime({ ...settings, asOf: "2009-11-01T02:32:30Z" }, [
+    work("running", "2009-11-01T02:29:58Z", null),
+  ]);
+  assert.equal(october.today.startDate, "2009-10-31");
+  for (const period of Object.values(october)) {
+    assert.equal(period.endDateExclusive, "2009-11-01");
+    assert.equal(period.actualSeconds, 92); // Two seconds before midnight and 90 after the rollback.
+  }
+});
+
 test("February uses its full calendar length, including a leap day", () => {
   for (const [year, days] of [[2024, 29], [2025, 28]]) {
     const asOf = `${year}-02-01T00:00:00+09:00`;

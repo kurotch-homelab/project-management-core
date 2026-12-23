@@ -3,10 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "files": ["dist/**/*.js", "dist/**/*.d.ts"],
   "exports": {
     "./time": {
-      "types": "./time/index.ts",
+      "types": "./dist/time/index.d.ts",
       "default": "./dist/time/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts/index.d.ts",
+      "default": "./dist/contracts/index.js"
     }
   },
   "dependencies": {
