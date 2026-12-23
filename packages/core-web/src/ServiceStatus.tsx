@@ -4,6 +4,8 @@ import Header from "@cloudscape-design/components/header";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
 
+const healthCheckTimeoutMs = 5_000;
+
 const statusLabels = {
   loading: "確認中",
   success: "稼働中",
@@ -16,6 +18,10 @@ export function ServiceStatus() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setStatus("error");
+    }, healthCheckTimeoutMs);
 
     async function checkHealth() {
       try {
@@ -24,14 +30,21 @@ export function ServiceStatus() {
           signal: controller.signal,
         });
         const healthy = response.ok && (await response.text()) === "ok";
-        setStatus(healthy ? "success" : "error");
+        if (!controller.signal.aborted) {
+          setStatus(healthy ? "success" : "error");
+        }
       } catch {
         if (!controller.signal.aborted) setStatus("error");
+      } finally {
+        window.clearTimeout(timeout);
       }
     }
 
     void checkHealth();
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [attempt]);
 
   function retry() {

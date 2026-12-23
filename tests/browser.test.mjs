@@ -22,6 +22,7 @@ test("the built Web serves one live API row and supports keyboard retry", { time
       const page = await browser.newPage({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
       t.after(() => page.close());
       page.setDefaultTimeout(8000);
+      await page.clock.install();
       const external = [];
       await page.route("**/*", (route) => {
         const url = new URL(route.request().url());
@@ -49,6 +50,23 @@ test("the built Web serves one live API row and supports keyboard retry", { time
       await page.unroute(health);
       await retry.press("Enter");
       await row.getByText("稼働中").waitFor();
+
+      // Hold one request past its deadline. The next check goes to the real API.
+      const held = Promise.withResolvers();
+      await page.route(health, (route) => held.resolve(route), { times: 1 });
+      await page.keyboard.press("Enter");
+      const heldRoute = await held.promise;
+      await row.getByText("確認中").waitFor();
+      await page.clock.fastForward(5_000);
+      await row.getByText("取得できません").waitFor();
+
+      const recovery = page.waitForResponse(health);
+      await page.keyboard.press("Enter");
+      assert.equal(await (await recovery).text(), "ok");
+      await row.getByText("稼働中").waitFor();
+      await heldRoute.fulfill({ status: 503, body: "" });
+      await page.clock.fastForward(5_000);
+      assert.ok(await row.getByText("稼働中").isVisible());
       assert.deepEqual(external, []);
     });
   }
