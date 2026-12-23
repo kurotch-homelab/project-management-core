@@ -56,7 +56,7 @@ export function ServiceStatus() {
     <Table
       header={
         <Header
-          variant="h1"
+          variant="h2"
           actions={<Button onClick={retry} loading={status === "loading"}>再確認</Button>}
         >
           サービスの状態
