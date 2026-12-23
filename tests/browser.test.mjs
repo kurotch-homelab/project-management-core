@@ -3,8 +3,9 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { checkBaselineDescriptions, checkCandidateReturn, checkDashboard } from "./home-dashboard.mjs";
 
-test("the built Web serves one live API row and supports keyboard retry", { timeout: 60_000 }, async (t) => {
+test("the built Web supports dashboard navigation and API recovery", { timeout: 90_000 }, async (t) => {
   const server = spawn(process.execPath, ["apps/server/dist/main.js"], {
     env: { ...process.env, PORT: "0" },
     stdio: ["ignore", "pipe", "inherit"],
@@ -17,7 +18,7 @@ test("the built Web serves one live API row and supports keyboard retry", { time
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
 
-  for (const [width, colorScheme] of [[1280, "light"], [375, "dark"]]) {
+  for (const [width, colorScheme] of [[1280, "light"], [1280, "dark"], [375, "light"], [375, "dark"]]) {
     await t.test(`viewport ${width}px (${colorScheme})`, async (t) => {
       const page = await browser.newPage({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
       t.after(() => page.close());
@@ -39,6 +40,17 @@ test("the built Web serves one live API row and supports keyboard retry", { time
       assert.equal(await row.getByRole("rowheader").textContent(), "本体 API");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+      assert.equal(await page.getByText("3h超過見込み").count(), 0);
+      const demo = page.getByRole("link", { name: "稼働デモを開く" });
+      await page.keyboard.press("Tab");
+      assert.ok(await demo.evaluate((link) => link === document.activeElement));
+      await page.keyboard.press("Enter");
+      await page.waitForURL(`${origin}/?demo`);
+      await row.getByText("稼働中").waitFor();
+      await checkDashboard(page, width);
+      await page.goBack();
+      await demo.waitFor();
+      await demo.focus();
       const retry = page.getByRole("button", { name: "再確認" });
       await page.keyboard.press("Tab");
       assert.ok(await retry.evaluate((button) => button === document.activeElement));
@@ -67,6 +79,10 @@ test("the built Web serves one live API row and supports keyboard retry", { time
       await heldRoute.fulfill({ status: 503, body: "" });
       await page.clock.fastForward(5_000);
       assert.ok(await row.getByText("稼働中").isVisible());
+
+      await page.goto(`${origin}/?demo`);
+      await t.test("focused actual buttons expose their baseline hours", () => checkBaselineDescriptions(page));
+      await t.test("keyboard dismissal restores each candidate dialog in order", () => checkCandidateReturn(page));
       assert.deepEqual(external, []);
     });
   }

@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/ServiceStatus.tsx",
+  "exports": {
+    ".": "./src/ServiceStatus.tsx",
+    "./home": "./home/HomeDashboard.tsx"
+  },
   "dependencies": {
     "@cloudscape-design/components": "3.0.1442",
     "react": "19.3.1"
