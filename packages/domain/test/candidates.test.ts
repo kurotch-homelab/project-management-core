@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import contracts from "../../../spec/v1/examples/contracts/input.json" with { type: "json" };
 import summary from "../../../spec/v1/examples/summary/input.json" with { type: "json" };
+import boundaries from "../../../spec/v1/examples/summary/instant-boundaries.json" with { type: "json" };
 import expected from "../../../spec/v1/examples/summary/response.json" with { type: "json" };
 import { findUnregisteredTime } from "../candidates/index.ts";
 
@@ -87,4 +88,34 @@ test("invalid instants and non-positive completed intervals are rejected", () =>
     assert.throws(() => findUnregisteredTime(context, [{ start: at(10), end }], []), RangeError);
   }
   assert.throws(() => findUnregisteredTime(context, [], [registered(11, 10)]), RangeError);
+});
+
+test("offsets at the limits of four-digit years survive subtraction, clipping and re-input", () => {
+  for (const [minute, offset] of [["0000-01-01T00:00", "+01:00"], ["9999-12-31T23:59", "-01:00"]]) {
+    const instant = (second: number) => `${minute}:${second}${offset}`;
+    const snapshot = { memberId: "member-self", asOf: instant(58) };
+    const activity = [{ start: instant(55), end: instant(59) }];
+    const entries = [{ memberId: snapshot.memberId, start: instant(56), end: instant(57) }];
+    const result = findUnregisteredTime(snapshot, activity, entries);
+    assert.deepEqual(result, {
+      intervals: [
+        { start: instant(55), end: instant(56) },
+        { start: instant(57), end: instant(58) },
+      ],
+      seconds: 2,
+    });
+    assert.deepEqual(findUnregisteredTime(snapshot, result.intervals, entries), result);
+  }
+});
+
+test("public one-second intervals round-trip and leap-second labels are rejected", () => {
+  for (const interval of boundaries.oneSecondIntervals) {
+    const snapshot = { ...context, asOf: interval.end };
+    const result = findUnregisteredTime(snapshot, [interval], []);
+    assert.deepEqual(result, { intervals: [interval], seconds: 1 });
+    assert.deepEqual(findUnregisteredTime(snapshot, result.intervals, []), result);
+  }
+  for (const asOf of boundaries.rejectedInstants) {
+    assert.throws(() => findUnregisteredTime({ ...context, asOf }, [], []), RangeError);
+  }
 });

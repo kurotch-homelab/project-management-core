@@ -6,9 +6,10 @@
     "Seconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
     "Date": {"type": "string", "format": "date"},
     "Instant": {
+      "description": "オフセット付きの整数秒。実績と候補の秒差計算に合わせ、秒は00〜59とする。",
       "type": "string",
       "format": "date-time",
-      "pattern": "T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+      "pattern": "T[0-9]{2}:[0-9]{2}:[0-5][0-9](?:Z|[+-][0-9]{2}:[0-9]{2})$"
     },
     "Month": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
     "Context": {
