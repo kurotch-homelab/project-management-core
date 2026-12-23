@@ -24,8 +24,9 @@
         "breakdown": [
           {"date": "2025-12-01", "clientId": "a", "projectId": "dev", "seconds": 28800},
           {"date": "2025-12-02", "clientId": "a", "projectId": "dev", "seconds": 28800},
-          {"date": "2025-12-03", "clientId": "a", "projectId": "dev", "seconds": 14400},
-          {"date": "2025-12-04", "clientId": "a", "projectId": "care", "seconds": 28800}
+          {"date": "2025-12-03", "clientId": "a", "projectId": "dev", "seconds": 10800},
+          {"date": "2025-12-04", "clientId": "a", "projectId": "care", "seconds": 28800},
+          {"date": "2025-12-24", "clientId": "a", "projectId": "dev", "seconds": 3600}
         ]
       },
       "neededToMinimumSeconds": 43200,

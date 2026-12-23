@@ -28,6 +28,7 @@
       }
     },
     "Breakdown": {
+      "description": "projectId は元の記録の案件 ID（未割当は null）。記録日の所属履歴を特定できない場合も案件 ID を保ち、clientId を null にする。",
       "type": "object",
       "additionalProperties": false,
       "required": ["date", "clientId", "projectId", "seconds"],

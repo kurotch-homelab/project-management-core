@@ -9,7 +9,10 @@
     "context": {"$ref": "./common.schema.json#/$defs/Context"},
     "clients": {"type": "array", "items": {"$ref": "#/$defs/Client"}},
     "projects": {"type": "array", "items": {"$ref": "#/$defs/Project"}},
-    "entries": {"type": "array", "items": {"$ref": "#/$defs/Entry"}},
+    "entries": {
+      "description": "同じ記録 ID が繰り返されても、集計では一度だけ数える。",
+      "type": "array", "items": {"$ref": "#/$defs/Entry"}
+    },
     "candidates": {"type": "array", "items": {"$ref": "#/$defs/Candidate"}},
     "contracts": {"type": "array", "items": {"$ref": "./contract.schema.json"}},
     "forecasts": {"type": "array", "items": {"$ref": "#/$defs/ForecastInput"}}
@@ -43,9 +46,12 @@
         "memberId": {"$ref": "./common.schema.json#/$defs/Id"},
         "projectId": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Id"},{"type": "null"}]},
         "kind": {"type": "string", "enum": ["work", "break"]},
-        "billable": {"type": ["boolean", "null"]},
+        "billable": {"description": "記録自身の請求フラグ。false は非請求、省略・null は情報の欠損。", "type": ["boolean", "null"]},
         "start": {"$ref": "./common.schema.json#/$defs/Instant"},
-        "end": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Instant"},{"type": "null"}]}
+        "end": {
+          "description": "null は進行中。集計には context.asOf までの実働を使う。",
+          "anyOf": [{"$ref": "./common.schema.json#/$defs/Instant"},{"type": "null"}]
+        }
       }
     },
     "Candidate": {

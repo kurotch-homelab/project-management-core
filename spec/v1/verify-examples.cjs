@@ -49,7 +49,8 @@ const midnight = date => Date.parse(date + "T00:00:00+09:00");
 const dayMs = 86_400_000;
 function secondsOnDay(entry, day, asOf) {
   const start = Math.max(Date.parse(entry.start), day);
-  const end = Math.min(Date.parse(entry.end), day + dayMs, asOf);
+  const recordedEnd = entry.end === null ? asOf : Date.parse(entry.end);
+  const end = Math.min(recordedEnd, day + dayMs, asOf);
   return Math.max(0, end - start) / 1000;
 }
 
@@ -57,17 +58,21 @@ function breakdown(input, startDate, endDateExclusive) {
   assert.equal(input.context.timeZone, "Asia/Tokyo");
   const rows = [];
   const asOf = Date.parse(input.context.asOf);
+  const billableById = new Map();
+  for (const entry of input.entries) {
+    if (entry.memberId !== input.context.memberId || entry.kind !== "work") continue;
+    assert.equal(typeof entry.billable, "boolean", "The totals fixtures specify billability for each work record");
+    if (entry.billable) billableById.set(entry.id, entry);
+  }
   for (let day = midnight(startDate); day < midnight(endDateExclusive); day += dayMs) {
     const date = new Date(day + 9 * 3600_000).toISOString().slice(0, 10);
     const projects = new Map();
-    for (const entry of input.entries) {
-      if (entry.memberId !== input.context.memberId || entry.kind !== "work" || !entry.end) continue;
-      const project = input.projects.find(p => p.id === entry.projectId && p.from <= date &&
-        (p.untilExclusive === null || date < p.untilExclusive));
-      if (!(entry.billable ?? project?.defaultBillable)) continue;
+    for (const entry of billableById.values()) {
       const seconds = secondsOnDay(entry, day, asOf);
       if (!seconds) continue;
-      const projectId = project?.id ?? null;
+      const projectId = entry.projectId;
+      const project = input.projects.find(p => p.id === projectId && p.from <= date &&
+        (p.untilExclusive === null || date < p.untilExclusive));
       const row = projects.get(projectId) ?? { date, clientId: project?.clientId ?? null, projectId, seconds: 0 };
       row.seconds += seconds;
       projects.set(projectId, row);
@@ -138,6 +143,29 @@ for (const result of monthly.clients) {
   assert.deepEqual(result.forecast, forecast(projected, result.contract));
 }
 assert.deepEqual(monthly.clients.map(row => [row.actual.seconds, row.forecast.seconds]), [[100800, 133200], [57600, 82800]]);
+
+const replayed = contractInput.entries.filter(entry => entry.id === "work-1");
+assert.equal(replayed.length, 2);
+assert.deepEqual(replayed[0], replayed[1]);
+assert.deepEqual(rows.filter(row => row.date === "2025-12-01"), [
+  {date: "2025-12-01", clientId: "a", projectId: "dev", seconds: 28800},
+]);
+const earlier = {...contractInput, context: {...contractInput.context, asOf: "2025-12-24T20:30:00+09:00"}};
+assert.equal(contractInput.entries.find(entry => entry.id === "work-10").end, null);
+assert.deepEqual(breakdown(earlier, "2025-12-24", "2025-12-25"), [
+  {date: "2025-12-24", clientId: "a", projectId: "dev", seconds: 1800},
+]);
+assert.deepEqual(breakdown(summaryInput, "2025-12-19", "2025-12-20"), [
+  {date: "2025-12-19", clientId: null, projectId: "care", seconds: 21600},
+  {date: "2025-12-19", clientId: null, projectId: null, seconds: 3600},
+]);
+
+// Missing billing information is representable independently of the confirmed totals above.
+const {billable, ...withoutFlag} = contractInput.entries.find(entry => entry.id === "work-4");
+assert.equal(billable, true);
+const validateEntry = ajv.getSchema("input.schema.json#/$defs/Entry");
+assert.ok(validateEntry(withoutFlag));
+assert.ok(validateEntry({...withoutFlag, billable: null}));
 
 const update = example("contracts", "update", "contract");
 const saved = example("contracts", "saved", "contract");

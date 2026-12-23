@@ -11,6 +11,13 @@ export function utilization(summary: Summary): number | null {
   return actual.status === "available" ? actual.seconds / baselineSeconds : null;
 }
 
+type DailyRow = NonNullable<Summary["periods"]["month"]["actual"]["breakdown"]>[number];
+export function projectLabel(row: DailyRow): string {
+  if (row.projectId === null) return "案件未割当";
+  if (row.clientId === null) return row.projectId + "（所属履歴不明）";
+  return row.projectId;
+}
+
 export function readForecast(client: Monthly["clients"][number]): number | null {
   return client.forecast.seconds;
 }
