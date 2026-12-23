@@ -1,0 +1,62 @@
+[
+  {
+    "case": "1秒未満の上限",
+    "request": {"clientId": "a", "month": "2025-12", "minimumSeconds": 0, "maximumSeconds": 0.5, "version": 1},
+    "status": 400,
+    "code": "invalidInput"
+  },
+  {
+    "case": "負の下限",
+    "request": {"clientId": "a", "month": "2025-12", "minimumSeconds": -1, "maximumSeconds": 216000, "version": 1},
+    "status": 400,
+    "code": "invalidInput"
+  },
+  {
+    "case": "対象月が暦月ではない",
+    "request": {
+      "clientId": "a",
+      "month": "2025-13",
+      "minimumSeconds": 133200,
+      "maximumSeconds": 216000,
+      "version": 1
+    },
+    "status": 400,
+    "code": "invalidInput"
+  },
+  {
+    "case": "上限の省略",
+    "request": {"clientId": "a", "month": "2025-12", "minimumSeconds": 133200, "version": 1},
+    "status": 400,
+    "code": "invalidInput"
+  },
+  {
+    "case": "版番号の省略",
+    "request": {"clientId": "a", "month": "2025-12", "minimumSeconds": 133200, "maximumSeconds": 216000},
+    "status": 400,
+    "code": "invalidInput"
+  },
+  {
+    "case": "下限が上限を超える",
+    "request": {
+      "clientId": "a",
+      "month": "2025-12",
+      "minimumSeconds": 216001,
+      "maximumSeconds": 216000,
+      "version": 1
+    },
+    "status": 400,
+    "code": "invalidInput"
+  },
+  {
+    "case": "更新後に古い版で再送",
+    "request": {
+      "clientId": "a",
+      "month": "2025-12",
+      "minimumSeconds": 133200,
+      "maximumSeconds": 216000,
+      "version": 1
+    },
+    "status": 409,
+    "code": "versionConflict"
+  }
+]

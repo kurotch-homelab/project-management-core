@@ -1,0 +1,211 @@
+{
+  "context": {
+    "memberId": "member-self",
+    "organizationId": "demo-org",
+    "connectionId": "demo-source",
+    "asOf": "2025-12-24T21:00:00+09:00",
+    "timeZone": "Asia/Tokyo",
+    "weekStartsOn": "monday"
+  },
+  "clients": [{"id": "a", "name": "A社"},{"id": "b", "name": "B社"}],
+  "projects": [
+    {
+      "id": "dev",
+      "clientId": "a",
+      "name": "開発",
+      "from": "2025-11-01",
+      "untilExclusive": null,
+      "defaultBillable": true
+    },
+    {
+      "id": "care",
+      "clientId": "a",
+      "name": "保守",
+      "from": "2025-12-01",
+      "untilExclusive": "2025-12-18",
+      "defaultBillable": true
+    },
+    {
+      "id": "support",
+      "clientId": "b",
+      "name": "技術支援",
+      "from": "2025-12-01",
+      "untilExclusive": null,
+      "defaultBillable": false
+    }
+  ],
+  "entries": [
+    {
+      "id": "work-1",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-01T09:00:00+09:00",
+      "end": "2025-12-01T17:00:00+09:00"
+    },
+    {
+      "id": "work-2",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-02T09:00:00+09:00",
+      "end": "2025-12-02T17:00:00+09:00"
+    },
+    {
+      "id": "work-3",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-03T09:00:00+09:00",
+      "end": "2025-12-03T17:00:00+09:00"
+    },
+    {
+      "id": "work-4",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-04T09:00:00+09:00",
+      "end": "2025-12-04T17:00:00+09:00"
+    },
+    {
+      "id": "work-5",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-05T09:00:00+09:00",
+      "end": "2025-12-05T17:00:00+09:00"
+    },
+    {
+      "id": "work-6",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-06T09:00:00+09:00",
+      "end": "2025-12-06T17:00:00+09:00"
+    },
+    {
+      "id": "work-7",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-07T09:00:00+09:00",
+      "end": "2025-12-07T17:00:00+09:00"
+    },
+    {
+      "id": "work-8",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-08T09:00:00+09:00",
+      "end": "2025-12-08T17:00:00+09:00"
+    },
+    {
+      "id": "work-9",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-09T09:00:00+09:00",
+      "end": "2025-12-09T17:00:00+09:00"
+    },
+    {
+      "id": "work-10",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-10T09:00:00+09:00",
+      "end": "2025-12-10T17:00:00+09:00"
+    },
+    {
+      "id": "work-11",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-11T09:00:00+09:00",
+      "end": "2025-12-11T17:00:00+09:00"
+    },
+    {
+      "id": "work-12",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-12T09:00:00+09:00",
+      "end": "2025-12-12T17:00:00+09:00"
+    },
+    {
+      "id": "work-13",
+      "memberId": "member-self",
+      "projectId": "care",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-19T09:00:00+09:00",
+      "end": "2025-12-19T15:00:00+09:00"
+    },
+    {
+      "id": "unassigned-work",
+      "memberId": "member-self",
+      "projectId": null,
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-19T15:00:00+09:00",
+      "end": "2025-12-19T16:00:00+09:00"
+    },
+    {
+      "id": "work-14",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-22T08:00:00+09:00",
+      "end": "2025-12-22T17:00:00+09:00"
+    },
+    {
+      "id": "work-15",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-24T09:00:00+09:00",
+      "end": "2025-12-24T17:00:00+09:00"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "candidate-1",
+      "projectId": "dev",
+      "start": "2025-12-16T17:00:00+09:00",
+      "end": "2025-12-16T20:00:00+09:00"
+    },
+    {
+      "id": "candidate-2",
+      "projectId": "support",
+      "start": "2025-12-22T17:00:00+09:00",
+      "end": "2025-12-22T17:45:00+09:00"
+    },
+    {
+      "id": "candidate-3",
+      "projectId": "dev",
+      "start": "2025-12-24T08:00:00+09:00",
+      "end": "2025-12-24T08:30:00+09:00"
+    },
+    {
+      "id": "candidate-4",
+      "projectId": "dev",
+      "start": "2025-12-24T17:00:00+09:00",
+      "end": "2025-12-24T17:15:00+09:00"
+    }
+  ],
+  "contracts": [],
+  "forecasts": []
+}

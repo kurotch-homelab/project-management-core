@@ -1,0 +1,65 @@
+{
+  "context": {
+    "memberId": "member-self",
+    "organizationId": "demo-org",
+    "connectionId": "demo-source",
+    "asOf": "2025-12-24T21:00:00+09:00",
+    "timeZone": "Asia/Tokyo",
+    "weekStartsOn": "monday"
+  },
+  "periods": {
+    "today": {
+      "startDate": "2025-12-24",
+      "endDateExclusive": "2025-12-25",
+      "baselineSeconds": 32400,
+      "actual": {
+        "status": "available",
+        "seconds": 28800,
+        "breakdown": [{"date": "2025-12-24", "clientId": "a", "projectId": "dev", "seconds": 28800}]
+      },
+      "candidates": {"status": "available", "seconds": 2700}
+    },
+    "week": {
+      "startDate": "2025-12-22",
+      "endDateExclusive": "2025-12-29",
+      "baselineSeconds": 226800,
+      "actual": {
+        "status": "available",
+        "seconds": 61200,
+        "breakdown": [
+          {"date": "2025-12-22", "clientId": "b", "projectId": "support", "seconds": 32400},
+          {"date": "2025-12-24", "clientId": "a", "projectId": "dev", "seconds": 28800}
+        ]
+      },
+      "candidates": {"status": "available", "seconds": 5400}
+    },
+    "month": {
+      "startDate": "2025-12-01",
+      "endDateExclusive": "2026-01-01",
+      "baselineSeconds": 1004400,
+      "actual": {
+        "status": "available",
+        "seconds": 432000,
+        "breakdown": [
+          {"date": "2025-12-01", "clientId": "a", "projectId": "dev", "seconds": 28800},
+          {"date": "2025-12-02", "clientId": "b", "projectId": "support", "seconds": 28800},
+          {"date": "2025-12-03", "clientId": "a", "projectId": "dev", "seconds": 28800},
+          {"date": "2025-12-04", "clientId": "b", "projectId": "support", "seconds": 28800},
+          {"date": "2025-12-05", "clientId": "a", "projectId": "dev", "seconds": 28800},
+          {"date": "2025-12-06", "clientId": "b", "projectId": "support", "seconds": 28800},
+          {"date": "2025-12-07", "clientId": "a", "projectId": "dev", "seconds": 28800},
+          {"date": "2025-12-08", "clientId": "b", "projectId": "support", "seconds": 28800},
+          {"date": "2025-12-09", "clientId": "a", "projectId": "dev", "seconds": 28800},
+          {"date": "2025-12-10", "clientId": "b", "projectId": "support", "seconds": 28800},
+          {"date": "2025-12-11", "clientId": "a", "projectId": "dev", "seconds": 28800},
+          {"date": "2025-12-12", "clientId": "b", "projectId": "support", "seconds": 28800},
+          {"date": "2025-12-19", "clientId": null, "projectId": "care", "seconds": 21600},
+          {"date": "2025-12-19", "clientId": null, "projectId": null, "seconds": 3600},
+          {"date": "2025-12-22", "clientId": "b", "projectId": "support", "seconds": 32400},
+          {"date": "2025-12-24", "clientId": "a", "projectId": "dev", "seconds": 28800}
+        ]
+      },
+      "candidates": {"status": "available", "seconds": 16200}
+    }
+  }
+}
