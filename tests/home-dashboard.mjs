@@ -21,6 +21,65 @@ async function backTo(page, dialog, trigger) {
   await isFocused(trigger);
 }
 
+export async function checkBaselineDescriptions(page) {
+  const session = await page.context().newCDPSession(page);
+  const descriptions = [];
+  try {
+    for (const { name, actual } of periodCases) {
+      const label = `${name}の実績 ${actual}`;
+      await page.getByRole("button", { name: label, exact: true }).focus();
+      const { nodes } = await session.send("Accessibility.getFullAXTree");
+      const focused = nodes.find((node) => node.role?.value === "button" &&
+        node.properties.some((property) => property.name === "focused" && property.value.value));
+      assert.equal(focused?.name.value, label);
+      descriptions.push(focused.description?.value);
+    }
+  } finally {
+    await session.detach();
+  }
+  assert.deepEqual(descriptions, periodCases.map(({ baseline }) => `基準 ${baseline}`));
+}
+
+export async function checkCandidateReturn(page) {
+  // A short viewport makes the list scroll when its last candidate receives focus.
+  await page.setViewportSize({ width: page.viewportSize().width, height: 200 });
+  const period = page.getByRole("button", { name: "今週の未登録 1h30分" });
+  const list = page.getByRole("dialog", { name: "今週の未登録候補" });
+  const detail = page.getByRole("dialog", { name: "未登録候補の詳細" });
+  const back = { name: "戻る", exact: true };
+  await period.focus();
+  for (const dismiss of ["Escape", "Enter"]) {
+    const homeScroll = await page.evaluate(() => window.scrollY);
+    await page.keyboard.press("Enter");
+    await list.waitFor();
+    await isFocused(list.getByRole("button", back));
+    const rows = list.getByRole("button", { name: /の候補$/ });
+    for (const row of await rows.all()) await tabTo(page, row);
+    const selected = list.getByRole("button", { name: "2025-12-22 17:00–17:45 技術支援の候補" });
+    await isFocused(selected);
+    const listScroll = await list.evaluate((dialog) => dialog.scrollTop);
+    assert.ok(listScroll > 0);
+
+    await page.keyboard.press("Enter");
+    await detail.waitFor();
+    await isFocused(detail.getByRole("button", back));
+    await page.keyboard.press(dismiss);
+    await detail.waitFor({ state: "detached" });
+    assert.equal(await page.locator("dialog[open]").count(), 1);
+    await isFocused(selected);
+    assert.equal(await list.evaluate((dialog) => dialog.scrollTop), listScroll);
+
+    if (dismiss === "Enter") {
+      for (let index = await rows.count(); index > 0; index--) await page.keyboard.press("Shift+Tab");
+      await isFocused(list.getByRole("button", back));
+    }
+    await page.keyboard.press(dismiss);
+    await list.waitFor({ state: "detached" });
+    await isFocused(period);
+    assert.equal(await page.evaluate(() => window.scrollY), homeScroll);
+  }
+}
+
 export async function checkDashboard(page, width) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const panel = (name) => page.getByRole("dialog", { name, exact: true });

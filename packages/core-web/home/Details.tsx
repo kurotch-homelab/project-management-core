@@ -23,7 +23,11 @@ function DetailPanel({ title, children, onBack }: { title: string; children: Rea
 
   return (
     <dialog className="home-detail" ref={dialog} aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); onBack(); }}>
+      onCancel={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onBack();
+      }}>
       <div className="home-detail-head">
         <h2 id={titleId}>{title}</h2>
         <Button iconName="angle-left" onClick={onBack}>戻る</Button>

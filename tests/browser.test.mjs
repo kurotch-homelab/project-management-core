@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { checkDashboard } from "./home-dashboard.mjs";
+import { checkBaselineDescriptions, checkCandidateReturn, checkDashboard } from "./home-dashboard.mjs";
 
 test("the built Web supports dashboard navigation and API recovery", { timeout: 90_000 }, async (t) => {
   const server = spawn(process.execPath, ["apps/server/dist/main.js"], {
@@ -18,7 +18,7 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
 
-  for (const [width, colorScheme] of [[1280, "light"], [375, "dark"]]) {
+  for (const [width, colorScheme] of [[1280, "light"], [1280, "dark"], [375, "light"], [375, "dark"]]) {
     await t.test(`viewport ${width}px (${colorScheme})`, async (t) => {
       const page = await browser.newPage({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
       t.after(() => page.close());
@@ -79,6 +79,10 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
       await heldRoute.fulfill({ status: 503, body: "" });
       await page.clock.fastForward(5_000);
       assert.ok(await row.getByText("稼働中").isVisible());
+
+      await page.goto(`${origin}/?demo`);
+      await t.test("focused actual buttons expose their baseline hours", () => checkBaselineDescriptions(page));
+      await t.test("keyboard dismissal restores each candidate dialog in order", () => checkCandidateReturn(page));
       assert.deepEqual(external, []);
     });
   }

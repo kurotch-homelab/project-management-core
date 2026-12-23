@@ -12,6 +12,7 @@ const updatedAt = new Intl.DateTimeFormat("ja-JP", {
 }).format(new Date(summary.context.asOf));
 
 function PeriodCard({ period, onSelect }: { period: Period; onSelect: (selection: Selection) => void }) {
+  const baselineId = useId();
   const { actual, baselineSeconds, candidates } = summary.periods[period];
   const label = periods[period];
   const percent = 100 * actual.seconds / baselineSeconds;
@@ -20,10 +21,11 @@ function PeriodCard({ period, onSelect }: { period: Period; onSelect: (selection
       <h3>{label}</h3>
       <div className="home-metrics">
         <button type="button" className="home-actual" aria-label={`${label}の実績 ${duration(actual.seconds)}`}
+          aria-describedby={baselineId}
           onClick={() => onSelect({ kind: "actual", period })}>
           <span>請求実績</span>
           <strong>{duration(actual.seconds)}</strong>
-          <span>基準 {duration(baselineSeconds)}</span>
+          <span id={baselineId}>基準 {duration(baselineSeconds)}</span>
         </button>
         <div className="home-rate" style={{ "--rate": `${Math.min(100, percent)}%` } as CSSProperties}>
           <span>稼働率<strong>{percent.toLocaleString("ja-JP", { maximumFractionDigits: 1 })}%</strong></span>
