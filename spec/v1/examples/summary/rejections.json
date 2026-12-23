@@ -1,0 +1,28 @@
+[
+  {
+    "case": "終了にタイムゾーンがない",
+    "type": "Entry",
+    "value": {
+      "id": "work-x",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-24T09:00:00+09:00",
+      "end": "2025-12-24T10:00:00"
+    },
+    "reason": "schema"
+  },
+  {
+    "case": "終了が開始より前の候補",
+    "type": "Candidate",
+    "value": {
+      "id": "candidate-x",
+      "projectId": "dev",
+      "start": "2025-12-24T19:00:00+09:00",
+      "end": "2025-12-24T18:00:00+09:00"
+    },
+    "reason": "interval"
+  },
+  {"case": "対象月に日まで指定", "type": "Month", "value": "2025-12-24", "reason": "schema"}
+]

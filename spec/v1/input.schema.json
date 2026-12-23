@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SyntheticAggregationInput",
+  "description": "認証済みの読み取り範囲から得た正規化入力。forecasts はデモで与える月末見込み。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["context", "clients", "projects", "entries", "candidates", "contracts", "forecasts"],
+  "properties": {
+    "context": {"$ref": "./common.schema.json#/$defs/Context"},
+    "clients": {"type": "array", "items": {"$ref": "#/$defs/Client"}},
+    "projects": {"type": "array", "items": {"$ref": "#/$defs/Project"}},
+    "entries": {"type": "array", "items": {"$ref": "#/$defs/Entry"}},
+    "candidates": {"type": "array", "items": {"$ref": "#/$defs/Candidate"}},
+    "contracts": {"type": "array", "items": {"$ref": "./contract.schema.json"}},
+    "forecasts": {"type": "array", "items": {"$ref": "#/$defs/ForecastInput"}}
+  },
+  "$defs": {
+    "Client": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {"id": {"$ref": "./common.schema.json#/$defs/Id"}, "name": {"type": "string", "minLength": 1}}
+    },
+    "Project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "clientId", "name", "from", "untilExclusive", "defaultBillable"],
+      "properties": {
+        "id": {"$ref": "./common.schema.json#/$defs/Id"},
+        "clientId": {"$ref": "./common.schema.json#/$defs/Id"},
+        "name": {"type": "string", "minLength": 1},
+        "from": {"$ref": "./common.schema.json#/$defs/Date"},
+        "untilExclusive": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Date"},{"type": "null"}]},
+        "defaultBillable": {"type": ["boolean", "null"]}
+      }
+    },
+    "Entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "memberId", "projectId", "kind", "start", "end"],
+      "properties": {
+        "id": {"$ref": "./common.schema.json#/$defs/Id"},
+        "memberId": {"$ref": "./common.schema.json#/$defs/Id"},
+        "projectId": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Id"},{"type": "null"}]},
+        "kind": {"type": "string", "enum": ["work", "break"]},
+        "billable": {"type": ["boolean", "null"]},
+        "start": {"$ref": "./common.schema.json#/$defs/Instant"},
+        "end": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Instant"},{"type": "null"}]}
+      }
+    },
+    "Candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "projectId", "start", "end"],
+      "properties": {
+        "id": {"$ref": "./common.schema.json#/$defs/Id"},
+        "projectId": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Id"},{"type": "null"}]},
+        "start": {"$ref": "./common.schema.json#/$defs/Instant"},
+        "end": {"$ref": "./common.schema.json#/$defs/Instant"}
+      }
+    },
+    "ForecastInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientId", "month", "seconds"],
+      "properties": {
+        "clientId": {"$ref": "./common.schema.json#/$defs/Id"},
+        "month": {"$ref": "./common.schema.json#/$defs/Month"},
+        "seconds": {"$ref": "./common.schema.json#/$defs/Seconds"}
+      }
+    }
+  }
+}

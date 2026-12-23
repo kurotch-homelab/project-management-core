@@ -1,0 +1,27 @@
+import type { operations } from "./api";
+
+type Summary = operations["getTimeSummary"]["responses"][200]["content"]["application/json"];
+type Monthly = operations["getMonthlyContracts"]["responses"][200]["content"]["application/json"];
+type Query = operations["getMonthlyContracts"]["parameters"]["query"];
+type Update = operations["putMonthlyContract"]["requestBody"]["content"]["application/json"];
+type Saved = operations["putMonthlyContract"]["responses"][200]["content"]["application/json"];
+
+export function utilization(summary: Summary): number | null {
+  const { actual, baselineSeconds } = summary.periods.week;
+  return actual.status === "available" ? actual.seconds / baselineSeconds : null;
+}
+
+export function readForecast(client: Monthly["clients"][number]): number | null {
+  return client.forecast.seconds;
+}
+
+export const query: Query = { month: "2025-12" };
+export const update: Update = { clientId: "b", month: query.month, minimumSeconds: null, maximumSeconds: 72000, version: 1 };
+export function newVersion(saved: Saved): number {
+  return saved.version;
+}
+
+// @ts-expect-error An update must carry the version it read.
+export const missingVersion: Update = { clientId: "b", month: "2025-12", minimumSeconds: null, maximumSeconds: 0 };
+// @ts-expect-error An unavailable measurement must use null.
+export const missingActual: Summary["periods"]["week"]["actual"] = { status: "unavailable", seconds: 0, breakdown: [] };

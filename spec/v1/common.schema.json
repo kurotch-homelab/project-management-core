@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Shared v1 definitions",
+  "$defs": {
+    "Id": {"type": "string", "minLength": 1},
+    "Seconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "Date": {"type": "string", "format": "date"},
+    "Instant": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "Month": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
+    "Context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memberId", "organizationId", "connectionId", "asOf", "timeZone", "weekStartsOn"],
+      "properties": {
+        "memberId": {"$ref": "#/$defs/Id"},
+        "organizationId": {"$ref": "#/$defs/Id"},
+        "connectionId": {"$ref": "#/$defs/Id"},
+        "asOf": {"$ref": "#/$defs/Instant"},
+        "timeZone": {"type": "string", "minLength": 1},
+        "weekStartsOn": {
+          "type": "string",
+          "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+        }
+      }
+    },
+    "Breakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["date", "clientId", "projectId", "seconds"],
+      "properties": {
+        "date": {"$ref": "#/$defs/Date"},
+        "clientId": {"anyOf": [{"$ref": "#/$defs/Id"}, {"type": "null"}]},
+        "projectId": {"anyOf": [{"$ref": "#/$defs/Id"}, {"type": "null"}]},
+        "seconds": {"$ref": "#/$defs/Seconds"}
+      }
+    },
+    "Actual": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds", "breakdown"],
+          "properties": {
+            "status": {"const": "available"},
+            "seconds": {"$ref": "#/$defs/Seconds"},
+            "breakdown": {"type": "array", "items": {"$ref": "#/$defs/Breakdown"}}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds", "breakdown"],
+          "properties": {"status": {"const": "unavailable"}, "seconds": {"type": "null"}, "breakdown": {"type": "null"}}
+        }
+      ]
+    },
+    "Candidates": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds"],
+          "properties": {"status": {"const": "available"}, "seconds": {"$ref": "#/$defs/Seconds"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds"],
+          "properties": {"status": {"type": "string", "enum": ["unconnected", "unavailable"]}, "seconds": {"type": "null"}}
+        }
+      ]
+    },
+    "Period": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startDate", "endDateExclusive", "baselineSeconds", "actual", "candidates"],
+      "properties": {
+        "startDate": {"$ref": "#/$defs/Date"},
+        "endDateExclusive": {"$ref": "#/$defs/Date"},
+        "baselineSeconds": {"type": "integer", "minimum": 1},
+        "actual": {"$ref": "#/$defs/Actual"},
+        "candidates": {"$ref": "#/$defs/Candidates"}
+      }
+    }
+  }
+}

@@ -1,0 +1,160 @@
+{
+  "context": {
+    "memberId": "member-self",
+    "organizationId": "demo-org",
+    "connectionId": "demo-source",
+    "asOf": "2025-12-24T21:00:00+09:00",
+    "timeZone": "Asia/Tokyo",
+    "weekStartsOn": "monday"
+  },
+  "clients": [{"id": "a", "name": "A社"},{"id": "b", "name": "B社"}],
+  "projects": [
+    {
+      "id": "dev",
+      "clientId": "a",
+      "name": "開発",
+      "from": "2025-11-01",
+      "untilExclusive": null,
+      "defaultBillable": true
+    },
+    {
+      "id": "care",
+      "clientId": "a",
+      "name": "保守",
+      "from": "2025-12-01",
+      "untilExclusive": "2025-12-18",
+      "defaultBillable": true
+    },
+    {
+      "id": "support",
+      "clientId": "b",
+      "name": "技術支援",
+      "from": "2025-12-01",
+      "untilExclusive": null,
+      "defaultBillable": false
+    }
+  ],
+  "entries": [
+    {
+      "id": "november-work",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-11-30T23:00:00+09:00",
+      "end": "2025-12-01T00:00:00+09:00"
+    },
+    {
+      "id": "work-1",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-01T09:00:00+09:00",
+      "end": "2025-12-01T17:00:00+09:00"
+    },
+    {
+      "id": "work-2",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-02T09:00:00+09:00",
+      "end": "2025-12-02T17:00:00+09:00"
+    },
+    {
+      "id": "work-3",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-03T09:00:00+09:00",
+      "end": "2025-12-03T13:00:00+09:00"
+    },
+    {
+      "id": "work-4",
+      "memberId": "member-self",
+      "projectId": "care",
+      "kind": "work",
+      "start": "2025-12-04T09:00:00+09:00",
+      "end": "2025-12-04T17:00:00+09:00"
+    },
+    {
+      "id": "work-5",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-08T09:00:00+09:00",
+      "end": "2025-12-08T17:00:00+09:00"
+    },
+    {
+      "id": "work-6",
+      "memberId": "member-self",
+      "projectId": "support",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-09T09:00:00+09:00",
+      "end": "2025-12-09T17:00:00+09:00"
+    },
+    {
+      "id": "work-7",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": false,
+      "start": "2025-12-10T09:00:00+09:00",
+      "end": "2025-12-10T10:00:00+09:00"
+    },
+    {
+      "id": "work-8",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "break",
+      "billable": true,
+      "start": "2025-12-10T10:00:00+09:00",
+      "end": "2025-12-10T10:30:00+09:00"
+    },
+    {
+      "id": "work-9",
+      "memberId": "member-other",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-10T10:30:00+09:00",
+      "end": "2025-12-10T11:30:00+09:00"
+    },
+    {
+      "id": "work-10",
+      "memberId": "member-self",
+      "projectId": "dev",
+      "kind": "work",
+      "billable": true,
+      "start": "2025-12-24T20:00:00+09:00",
+      "end": null
+    }
+  ],
+  "candidates": [
+    {
+      "id": "candidate-1",
+      "projectId": "dev",
+      "start": "2025-12-11T14:00:00+09:00",
+      "end": "2025-12-11T15:00:00+09:00"
+    }
+  ],
+  "contracts": [
+    {"clientId": "a", "month": "2025-11", "minimumSeconds": null, "maximumSeconds": 36000, "version": 1},
+    {
+      "clientId": "a",
+      "month": "2025-12",
+      "minimumSeconds": 144000,
+      "maximumSeconds": 216000,
+      "version": 1
+    },
+    {"clientId": "b", "month": "2025-12", "minimumSeconds": null, "maximumSeconds": 72000, "version": 1}
+  ],
+  "forecasts": [
+    {"clientId": "a", "month": "2025-12", "seconds": 133200},
+    {"clientId": "b", "month": "2025-12", "seconds": 82800}
+  ]
+}

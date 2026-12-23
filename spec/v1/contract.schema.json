@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MonthlyContract",
+  "description": "版番号 0 は未作成。保存時は現在の版番号を指定し、成功時に 1 増える。下限と上限の両方が数値なら下限 ≦ 上限。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["clientId", "month", "minimumSeconds", "maximumSeconds", "version"],
+  "properties": {
+    "clientId": {"$ref": "./common.schema.json#/$defs/Id"},
+    "month": {"$ref": "./common.schema.json#/$defs/Month"},
+    "minimumSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"},{"type": "null"}]},
+    "maximumSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"},{"type": "null"}]},
+    "version": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+  }
+}

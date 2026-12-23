@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MonthlyContracts",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["context", "month", "clients"],
+  "properties": {
+    "context": {"$ref": "./common.schema.json#/$defs/Context"},
+    "month": {"$ref": "./common.schema.json#/$defs/Month"},
+    "clients": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "if": {
+          "properties": {"actual": {"type": "object", "properties": {"status": {"const": "unavailable"}}}}
+        },
+        "then": {
+          "properties": {
+            "neededToMinimumSeconds": {"type": "null"},
+            "remainingToMaximumSeconds": {"type": "null"},
+            "forecast": {"type": "object", "properties": {"status": {"const": "unavailable"}}}
+          }
+        },
+        "required": [
+          "clientName",
+          "contract",
+          "actual",
+          "neededToMinimumSeconds",
+          "remainingToMaximumSeconds",
+          "forecast"
+        ],
+        "properties": {
+          "clientName": {"type": "string", "minLength": 1},
+          "contract": {"$ref": "./contract.schema.json"},
+          "actual": {"$ref": "./common.schema.json#/$defs/Actual"},
+          "neededToMinimumSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]},
+          "remainingToMaximumSeconds": {"type": ["integer", "null"]},
+          "forecast": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "seconds", "differenceSeconds"],
+                "properties": {
+                  "status": {"type": "string", "enum": ["belowMinimum", "aboveMaximum"]},
+                  "seconds": {"$ref": "./common.schema.json#/$defs/Seconds"},
+                  "differenceSeconds": {"type": "integer", "minimum": 1}
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "seconds", "differenceSeconds"],
+                "properties": {
+                  "status": {"type": "string", "enum": ["within", "noLimits"]},
+                  "seconds": {"$ref": "./common.schema.json#/$defs/Seconds"},
+                  "differenceSeconds": {"const": 0}
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "seconds", "differenceSeconds"],
+                "properties": {
+                  "status": {"type": "string", "enum": ["preparing", "unavailable", "pastMonth"]},
+                  "seconds": {"type": "null"},
+                  "differenceSeconds": {"type": "null"}
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

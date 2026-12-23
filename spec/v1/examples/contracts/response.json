@@ -1,0 +1,57 @@
+{
+  "context": {
+    "memberId": "member-self",
+    "organizationId": "demo-org",
+    "connectionId": "demo-source",
+    "asOf": "2025-12-24T21:00:00+09:00",
+    "timeZone": "Asia/Tokyo",
+    "weekStartsOn": "monday"
+  },
+  "month": "2025-12",
+  "clients": [
+    {
+      "clientName": "A社",
+      "contract": {
+        "clientId": "a",
+        "month": "2025-12",
+        "minimumSeconds": 144000,
+        "maximumSeconds": 216000,
+        "version": 1
+      },
+      "actual": {
+        "status": "available",
+        "seconds": 100800,
+        "breakdown": [
+          {"date": "2025-12-01", "clientId": "a", "projectId": "dev", "seconds": 28800},
+          {"date": "2025-12-02", "clientId": "a", "projectId": "dev", "seconds": 28800},
+          {"date": "2025-12-03", "clientId": "a", "projectId": "dev", "seconds": 14400},
+          {"date": "2025-12-04", "clientId": "a", "projectId": "care", "seconds": 28800}
+        ]
+      },
+      "neededToMinimumSeconds": 43200,
+      "remainingToMaximumSeconds": 115200,
+      "forecast": {"status": "belowMinimum", "seconds": 133200, "differenceSeconds": 10800}
+    },
+    {
+      "clientName": "B社",
+      "contract": {
+        "clientId": "b",
+        "month": "2025-12",
+        "minimumSeconds": null,
+        "maximumSeconds": 72000,
+        "version": 1
+      },
+      "actual": {
+        "status": "available",
+        "seconds": 57600,
+        "breakdown": [
+          {"date": "2025-12-08", "clientId": "b", "projectId": "support", "seconds": 28800},
+          {"date": "2025-12-09", "clientId": "b", "projectId": "support", "seconds": 28800}
+        ]
+      },
+      "neededToMinimumSeconds": null,
+      "remainingToMaximumSeconds": 14400,
+      "forecast": {"status": "aboveMaximum", "seconds": 82800, "differenceSeconds": 10800}
+    }
+  ]
+}
