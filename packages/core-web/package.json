@@ -1,0 +1,14 @@
+{
+  "name": "@project-management/core-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/ServiceStatus.tsx",
+  "dependencies": {
+    "@cloudscape-design/components": "3.0.1442",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4"
+  }
+}

@@ -1,0 +1,23 @@
+body {
+  margin: 0;
+  background: #f3f6fa;
+}
+
+.app-header {
+  padding: 12px clamp(16px, 4vw, 48px);
+  background: #101e31;
+  color: #fff;
+  font-weight: 700;
+}
+
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: clamp(16px, 4vw, 48px);
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background: #0f1b2a;
+  }
+}
