@@ -1,0 +1,15 @@
+{
+  "name": "@project-management/domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./time": {
+      "types": "./time/index.ts",
+      "default": "./dist/time/index.js"
+    }
+  },
+  "dependencies": {
+    "@js-temporal/polyfill": "0.5.1"
+  }
+}
