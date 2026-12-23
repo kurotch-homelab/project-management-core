@@ -138,3 +138,38 @@ test("invalid intervals and fractional seconds fail instead of corrupting totals
     assert.throws(() => summarizeBillableTime(context, [work("invalid", start, end)]), RangeError);
   }
 });
+
+test("v1 rejects second 60 in the snapshot, start and end before calculating durations", () => {
+  const lastSecond = "2016-12-31T23:59:59Z";
+  const leapSecond = "2016-12-31T23:59:60Z";
+  const nextMinute = "2017-01-01T00:00:00Z";
+  const utc = { ...context, timeZone: "UTC", asOf: nextMinute };
+  const invalidSecond = { name: "RangeError", message: "Clock seconds must be between 00 and 59" };
+
+  assert.throws(() => summarizeBillableTime({ ...utc, asOf: leapSecond }, []), invalidSecond);
+  assert.throws(() => summarizeBillableTime(utc, [work("start", leapSecond, nextMinute)]), invalidSecond);
+  assert.throws(() => summarizeBillableTime(utc, [work("end", lastSecond, leapSecond)]), invalidSecond);
+  assert.equal(summarizeBillableTime(utc, [work("valid", lastSecond, nextMinute)]).week.actualSeconds, 1);
+});
+
+test("duplicates in either order cannot turn second 60 into second 59", () => {
+  const utc = { ...context, timeZone: "UTC", asOf: "2017-01-01T00:00:00Z" };
+  const leapSecond = "2017-01-01T08:59:60+09:00";
+  const start59 = work("same-id", "2016-12-31T23:59:59Z", utc.asOf);
+  const end59 = work("same-id", "2016-12-31T23:59:58Z", "2016-12-31T23:59:59Z");
+  for (const [valid, invalid] of [
+    [start59, { ...start59, start: leapSecond }],
+    [end59, { ...end59, end: leapSecond }],
+  ]) {
+    for (const entries of [[valid, invalid], [invalid, valid]]) {
+      assert.throws(() => summarizeBillableTime(utc, entries), {
+        name: "RangeError", message: "Clock seconds must be between 00 and 59",
+      });
+    }
+  }
+
+  const repeat = work("same-id", "2017-01-01T08:59:59+09:00", "2017-01-01T09:00:00+09:00");
+  for (const entries of [[start59, repeat], [repeat, start59]]) {
+    assert.equal(summarizeBillableTime(utc, entries).week.actualSeconds, 1);
+  }
+});

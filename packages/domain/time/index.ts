@@ -24,6 +24,13 @@ export interface TimeEntry {
   end: string | null;
 }
 
+function validateClockSeconds(value: string | null) {
+  // Temporal maps second 60 to 59. Check the clock field before parsing or comparing instants.
+  if (value !== null && /[T ]\d{2}:?\d{2}:?[6-9]\d/i.test(value)) {
+    throw new RangeError("Clock seconds must be between 00 and 59");
+  }
+}
+
 function parseInstant(value: string) {
   const instant = Temporal.Instant.from(value);
   if (instant.epochNanoseconds % 1_000_000_000n !== 0n) {
@@ -45,6 +52,8 @@ function billableIntervals(entries: readonly TimeEntry[], memberId: string, asOf
   const seen = new Map<string, TimeEntry>();
   const intervals: { start: number; end: number }[] = [];
   for (const entry of entries) {
+    validateClockSeconds(entry.start);
+    validateClockSeconds(entry.end);
     const previous = seen.get(entry.id);
     if (previous) {
       if (!sameEntry(previous, entry)) throw new RangeError("Conflicting records for the same time entry ID");
@@ -84,6 +93,7 @@ function offsetSegments(firstDate: Temporal.PlainDate, snapshot: Temporal.ZonedD
 
 /** Entries are normalized records from one organization and connection. */
 export function summarizeBillableTime(context: TimeContext, entries: readonly TimeEntry[]) {
+  validateClockSeconds(context.asOf);
   const asOf = parseInstant(context.asOf).toZonedDateTimeISO(context.timeZone);
   const today = asOf.toPlainDate();
   const daysSinceWeekStart = (today.dayOfWeek - isoWeekday[context.weekStartsOn] + 7) % 7;
