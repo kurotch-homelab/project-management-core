@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { findUnregisteredTime } from "@project-management/domain/candidates";
+import { evaluateMonthlyContract } from "@project-management/domain/contracts";
+import { summarizeBillableTime, type TimeContext, type TimeEntry } from "@project-management/domain/time";
+
+const context: TimeContext = {
+  memberId: "self", organizationId: "demo", connectionId: "demo",
+  timeZone: "UTC", weekStartsOn: "monday", asOf: "2025-12-24T18:00:00Z",
+};
+const entries: TimeEntry[] = [{
+  id: "work", memberId: context.memberId, projectId: "dev", kind: "work", billable: true,
+  start: "2025-12-24T09:00:00Z", end: "2025-12-24T17:00:00Z",
+}];
+
+const before = summarizeBillableTime(context, entries);
+const morning = { start: "2025-12-24T08:15:00Z", end: "2025-12-24T09:05:00Z" };
+const extra = { start: "2025-12-24T17:15:00Z", end: "2025-12-24T17:16:00Z" };
+assert.equal(findUnregisteredTime(context, [morning], entries).seconds, 2700);
+assert.equal(findUnregisteredTime(context, [morning, extra], entries).seconds, 2760);
+assert.equal(before.today.actualSeconds, 28_800);
+assert.deepEqual(summarizeBillableTime(context, entries), before);
+
+const clientMonth = { clientId: "demo-client", month: "2025-12" };
+const contract = evaluateMonthlyContract(
+  { ...clientMonth, minimumSeconds: null, maximumSeconds: 32_400 },
+  { ...clientMonth, actualSeconds: before.month.actualSeconds, forecast: { status: "available", seconds: 36_000 } },
+);
+assert.equal(contract.remainingToMaximumSeconds, 3600);
+assert.deepEqual(contract.forecast, { status: "aboveMaximum", seconds: 36_000, differenceSeconds: 3600 });

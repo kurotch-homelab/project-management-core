@@ -12,10 +12,7 @@ tar -tzf "$scratch/$archive"
 cd "$scratch"
 npm install --prefix "$scratch" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund "./$archive"
 
-printf '%s\n' \
-  'import { summarizeBillableTime } from "@project-management/domain/time";' \
-  'import { evaluateMonthlyContract } from "@project-management/domain/contracts";' \
-  'if (typeof summarizeBillableTime !== "function" || typeof evaluateMonthlyContract !== "function") throw new Error("Missing domain export");' \
-  > consumer.mts
-"$root/node_modules/.bin/tsc" --ignoreConfig --noEmit --strict --target es2023 --module nodenext consumer.mts
+cp "$root/packages/domain/test/packed-consumer.mts.in" consumer.mts
+"$root/node_modules/.bin/tsc" --ignoreConfig --noEmit --strict --target es2023 --module nodenext \
+  --typeRoots "$root/node_modules/@types" --types node consumer.mts
 node consumer.mts

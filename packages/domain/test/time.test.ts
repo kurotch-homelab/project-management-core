@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import contractInput from "../../../spec/v1/examples/contracts/input.json" with { type: "json" };
 import summaryInput from "../../../spec/v1/examples/summary/input.json" with { type: "json" };
+import boundaries from "../../../spec/v1/examples/summary/instant-boundaries.json" with { type: "json" };
 import summaryResponse from "../../../spec/v1/examples/summary/response.json" with { type: "json" };
 import { summarizeBillableTime, type TimeContext, type TimeEntry } from "../time/index.ts";
 
@@ -141,14 +142,15 @@ test("invalid intervals and fractional seconds fail instead of corrupting totals
 
 test("v1 rejects second 60 in the snapshot, start and end before calculating durations", () => {
   const lastSecond = "2016-12-31T23:59:59Z";
-  const leapSecond = "2016-12-31T23:59:60Z";
   const nextMinute = "2017-01-01T00:00:00Z";
   const utc = { ...context, timeZone: "UTC", asOf: nextMinute };
   const invalidSecond = { name: "RangeError", message: "Clock seconds must be between 00 and 59" };
 
-  assert.throws(() => summarizeBillableTime({ ...utc, asOf: leapSecond }, []), invalidSecond);
-  assert.throws(() => summarizeBillableTime(utc, [work("start", leapSecond, nextMinute)]), invalidSecond);
-  assert.throws(() => summarizeBillableTime(utc, [work("end", lastSecond, leapSecond)]), invalidSecond);
+  for (const leapSecond of boundaries.rejectedInstants) {
+    assert.throws(() => summarizeBillableTime({ ...utc, asOf: leapSecond }, []), invalidSecond);
+    assert.throws(() => summarizeBillableTime(utc, [work("start", leapSecond, nextMinute)]), invalidSecond);
+    assert.throws(() => summarizeBillableTime(utc, [work("end", lastSecond, leapSecond)]), invalidSecond);
+  }
   assert.equal(summarizeBillableTime(utc, [work("valid", lastSecond, nextMinute)]).week.actualSeconds, 1);
 });
 

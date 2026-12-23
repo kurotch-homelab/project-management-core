@@ -12,6 +12,10 @@
     "./contracts": {
       "types": "./dist/contracts/index.d.ts",
       "default": "./dist/contracts/index.js"
+    },
+    "./candidates": {
+      "types": "./dist/candidates/index.d.ts",
+      "default": "./dist/candidates/index.js"
     }
   },
   "dependencies": {
