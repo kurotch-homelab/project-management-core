@@ -43,6 +43,10 @@
 
 ## 取得状況と不正入力
 
+`Instant` の年は4桁（0000〜9999）、タイムゾーンは `Z` または分単位の正負のオフセット、秒は00〜59とする。未リリースのv1で従来のスキーマが受理していたうるう秒の `:60` は、実績と候補の経過秒数を同じ方法で求めるため、挿入日でも入力エラーとする。隣の秒への変換は行わない。たとえば `2016-12-31T23:59:59Z` から翌日 `00:00:00Z` までは1秒と数える。
+
+候補区間の端点は通常UTCで返す。UTC変換で年が4桁の範囲を外れる場合は、その端点を表す入力のオフセットを保つ。[時刻の境界例](examples/summary/instant-boundaries.json)に、それぞれ1秒の区間と受け付けない表記を示す。
+
 [端末未接続の応答](examples/summary/unconnected.json) では未登録候補を `unconnected` と `null` で表す。取得できた実績の 0 秒は `available`、内訳は空配列。[契約の状態例](examples/contracts/states.json) の A 社は実績 0 秒で予測準備中（`preparing`）、B 社は実績取得失敗（`unavailable`）。取得できなかった実績・見込みの秒数は `null`。
 
 [集計入力と対象月の不正例](examples/summary/rejections.json) と [契約変更の拒否例](examples/contracts/rejections.json) に、入力値と期待する結果がある。型・必須フィールド・暦日・秒の精度は JSON Schema と format 検証で確認する。区間の前後関係、上下限の大小、保存済み版との一致は入力間または保存状態との比較で確認する。

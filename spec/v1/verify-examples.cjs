@@ -32,6 +32,15 @@ const monthly = example("contracts", "response", "monthly-contracts");
 const disconnected = example("summary", "unconnected", "time-summary");
 const states = example("contracts", "states", "monthly-contracts");
 
+const instant = ajv.getSchema("common.schema.json#/$defs/Instant");
+const boundaries = read("examples/summary/instant-boundaries.json");
+for (const {start, end} of boundaries.oneSecondIntervals) {
+  assert.ok(instant(start), start);
+  assert.ok(instant(end), end);
+  assert.equal(Date.parse(end) - Date.parse(start), 1000);
+}
+for (const rejected of boundaries.rejectedInstants) assert.equal(instant(rejected), false, rejected);
+
 for (const {case: label, type, value, reason} of read("examples/summary/rejections.json")) {
   const document = type === "Month" ? "common" : "input";
   const valid = ajv.validate(document + ".schema.json#/$defs/" + type, value);
