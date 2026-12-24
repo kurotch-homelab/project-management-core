@@ -16,6 +16,10 @@
     "./candidates": {
       "types": "./dist/candidates/index.d.ts",
       "default": "./dist/candidates/index.js"
+    },
+    "./forecast": {
+      "types": "./dist/forecast/index.d.ts",
+      "default": "./dist/forecast/index.js"
     }
   },
   "dependencies": {

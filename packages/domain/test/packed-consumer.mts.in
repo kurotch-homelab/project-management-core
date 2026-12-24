@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { findUnregisteredTime } from "@project-management/domain/candidates";
 import { evaluateMonthlyContract } from "@project-management/domain/contracts";
+import { forecastMonth } from "@project-management/domain/forecast";
 import { summarizeBillableTime, type TimeContext, type TimeEntry } from "@project-management/domain/time";
 
 const context: TimeContext = {
@@ -21,9 +22,21 @@ assert.equal(before.today.actualSeconds, 28_800);
 assert.deepEqual(summarizeBillableTime(context, entries), before);
 
 const clientMonth = { clientId: "demo-client", month: "2025-12" };
+// Four completed days average 2h/day. The project's last active day is December 25.
+const estimate = forecastMonth({
+  month: clientMonth.month, today: "2025-12-25", historyFrom: "2025-12-21", absentDates: [],
+  projects: [{ id: "dev", clientId: clientMonth.clientId, from: "2025-12-01", untilExclusive: "2025-12-26" }],
+  breakdown: [{
+    date: before.today.startDate, clientId: clientMonth.clientId, projectId: "dev", seconds: before.today.actualSeconds,
+  }],
+});
+const [client] = estimate.clients;
+assert.ok(client && client.clientId === clientMonth.clientId);
+assert.equal(client.actualSeconds, before.month.actualSeconds);
+assert.deepEqual(client.forecast, { status: "available", seconds: 36_000 });
 const contract = evaluateMonthlyContract(
   { ...clientMonth, minimumSeconds: null, maximumSeconds: 32_400 },
-  { ...clientMonth, actualSeconds: before.month.actualSeconds, forecast: { status: "available", seconds: 36_000 } },
+  { ...client, clientId: client.clientId },
 );
 assert.equal(contract.remainingToMaximumSeconds, 3600);
 assert.deepEqual(contract.forecast, { status: "aboveMaximum", seconds: 36_000, differenceSeconds: 3600 });
