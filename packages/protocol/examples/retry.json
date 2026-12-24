@@ -1,0 +1,54 @@
+{
+  "request": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-1",
+        "position": 1,
+        "capturedAt": "2025-12-01T09:01:00Z"
+      },
+      {
+        "eventId": "sample-2",
+        "position": 2,
+        "capturedAt": "2025-12-01T09:02:00Z"
+      },
+      {
+        "eventId": "sample-3",
+        "position": 3,
+        "capturedAt": "2025-12-01T09:03:00Z"
+      }
+    ]
+  },
+  "disconnectAfter": 2,
+  "retry": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-1",
+        "position": 1,
+        "capturedAt": "2025-12-01T09:01:00Z"
+      },
+      {
+        "eventId": "sample-2",
+        "position": 2,
+        "capturedAt": "2025-12-01T09:02:00Z"
+      },
+      {
+        "eventId": "sample-3",
+        "position": 3,
+        "capturedAt": "2025-12-01T09:03:00Z"
+      }
+    ]
+  },
+  "response": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "receivedThrough": 3
+  },
+  "expected": {
+    "stored": 3,
+    "pending": 0
+  }
+}

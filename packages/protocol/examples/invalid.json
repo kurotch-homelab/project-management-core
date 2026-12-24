@@ -1,0 +1,17 @@
+{
+  "request": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-1",
+        "position": 1,
+        "capturedAt": "2025-02-29T00:00:00Z"
+      }
+    ]
+  },
+  "response": {
+    "protocolVersion": 1,
+    "code": "invalidRequest"
+  }
+}
