@@ -8,21 +8,21 @@ export function useMonthlyWork(source: WorkSource | null, month: string) {
   const [completedSource, setCompletedSource] = useState<WorkSource | null>(null);
   const latestRequest = useRef(0);
   const refresh = useCallback(async () => {
-    if (!source) return false;
+    if (!source) return null;
     const request = ++latestRequest.current;
     setRefreshing(true);
     try {
       const result = await source.readMonth(month);
-      if (latestRequest.current !== request) return false;
+      if (latestRequest.current !== request) return null;
       setData(result);
       setFailed(false);
-      return true;
+      return result;
     } catch {
       if (latestRequest.current === request) {
         if (source.owner) setData(null);
         setFailed(true);
       }
-      return false;
+      return null;
     } finally {
       if (latestRequest.current === request) {
         setCompletedSource(source);
@@ -47,5 +47,6 @@ export function useMonthlyWork(source: WorkSource | null, month: string) {
       window.removeEventListener("storage", refresh);
     };
   }, [source, refresh]);
-  return { data, failed, refreshing: refreshing || (!!source?.owner && completedSource !== source), refresh };
+  const awaitingOwnerRead = source?.owner && (refreshing || completedSource !== source);
+  return { data: awaitingOwnerRead ? null : data, failed, refreshing: refreshing || !!awaitingOwnerRead, refresh };
 }

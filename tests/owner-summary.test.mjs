@@ -3,6 +3,8 @@ import test from "node:test";
 import { Pool } from "pg";
 import { chromium } from "playwright-core";
 import { ownerFixture, clientId, projectId, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
+import { checkMonthRefresh } from "./owner-month-refresh.mjs";
+import { checkOwnerSaveScope } from "./owner-save-scope.mjs";
 import { checkOwnerDraft } from "./owner-contract-draft.mjs";
 import { foreground, holdResponse } from "./foreground.mjs";
 import { serveOwner } from "./owner-server.mjs";
@@ -130,6 +132,13 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   const peer = await context.newPage();
   await peer.goto(origin + "/?view=settings");
   for (const view of ["work", "home"]) {
+    await t.test(view + " hides stale monthly totals during revalidation", () =>
+      checkMonthRefresh({ page, origin, pool, upstream, projectId, clientId: secondClient, view }));
+    const scopeId = "00000000-0000-4000-8000-" + (view === "work" ? "000000000103" : "000000000104");
+    upstream.clients.push({ id: scopeId, name: "保存先確認", is_archived: false });
+    await t.test(view + " verifies the original save scope before and after a conflict", () =>
+      checkOwnerSaveScope({ page, pool, upstream, origin, clientId: scopeId, view }));
+    upstream.clients.pop();
     const draftId = "00000000-0000-4000-8000-" + (view === "work" ? "000000000101" : "000000000102");
     upstream.clients.push({ id: draftId, name: "契約確認用", is_archived: false });
     await checkOwnerDraft({ page, peer, pool, origin, clientId: draftId, view });

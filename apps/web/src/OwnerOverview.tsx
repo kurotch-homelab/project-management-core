@@ -78,7 +78,10 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
           if (!current()) throw new HttpError(409);
           if (!read.scope || !sameScope(read.scope, summary.context) ||
               (await selection().catch(() => null))?.tag !== selected.tag) {
-            if (current()) void refresh();
+            if (current()) {
+              setPanel({ kind: "loading" });
+              void refresh();
+            }
             throw new HttpError(409);
           }
           if (!current()) throw new HttpError(409);

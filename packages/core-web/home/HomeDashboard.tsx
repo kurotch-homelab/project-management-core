@@ -150,7 +150,7 @@ export function Dashboard({ summary, source, example = false, owner = false }: {
         </Header>}>
           {failed && <p role="alert">月別契約を取得できません。{data && "前回取得した内容を表示しています。"}
             <Button onClick={refresh}>再試行</Button></p>}
-          {!data ? !failed && <p role="status">月別契約を読み込み中</p> : (
+          {!data ? (!failed || refreshing) && <p role="status">月別契約を読み込み中</p> : (
               <ul className="home-list">
                 {data.clients.map((client) => (
                   <ClientRow key={client.contract.clientId} client={client}

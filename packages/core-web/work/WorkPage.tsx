@@ -10,7 +10,7 @@ import { duration } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
 import { adjustmentFilter, assessmentLabel, isUndetermined } from "./assessment";
 import { ContractEditor, type EditTarget } from "./ContractEditor";
-import type { ClientWork, Contract, WorkSource } from "./contracts";
+import type { ClientWork, Contract, MonthlyWork, WorkSource } from "./contracts";
 import "../home/home.css";
 import "./work.css";
 
@@ -48,7 +48,7 @@ function Metrics({ client }: { client: ClientWork }) {
 
 function ClientReport({ client, source, readFailed, refreshing, onEdit, onRefresh }: {
   client?: ClientWork; source: WorkSource; readFailed: boolean; refreshing: boolean;
-  onEdit(target: ClientWork): void; onRefresh(): Promise<boolean>;
+  onEdit(target: ClientWork): void; onRefresh(): Promise<MonthlyWork | null>;
 }) {
   const projectInputId = useId();
   const [project, setProject] = useState("all");
@@ -88,7 +88,7 @@ function ClientReport({ client, source, readFailed, refreshing, onEdit, onRefres
 
 export function ClientDetails({ client, source, readFailed, refreshing, onBack, onRefresh, onSave }: {
   client?: ClientWork; source: WorkSource; readFailed: boolean; refreshing: boolean;
-  onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
+  onBack(): void; onRefresh(): Promise<MonthlyWork | null>; onSave(): void;
 }) {
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const backButton = useRef<ButtonProps.Ref>(null);
@@ -106,6 +106,7 @@ export function ClientDetails({ client, source, readFailed, refreshing, onBack, 
       {readFailed && <Alert type="error" action={<Button onClick={onRefresh}>再試行</Button>}>
         最新の内訳を取得できません。{client && "前回取得した内容を表示しています。"}
       </Alert>}
+      {!client && refreshing && <p role="status">月別契約を再取得中</p>}
       <ClientReport client={client} source={source} readFailed={readFailed} refreshing={refreshing}
         onEdit={({ clientName, contract, editScope }) => setEditing({ clientName, contract, editScope })}
         onRefresh={onRefresh} />
@@ -151,7 +152,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
       {filtered && filtered.undetermined > 0 && <p role="status">
         要調整 {filtered.adjustments}社 · 判定不能 {filtered.undetermined}社
       </p>}
-      {!data ? !failed && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
+      {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
         : !data.clients.length ? <p>この月のデータはありません。</p>
         : !visible?.length ? <p>要調整のクライアントはありません。</p>
         : <ul className="home-list">{visible.map((item) => (

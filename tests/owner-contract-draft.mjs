@@ -130,7 +130,18 @@ export async function checkOwnerDraft({ page, peer, pool, origin, clientId, view
   await retry.waitFor({ state: "hidden" });
   await assertDraft(editVersion, competingDraft);
   assert.ok(await editor.evaluate(el => el.contains(document.activeElement)), "focus stays in the editor after retry");
+  // A 409 alone does not establish that we are still editing the same member.
+  // Temporarily lose the follow-up read, then confirm the conflict without a PUT.
+  const conflictResponse = await holdResponse(page, origin + path, "PUT");
   await submit(409, editVersion, 15669);
+  assert.equal(await conflictResponse.captured, 409);
+  await offline();
+  await conflictResponse.release();
+  await retry.waitFor();
+  await assertDraft(editVersion, competingDraft);
+  assert.ok(await save.isDisabled());
+  await online();
+  await retry.and(page.locator(":enabled")).press("Enter");
   await editor.getByText("契約の版が競合しました").waitFor();
   await savedRow(updated, peerLimit);
   await offline();
