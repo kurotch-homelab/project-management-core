@@ -1,10 +1,12 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
 import { Pool } from "pg";
 import { createMonthlyContractStore } from "../contracts/index.ts";
-import { summaryRoutes, type ContractStore, type SummarySources } from "../summary/routes.ts";
-import { createProjectHistoryStore, createProjectRoutes, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
+import { summaryRoutes, type ContractStore } from "../summary/routes.ts";
+import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
 import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
+import { readSolidtime } from "../solidtime/index.ts";
 import { ownerAccess } from "../auth/owner.ts";
 
 // Shared by the ordinary server and the explicitly selected, synthetic demo process.
@@ -64,18 +66,51 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore) {
       return c.body(null, 503);
     }
   });
-  app.route("/v1/projects", createProjectRoutes(async () => historyStore ? projectSession(await settings.readCatalog()) : null));
-  app.route("/v1", summaryRoutes(async (): Promise<SummarySources> => {
-    const snapshot = await settings.readSnapshot();
-    const { memberId, organizationId, connectionId, clients, calculationEntries } = snapshot;
+  function requestScope(c: Context) {
+    const revision = settings.revision();
+    const tag = owner.sessionTag(c);
+    return {
+      stamp: `${tag}.${revision}`,
+      check() {
+        if (!owner.sessionTag(c)) throw new HTTPException(401, { res: c.body(null, 401) });
+        if (settings.revision() !== revision) {
+          throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
+        }
+      },
+    };
+  }
+  app.route("/v1/projects", createProjectRoutes(async (_request, c) => {
+    const access = requestScope(c);
+    const connection = await settings.selectedConnection();
+    access.check();
+    if (!connection) return null;
+    if (!historyStore) throw new Error("Project storage unavailable");
+    const catalog = await readProjectCatalog(connection);
+    access.check();
+    return { ...projectSession(catalog), access };
+  }));
+  app.route("/v1", summaryRoutes(async c => {
+    const access = requestScope(c);
+    const connection = await settings.selectedConnection();
+    access.check();
+    if (!connection) {
+      if (c.req.method === "PUT") throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
+      throw new Error("Connection unavailable");
+    }
+    const records = c.req.method === "PUT" ? null : await readSolidtime(connection);
+    const snapshot = records ? { ...records, connectionId: connection.connectionId } : await readProjectCatalog(connection);
+    access.check();
+    const { memberId, organizationId, connectionId, clients } = snapshot;
     const session = historyStore && projectSession(snapshot);
     return {
+      editIdentity: [snapshot.userId, access.stamp],
+      checkAccess: access.check,
       context: { memberId, organizationId, connectionId, asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
         timeZone: "Asia/Tokyo", weekStartsOn: "monday" },
       clients,
       async readRecords() {
         const projects = session ? await readScopedMemberships(session, session) : [];
-        return { entries: calculationEntries, projects };
+        return { entries: (records ?? await readSolidtime(connection)).calculationEntries, projects };
       },
       async readDeviceActivity() { return { status: "unconnected" }; },
       async readForecast() { return { status: "unavailable", seconds: null }; },

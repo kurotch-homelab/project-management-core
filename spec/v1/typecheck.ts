@@ -24,6 +24,13 @@ export function readForecast(client: Monthly["clients"][number]): number | null 
 
 export const query: Query = { month: "2025-12" };
 export const update: Update = { clientId: "b", month: query.month, minimumSeconds: null, maximumSeconds: 72000, version: 1 };
+type ReadHeaders = operations["getMonthlyContracts"]["responses"][200]["headers"];
+type WriteHeaders = operations["putMonthlyContract"]["parameters"]["header"];
+export function editHeaders(read: ReadHeaders): WriteHeaders {
+  return { "Contract-Edit-Scope": read["Contract-Edit-Scope"] };
+}
+// @ts-expect-error The editor must retain its original scope.
+export const missingScope: WriteHeaders = {};
 export function newVersion(saved: Saved): number {
   return saved.version;
 }

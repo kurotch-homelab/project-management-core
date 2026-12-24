@@ -1,4 +1,6 @@
-import { Hono } from "hono";
+import { createHash } from "node:crypto";
+import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { ContractStoreError, isContractMonth, type VersionedContract } from "../contracts/index.ts";
 import { monthlyContracts, timeSummary, type ContractStore, type SummarySources } from "./service.ts";
 
@@ -17,17 +19,35 @@ function isUpdate(value: unknown): value is VersionedContract {
     typeof input.version === "number";
 }
 
-export function summaryRoutes(source: SummarySources | (() => Promise<SummarySources>), store?: ContractStore) {
-  const sources = () => typeof source === "function" ? source() : source;
+type Sources = SummarySources & { editIdentity?: readonly string[]; checkAccess?: () => void };
+
+function editScope(source: Sources, month: string) {
+  const { connectionId, organizationId, memberId } = source.context;
+  return createHash("sha256").update(JSON.stringify([connectionId, organizationId, memberId, month,
+    ...(source.editIdentity ?? [])])).digest("hex");
+}
+
+export function summaryRoutes(source: Sources | ((c: Context) => Promise<Sources>), store?: ContractStore) {
+  const sources = (c: Context) => typeof source === "function" ? source(c) : source;
   const app = new Hono();
   // A source or storage error may contain transport details. Keep them off the wire and out of logs.
-  app.onError((_error, c) => c.body(null, 503));
-  app.get("/time-summary", async c => c.json(await timeSummary(await sources())));
+  app.onError((error, c) => error instanceof HTTPException ? error.getResponse() : c.body(null, 503));
+  app.get("/time-summary", async c => {
+    const current = await sources(c);
+    const result = await timeSummary(current);
+    current.checkAccess?.();
+    return c.json(result);
+  });
   app.get("/monthly-contracts", async c => {
     const months = c.req.queries("month");
     if (months?.length !== 1 || !isContractMonth(months[0])) return c.json({ code: "invalidInput" }, 400);
     if (!store) return c.body(null, 503);
-    return c.json(await monthlyContracts(await sources(), store, months[0]));
+    const current = await sources(c);
+    const result = await monthlyContracts(current, store, months[0]);
+    current.checkAccess?.();
+    c.header("Cache-Control", "no-store");
+    c.header("Contract-Edit-Scope", editScope(current, months[0]));
+    return c.json(result);
   });
   app.put("/monthly-contracts", async c => {
     if (c.req.header("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
@@ -36,10 +56,14 @@ export function summaryRoutes(source: SummarySources | (() => Promise<SummarySou
     const input: unknown = await c.req.json().catch(() => null);
     if (!isUpdate(input)) return c.json({ code: "invalidInput" }, 400);
     if (!store) return c.body(null, 503);
-    const current = await sources();
+    const precondition = c.req.header("Contract-Edit-Scope");
+    if (!precondition) return c.json({ code: "versionConflict" }, 409);
+    const current = await sources(c);
+    if (precondition !== editScope(current, input.month)) return c.json({ code: "versionConflict" }, 409);
     if (!current.clients.some(client => client.id === input.clientId)) return c.json({ code: "invalidInput" }, 400);
     try {
-      return c.json(await store.save(current.context, input));
+      current.checkAccess?.();
+      return c.json(await store.save(current.context, input, current.checkAccess));
     } catch (error) {
       if (!(error instanceof ContractStoreError)) throw error;
       return c.json({ code: error.code }, error.code === "versionConflict" ? 409 : 400);

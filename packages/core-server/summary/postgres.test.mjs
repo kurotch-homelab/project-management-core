@@ -22,8 +22,8 @@ async function server(t, { args = [], projects = false } = {}) {
 }
 
 const example = async path => JSON.parse(await readFile(new URL("../../../spec/v1/examples/" + path + ".json", import.meta.url)));
-const put = (url, body) => fetch(url("/v1/monthly-contracts"), {
-  method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+const put = (url, body, editScope) => fetch(url("/v1/monthly-contracts"), {
+  method: "PUT", headers: { "content-type": "application/json", ...(editScope ? { "Contract-Edit-Scope": editScope } : {}) }, body: JSON.stringify(body),
 });
 async function get(url, path, init) {
   const res = await fetch(url(path), init);
@@ -72,7 +72,9 @@ test("two demo servers share versioned contracts in the disposable database", as
   assert.deepEqual(await get(url, summary + "?" + otherScope.slice(1), { headers }), initial);
   assert.deepEqual(await get(url, december + otherScope, { headers }), before);
   const update = await example("contracts/update");
-  const save = await put(url, update);
+  const editScope = (await fetch(url(december))).headers.get("Contract-Edit-Scope");
+  assert.match(editScope, /^[0-9a-f]{64}$/);
+  const save = await put(url, update, editScope);
   assert.equal(save.status, 200);
   assert.deepEqual(await save.json(), await example("contracts/saved"));
   // Starting another process also checks that startup never overwrites the saved version.
@@ -86,7 +88,7 @@ test("two demo servers share versioned contracts in the disposable database", as
   assert.deepEqual(after.clients[1], before.clients[1]);
   assert.deepEqual(await get(peer, summary), initial);
   assert.deepEqual(await get(peer, november), otherMonth);
-  const stale = await put(peer, update);
+  const stale = await put(peer, update, editScope);
   assert.equal(stale.status, 409);
   assert.deepEqual(await stale.json(), { code: "versionConflict" });
 
@@ -97,7 +99,7 @@ test("two demo servers share versioned contracts in the disposable database", as
     { ...update, memberId: "other" }, { ...update, organizationId: "other" }, { ...update, connectionId: "other" },
     { ...update, minimumSeconds: undefined }, { ...update, minimumSeconds: "37" }, [], null,
   ]) {
-    const res = await put(peer, bad);
+    const res = await put(peer, bad, editScope);
     assert.equal(res.status, 400);
     assert.deepEqual(await res.json(), { code: "invalidInput" });
   }
@@ -110,9 +112,10 @@ test("two demo servers share versioned contracts in the disposable database", as
   }
 
   const create = { ...update, clientId: "b", month: "2026-01", version: 0 };
+  const januaryScope = (await fetch(url("/v1/monthly-contracts?month=2026-01"))).headers.get("Contract-Edit-Scope");
   for (const version of [0, 1]) {
     const responses = await Promise.all([url, peer].map((endpoint, i) =>
-      put(endpoint, { ...create, minimumSeconds: i, version })));
+      put(endpoint, { ...create, minimumSeconds: i, version }, januaryScope)));
     assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
     const winner = await responses.find(r => r.status === 200).json();
     const january = await get(url, "/v1/monthly-contracts?month=2026-01");
@@ -145,7 +148,9 @@ test("the ordinary owner routes save contracts under the selected membership in 
   const write = (path, value) => fetch(origin + path, { method: "PUT", headers, body: JSON.stringify(value) });
   assert.equal((await write("/v1/settings", { organizationId: organization })).status, 200);
   const input = { clientId, month: "2025-12", minimumSeconds: null, maximumSeconds: 7200, version: 0 };
-  const saved = await write("/v1/monthly-contracts", input);
+  const scope = (await fetch(origin + "/v1/monthly-contracts?month=2025-12", { headers })).headers.get("Contract-Edit-Scope");
+  const saved = await fetch(origin + "/v1/monthly-contracts", { method: "PUT", headers: { ...headers, "Contract-Edit-Scope": scope },
+    body: JSON.stringify(input) });
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), { ...input, version: 1 });
   const url = origin + "/v1/monthly-contracts?month=2025-12";

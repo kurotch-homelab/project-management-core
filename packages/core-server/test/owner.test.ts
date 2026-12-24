@@ -135,7 +135,8 @@ test("only a verified owner can configure and read the selected solidtime member
   assert.equal(monthly.status, 200);
   assert.equal((await monthly.json()).clients[0].contract.clientId, clientId);
   const put = (source: string) => request("/v1/monthly-contracts", { method: "PUT",
-    headers: { ...headers, Origin: source, "Content-Type": "application/json" }, body: JSON.stringify(update) });
+    headers: { ...headers, Origin: source, "Content-Type": "application/json",
+      "Contract-Edit-Scope": monthly.headers.get("Contract-Edit-Scope")! }, body: JSON.stringify(update) });
   const beforeForbidden = upstream.reads.length;
   assert.equal((await put("https://other.example.test")).status, 403);
   assert.equal(scopes.length, 1);

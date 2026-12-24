@@ -40,6 +40,10 @@ const summary = example("summary", "response", "time-summary");
 const contractInput = example("contracts", "input", "input");
 const monthly = example("contracts", "response", "monthly-contracts");
 const disconnected = example("summary", "unconnected", "time-summary");
+const { connectionId, organizationId, memberId } = monthly.context;
+assert.equal(api.components.schemas.ContractEditScope.example, require("node:crypto").createHash("sha256")
+  .update(JSON.stringify([connectionId, organizationId, memberId, monthly.month])).digest("hex"));
+assert.equal(api.paths["/v1/monthly-contracts"].put.parameters.find(p => p.name === "Contract-Edit-Scope").required, true);
 const states = example("contracts", "states", "monthly-contracts");
 
 const instant = ajv.getSchema("common.schema.json#/$defs/Instant");

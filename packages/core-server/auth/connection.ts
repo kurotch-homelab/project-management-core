@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs, renameSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { readProjectCatalog } from "../projects/index.ts";
-import { checkSolidtimeMembership, readSolidtime } from "../solidtime/index.ts";
+import { checkSolidtimeMembership } from "../solidtime/index.ts";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -70,15 +69,8 @@ export function connectionSettings(env: NodeJS.ProcessEnv) {
 
   async function selectedConnection() {
     const { selection: { organizationId } } = await status();
-    if (!config || organizationId === null) throw new Error("Connection unavailable");
+    if (!config || organizationId === null) return null;
     return { ...config, organizationId };
   }
-  async function readSnapshot() {
-    const connection = await selectedConnection();
-    return { ...await readSolidtime(connection), connectionId: connection.connectionId };
-  }
-  async function readCatalog() {
-    return readProjectCatalog(await selectedConnection());
-  }
-  return { status, update, readSnapshot, readCatalog };
+  return { status, update, selectedConnection, revision: () => committed };
 }

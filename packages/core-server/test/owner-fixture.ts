@@ -134,7 +134,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
           meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/projects") {
-        return json(res, { data: [{ id: projectId, name: "Example project", is_archived: false, is_billable: true, client_id: null }],
+        return json(res, { data: [{ id: projectId, name: selected === otherOrganization ? "Example project B" : "Example project A", is_archived: false, is_billable: true, client_id: null }],
           meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
       }
     }
