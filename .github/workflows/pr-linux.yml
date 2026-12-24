@@ -52,15 +52,20 @@ jobs:
           dotnet build apps/agent/Contracts/tests/MenuChecks.csproj -c Release --warnaserror
           dotnet run --project apps/agent/Contracts/tests/MenuChecks.csproj -c Release --no-build
 
-      - name: Test contract storage and summary HTTP with disposable PostgreSQL
+      - name: Test contracts, project membership and summary HTTP with disposable PostgreSQL
         run: |
+          for suite in packages/core-server/{contracts,projects,summary}/postgres.test.mjs; do
+            if [[ ! -f "$suite" ]]; then
+              echo "Missing PostgreSQL test file: $suite" >&2
+              exit 1
+            fi
+          done
           pg_bin=$(pg_config --bindir)
           export PATH="$pg_bin:$PATH"
           tap=$(mktemp)
           trap 'rm -f "$tap"' EXIT
           sh packages/core-server/summary/with-demo-db.sh node --test --test-reporter=tap \
-            packages/core-server/contracts/postgres.test.mjs \
-            packages/core-server/summary/postgres.test.mjs | tee "$tap"
+            packages/core-server/*/postgres.test.mjs | tee "$tap"
           grep -Fx '# skipped 0' "$tap"
 
       - name: Install Chromium system libraries and fonts
