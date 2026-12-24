@@ -23,6 +23,7 @@ cp --parents sdk/smoke.mjs tests/owner-server.mjs packages/core-server/test/owne
   packages/core-server/test/owner-http.mjs "$scratch/driver"
 mkdir "$scratch/driver/node_modules"
 cp -R node_modules/playwright-core node_modules/jose "$scratch/driver/node_modules/"
+cp sdk/store-consumer.mts "$scratch/app/store-consumer.mts"
 export SDK_REVISION=$(git rev-parse HEAD)
 cd "$scratch/app"
 unset NODE_PATH NODE_OPTIONS
@@ -30,4 +31,8 @@ unset NODE_PATH NODE_OPTIONS
 npm ci --offline --ignore-scripts --no-audit --no-fund
 ./node_modules/.bin/tsc --noEmit -p tsconfig.json
 npm run build
+./node_modules/.bin/tsc -p apps/server/tsconfig.json --noEmit --skipLibCheck false
+./node_modules/.bin/tsc --ignoreConfig --noEmit --strict --skipLibCheck false --module nodenext \
+  --target es2023 --types node store-consumer.mts
+node store-consumer.mts
 node --test "$scratch/driver/sdk/smoke.mjs"
