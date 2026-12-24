@@ -216,7 +216,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
     await peer.getByText("接続設定を保存しました。").waitFor();
   }
   await openDraft(homeRow);
-  const delayed = await holdResponse(page, origin + "/v1/time-summary", "GET");
+  const delayed = await holdResponse(page, origin + "/v1/time-summary?include=candidates", "GET");
   await foreground(page, "focus");
   assert.equal(await delayed.captured, 200);
   upstream.entries = [];

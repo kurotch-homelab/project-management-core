@@ -7,6 +7,8 @@ import {
   type TimeContext, type TimeEntry,
 } from "@project-management/domain/time";
 import { clientOnDate, indexMemberships, type ProjectMembership } from "../projects/membership.ts";
+import { candidateReport } from "../sync/candidates.ts";
+import type { ScopedActivity } from "../sync/activity.ts";
 import type { createMonthlyContractStore } from "../contracts/index.ts";
 
 interface Records {
@@ -17,6 +19,7 @@ interface Records {
 }
 
 type DeviceActivity =
+  | ScopedActivity
   | { status: "available"; intervals: readonly { start: string; end: string }[] }
   | { status: "unconnected" | "unavailable" };
 
@@ -24,7 +27,7 @@ export interface SummarySources {
   context: TimeContext;
   clients: readonly { id: string; name: string }[];
   readRecords(dataset: "summary" | "contracts"): Promise<Records>;
-  readDeviceActivity(): Promise<DeviceActivity>;
+  readDeviceActivity(range?: ReturnType<typeof summaryRange>): Promise<DeviceActivity>;
   readForecast?(clientId: string, month: string): Promise<MonthlyTotals["forecast"]>;
 }
 
@@ -44,36 +47,43 @@ function actual(rows: Breakdown | null) {
     { status: "available", seconds: rows.reduce((sum, row) => sum + row.seconds, 0), breakdown: rows } as const;
 }
 
-async function periodReader(sources: SummarySources, range: ReturnType<typeof summaryRange>) {
+async function periodReader(sources: SummarySources, range: ReturnType<typeof summaryRange>, includeCandidates = false) {
   const { context } = sources;
   const [records, device] = await Promise.all([
     sources.readRecords("summary").catch(() => null),
-    sources.readDeviceActivity().catch(() => ({ status: "unavailable" } as const)),
+    sources.readDeviceActivity(range).catch(() => ({ status: "unavailable" } as const)),
   ]);
   // A partial retrieval cannot establish the total or exclude all registered activity.
   const complete = records && !records.unavailableClientIds?.length;
   const rows = complete ? attribute(billableTimeByDay(context, records.entries, range), records.projects) : null;
-  const candidateDays = complete && device.status === "available"
+  const details = includeCandidates && complete && "devices" in device
+    ? candidateReport(context, device, records.entries) : null;
+  const candidateDays = !details && complete && device.status === "available"
     ? candidateTimeByDay(context, findUnregisteredTime(context, device.intervals, records.entries).intervals, range) : null;
 
-  return (bounds: ReturnType<typeof summaryCalendar>["today"]) => {
+  function period(bounds: ReturnType<typeof summaryCalendar>["today"], key?: keyof ReturnType<typeof summaryCalendar>) {
     const inPeriod = ({ date }: { date: string }) => date >= bounds.startDate && date < bounds.endDateExclusive;
-    const candidates = candidateDays === null
+    const seconds = details && key ? details.periods[key].seconds
+      : candidateDays?.filter(inPeriod).reduce((sum, row) => sum + row.seconds, 0) ?? null;
+    const candidates = seconds === null
       ? { status: device.status === "unconnected" ? "unconnected" : "unavailable", seconds: null } as const
-      : { status: "available", seconds: candidateDays.filter(inPeriod).reduce((sum, row) => sum + row.seconds, 0) } as const;
+      : { status: "available", seconds } as const;
     return { ...bounds, actual: actual(rows?.filter(inPeriod) ?? null), candidates };
-  };
+  }
+  return { period, details };
 }
 
 export async function summaryForPeriod(sources: SummarySources, bounds: ReturnType<typeof summaryCalendar>["today"]) {
-  return (await periodReader(sources, bounds))(bounds);
+  const { period } = await periodReader(sources, bounds);
+  return period(bounds);
 }
 
-export async function timeSummary(sources: SummarySources) {
+export async function timeSummary(sources: SummarySources, includeCandidates = false) {
   const { context } = sources;
   const calendar = summaryCalendar(context);
-  const period = await periodReader(sources, summaryRange(calendar));
-  return { context, periods: { today: period(calendar.today), week: period(calendar.week), month: period(calendar.month) } };
+  const { period, details } = await periodReader(sources, summaryRange(calendar), includeCandidates);
+  return { context, periods: { today: period(calendar.today, "today"), week: period(calendar.week, "week"),
+    month: period(calendar.month, "month") }, ...(includeCandidates && { candidateReport: details }) };
 }
 
 // A complete read covers the interval from the first observed record. Earlier empty days

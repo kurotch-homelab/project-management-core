@@ -1,0 +1,39 @@
+{
+  "context": {"memberId": "member-self", "organizationId": "demo-org", "connectionId": "demo-source", "asOf": "2025-12-24T12:00:00Z", "timeZone": "Asia/Tokyo", "weekStartsOn": "monday"},
+  "periods": {
+    "today": {
+      "startDate": "2025-12-24", "endDateExclusive": "2025-12-25", "baselineSeconds": 32400,
+      "actual": {"status": "available", "seconds": 2, "breakdown": [{"date": "2025-12-24", "projectId": null, "clientId": null, "seconds": 2}]},
+      "candidates": {"status": "available", "seconds": 6}
+    },
+    "week": {
+      "startDate": "2025-12-22", "endDateExclusive": "2025-12-29", "baselineSeconds": 226800,
+      "actual": {"status": "available", "seconds": 2, "breakdown": [{"date": "2025-12-24", "projectId": null, "clientId": null, "seconds": 2}]},
+      "candidates": {"status": "available", "seconds": 6}
+    },
+    "month": {
+      "startDate": "2025-12-01", "endDateExclusive": "2026-01-01", "baselineSeconds": 1004400,
+      "actual": {"status": "available", "seconds": 2, "breakdown": [{"date": "2025-12-24", "projectId": null, "clientId": null, "seconds": 2}]},
+      "candidates": {"status": "available", "seconds": 6}
+    }
+  },
+  "candidateReport": {
+    "context": {"memberId": "member-self", "organizationId": "demo-org", "connectionId": "demo-source", "asOf": "2025-12-24T12:00:00Z", "timeZone": "Asia/Tokyo", "weekStartsOn": "monday"},
+    "status": "available",
+    "devices": [{"number": 1, "latestCapture": "2025-12-24T11:00:07Z", "lagSeconds": 3593}],
+    "periods": {
+      "today": {
+        "startDate": "2025-12-24", "endDateExclusive": "2025-12-25", "seconds": 6,
+        "intervals": [{"start": "2025-12-24T11:00:00Z", "end": "2025-12-24T11:00:06Z", "seconds": 6}]
+      },
+      "week": {
+        "startDate": "2025-12-22", "endDateExclusive": "2025-12-29", "seconds": 6,
+        "intervals": [{"start": "2025-12-24T11:00:00Z", "end": "2025-12-24T11:00:06Z", "seconds": 6}]
+      },
+      "month": {
+        "startDate": "2025-12-01", "endDateExclusive": "2026-01-01", "seconds": 6,
+        "intervals": [{"start": "2025-12-24T11:00:00Z", "end": "2025-12-24T11:00:06Z", "seconds": 6}]
+      }
+    }
+  }
+}

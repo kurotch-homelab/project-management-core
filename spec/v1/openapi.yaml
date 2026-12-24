@@ -82,6 +82,23 @@ paths:
           description: JSON 以外のリクエスト
         '503':
           description: 本人の所属確認または保存に失敗
+  /v1/candidates:
+    get:
+      operationId: getOwnerCandidates
+      summary: 本人の端末ごとの同期状況と同じ基準時の期間別候補を確認する
+      responses:
+        '200':
+          description: 連続受領分の最終取得時刻、端末別遅延、登録済み時間を除いた候補
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CandidateReport' }
+              examples:
+                available: { externalValue: ./examples/candidates/available.json }
+                empty: { externalValue: ./examples/candidates/empty.json }
+                unconnected: { externalValue: ./examples/candidates/unconnected.json }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: 読み取り中に接続設定が変わった }
+        '503': { description: 所属・登録済み時間・端末情報を確認できない }
   /v1/settings/mail:
     get:
       operationId: getMailPreferences
@@ -129,6 +146,11 @@ paths:
     get:
       operationId: getTimeSummary
       summary: 同じ集計時点の今日・今週・今月を読む
+      parameters:
+        - name: include
+          in: query
+          description: candidates を指定すると、同じ登録済み記録と端末受領分による本人用の候補詳細を返す。取得できない場合の candidateReport は null。
+          schema: { type: string, enum: [candidates] }
       responses:
         '409': { description: 読み取り中に接続設定が変わったため再取得が必要 }
         '503':
@@ -144,6 +166,8 @@ paths:
               examples:
                 december:
                   externalValue: ./examples/summary/response.json
+                withCandidates:
+                  externalValue: ./examples/summary/with-candidates.json
   /v1/monthly-contracts:
     get:
       operationId: getMonthlyContracts
@@ -424,6 +448,8 @@ components:
       in: cookie
       name: __Host-owner
   schemas:
+    CandidateReport:
+      $ref: ./candidate-report.schema.json
     MailPreferences: { $ref: ./mail-preferences.schema.json }
     MailUpdate: { $ref: ./mail-update.schema.json }
     ReportRequest: { $ref: './report-request.schema.json' }
