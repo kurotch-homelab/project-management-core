@@ -10,7 +10,7 @@ const labels = { pending: "処理中", completed: "完了", failed: "作成に�
 function DraftHistory({ url, stamp, version }: { url: string; stamp: string; version: number }) {
   const [jobs, setJobs] = useState<ReportJob[]>([]);
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [revision, setRevision] = useState(0);
   const pending = useRef<string | null>(null);
   const submission = useRef<AbortController | null>(null);

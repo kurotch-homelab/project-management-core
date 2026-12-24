@@ -28,7 +28,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   await select(organization);
   await history((await (await request("/v1/projects")).json()).scope);
   let a = await view(clientId);
-  const b = await view(secondClient);
+  let b = await view(secondClient);
   const submit = (period, id = crypto.randomUUID(), version = 1, headers = a) =>
     request(target + "/" + period, "POST", { id, settingVersion: version }, headers);
   const jobs = async (period, suffix = "") => {
@@ -88,6 +88,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   reports.read = async (...args) => { denied.resolve(); await release.promise; return read(...args); };
   const held = crypto.randomUUID();
   const queued = crypto.randomUUID();
+  const beforeDisable = inputs.length;
   assert.equal((await submit(day, held)).status, 202);
   await denied.promise;
   assert.equal((await submit(day, queued)).status, 202);
@@ -106,8 +107,25 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   assert.equal((await toggle(true, 2, a)).status, 204);
   reports.read = read;
   assert.equal((await result(day, queued)).state, "denied");
+  assert.equal(inputs.length, beforeDisable + 1);
   assert.deepEqual((await result(day, ids[0])).original, daily.original);
 
+  const waiting = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  reports.read = async (...args) => { waiting.resolve(); await resume.promise; return read(...args); };
+  const signedOut = crypto.randomUUID();
+  const beforeLogout = inputs.length;
+  assert.equal((await submit(day, signedOut, 3)).status, 202);
+  try {
+    await waiting.promise;
+    assert.equal((await request("/auth/logout", "POST")).status, 204);
+  } finally { resume.resolve(); }
+  await login();
+  a = await view(clientId);
+  b = await view(secondClient);
+  assert.equal((await result(day, signedOut)).state, "denied");
+  assert.equal(inputs.length, beforeLogout);
+  reports.read = read;
   const originalGrants = reports.months;
   reports.months = () => [];
   assert.equal((await request(target + "/" + month, "GET", undefined, a)).status, 403);

@@ -27,14 +27,16 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
   // One reader per app avoids exhausting the DB pool. The row lock also covers other server processes.
   let worker = Promise.resolve();
   const scheduled = new Set<string>();
-  function schedule(target: ReportTarget, id: string) {
+  function schedule(target: ReportTarget, id: string, checkOwner: () => void) {
     const key = JSON.stringify([target, id]);
     if (scheduled.has(key)) return;
     scheduled.add(key);
     worker = worker.then(() => store.execute(target, id, async reader => {
+      checkOwner();
       let session = await resolve();
       const reports = providers.get(target.extensionId)!;
       function authorize() {
+        checkOwner();
         session.check();
         if (extensionScopeKey(session.scope) !== target.scope || !session.clients.some(c => c.id === target.clientId) ||
           !reportMonths(reports, session.scope, target.clientId).includes(target.period.slice(0, 7))) throw new HTTPException(403);
@@ -74,28 +76,29 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
       if (!reportMonths(reports!, session.scope, clientId).includes(period.slice(0, 7))) throw new HTTPException(403);
     }
     authorize();
-    return { target: { scope, clientId, extensionId, period }, authorize };
+    return { target: { scope, clientId, extensionId, period }, authorize, checkOwner: access.check };
   }
   app.post(path, bodyLimit({ maxSize: 1024, onError: c => c.body(null, 413) }), async c => {
     if (c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return c.body(null, 415);
     const value = await c.req.json().catch(() => null);
     if (!value || typeof value !== "object" || Object.keys(value).length !== 2 ||
-      typeof value.id !== "string" || !uuid.test(value.id) || !Number.isInteger(value.settingVersion) ||
+      !("id" in value) || typeof value.id !== "string" || !uuid.test(value.id) ||
+      !("settingVersion" in value) || typeof value.settingVersion !== "number" || !Number.isInteger(value.settingVersion) ||
       value.settingVersion < 0 || value.settingVersion > 2147483647) return c.body(null, 400);
-    const { target, authorize } = await context(c);
+    const { target, authorize, checkOwner } = await context(c);
     const id = value.id.toLowerCase();
     await store.reserve(target, id, value.settingVersion, authorize);
-    schedule(target, id);
+    schedule(target, id, checkOwner);
     authorize();
     return c.json({ id }, 202);
   });
   app.get(path, async c => {
     const ids = c.req.queries("id");
     if (ids && (ids.length !== 1 || !uuid.test(ids[0]))) return c.body(null, 400);
-    const { target, authorize } = await context(c);
+    const { target, authorize, checkOwner } = await context(c);
     const jobs = await store.list(target, ids?.[0], authorize);
     authorize();
-    for (const job of jobs) if (job.state === "pending") schedule(target, job.id);
+    for (const job of jobs) if (job.state === "pending") schedule(target, job.id, checkOwner);
     return c.json({ jobs });
   });
   return app;

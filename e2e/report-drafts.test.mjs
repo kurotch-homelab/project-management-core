@@ -27,7 +27,7 @@ test("the server saves an original after the requesting browser closes", { timeo
   };
   const receipt = page.waitForResponse(r => r.url().includes("/v1/reports/") && r.request().method() === "POST");
   try {
-    await page.getByRole("button", { name: "下書きを作成", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "下書きを作成", exact: true, disabled: false }).press("Enter");
     assert.equal((await receipt).status(), 202);
     await entered.promise;
     await owner.context.close();
