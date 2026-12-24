@@ -8,6 +8,9 @@
   "references": [
     {
       "path": "../../packages/core-server"
+    },
+    {
+      "path": "../../packages/extension-api"
     }
   ],
   "include": [

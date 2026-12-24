@@ -1,0 +1,10 @@
+import { ExtensionHost, type ExtensionV1 } from "@project-management/extension-api";
+
+const extension: ExtensionV1 = {
+  id: "packed", apiVersion: 1, handlers: { job: context => context.month },
+};
+const target = { clientId: "a", month: "2025-12" };
+const host = new ExtensionHost();
+host.register(extension, [{ ...target, fields: [] }]);
+const month = await host.invoke(extension.id, "job", target, () => undefined);
+if (month !== target.month) throw new Error("Unexpected month");

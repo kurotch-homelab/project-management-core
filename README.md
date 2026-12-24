@@ -22,6 +22,10 @@ curl -i http://127.0.0.1:3000/api/health
 
 応答は HTTP 200、本文は `ok` です。Web と API は同じプロセスで動作し、DB・外部サービス・拡張の設定は不要です。ポートは環境変数 `PORT` で変更できます。
 
+### 拡張 API のデモ
+
+ビルド後に `npm start -- --extension-example` を実行すると、架空の拡張が A 社の対象月について画面・API・ジョブ向けの結果を端末に出力します。[拡張の登録と呼び出し](packages/extension-api/README.md)
+
 ### 集計 API のデモ
 
 ビルド後、PostgreSQL のサーバー・クライアントツール（`initdb`、`pg_ctl`、`createdb`、`psql`）を PATH に置き、一般ユーザーで次を実行します。
