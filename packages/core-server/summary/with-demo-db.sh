@@ -22,13 +22,6 @@ pg_tool pg_ctl -w -D "$demo_dir/data" -l "$demo_dir/postgres.log" start >/dev/nu
 started=true
 migrations=${DEMO_MIGRATIONS_DIR:-packages/core-server}
 pg_tool createdb summary_demo
-pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/contracts/001_monthly_contracts.sql >/dev/null
-pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/projects/001_project_history.sql >/dev/null
-pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/sync/001_device_events.sql >/dev/null
-pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/extensions/001_client_extensions.sql >/dev/null
-pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/extensions/002_running_jobs.sql >/dev/null
-pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/mcp/001_permissions.sql >/dev/null
-pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/mail/001_owner_mail.sql >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/contracts/001_monthly_contracts.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/projects/001_project_history.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/sync/001_device_events.sql" >/dev/null
@@ -36,6 +29,7 @@ pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/sync/002_candidate_scope.s
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/extensions/001_client_extensions.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/extensions/002_running_jobs.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/mail/001_owner_mail.sql" >/dev/null
+pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/mcp/001_permissions.sql" >/dev/null
 if [ "$#" -eq 0 ]; then
   node apps/server/dist/main.js --demo "$demo_dir"
 else
