@@ -1,4 +1,4 @@
-import type { evaluateMonthlyContract, MonthlyContract } from "../../domain/contracts/index.ts";
+import type { evaluateMonthlyContract, MonthlyContract } from "@project-management/domain/contracts";
 
 export interface Contract extends MonthlyContract {
   version: number;

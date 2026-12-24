@@ -15,6 +15,7 @@ import { candidateReport } from "../sync/candidates.ts";
 import { readScopedActivity } from "../sync/activity.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
+export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 
 // Shared by the ordinary server and the explicitly selected, synthetic demo process.

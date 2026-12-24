@@ -1,7 +1,7 @@
 import december from "../../../spec/v1/examples/contracts/response.json" with { type: "json" };
 import states from "../../../spec/v1/examples/contracts/states.json" with { type: "json" };
 import input from "../../../spec/v1/examples/contracts/input.json" with { type: "json" };
-import { evaluateMonthlyContract, type MonthlyTotals } from "../../domain/contracts/index.ts";
+import { evaluateMonthlyContract, type MonthlyTotals } from "@project-management/domain/contracts";
 import { VersionConflict, type ClientWork, type Contract, type WorkSource } from "./contracts.ts";
 
 export const demoMonth = december.month;

@@ -1,0 +1,102 @@
+name: Core SDK
+
+on:
+  pull_request:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.repository == 'kurotch-homelab/project-management-core' &&
+       github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      checksum: ${{ steps.check.outputs.checksum }}
+      artifact: ${{ steps.transfer.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'release' && '0' || '1' }}
+
+      - name: Confirm release tag, source revision and main history
+        if: github.event_name == 'release'
+        id: release
+        run: python3 sdk/release.py
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Build, inspect and start a clean SDK consumer
+        id: check
+        shell: bash
+        run: |
+          test "v$(cat .node-version)" = "$(node --version)"
+          test "npm@$(npm --version)" = "$(node -p 'require("./package.json").packageManager')"
+          npm ci --no-audit --no-fund
+          image="$RUNNER_TEMP/core-sdk.tar"
+          CHROMIUM_PATH="$(command -v google-chrome)" sh sdk/verify.sh "$image"
+          echo "checksum=$(sha256sum "$image" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the checked archive to the publishing job
+        if: steps.release.outputs.version != ''
+        id: transfer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-core-sdk
+          path: ${{ runner.temp }}/core-sdk.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: verify
+    if: >-
+      github.repository == 'kurotch-homelab/project-management-core' &&
+      github.event_name == 'release' && github.event.action == 'published' &&
+      !github.event.release.draft && !github.event.release.prerelease &&
+      needs.verify.outputs.version != '' && needs.verify.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
+
+      - name: Verify transferred bytes and current public tag
+        shell: bash
+        env:
+          CHECKSUM: ${{ needs.verify.outputs.checksum }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          printf '%s  core-sdk.tar\n' "$CHECKSUM" | sha256sum -c -
+          ref="refs/tags/v$VERSION"
+          test "$ref" = "$GITHUB_REF"
+          git ls-remote --exit-code https://github.com/kurotch-homelab/project-management-core.git \
+            "$ref" "$ref^{}" > "$RUNNER_TEMP/tag"
+          revision=$(awk -v ref="$ref" '$2 == ref {tag=$1} $2 == ref "^{}" {peeled=$1} END {print peeled ? peeled : tag}' "$RUNNER_TEMP/tag")
+          test "$revision" = "$GITHUB_SHA"
+
+      - name: Copy the verified manifest and layers
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          auth="$RUNNER_TEMP/registry-auth.json"
+          trap 'rm -f "$auth"' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | skopeo login --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          skopeo copy --authfile "$auth" --preserve-digests oci-archive:core-sdk.tar:core-sdk \
+            "docker://ghcr.io/kurotch-homelab/project-management-core-sdk:$VERSION"
