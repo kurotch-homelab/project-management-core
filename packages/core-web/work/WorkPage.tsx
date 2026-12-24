@@ -9,8 +9,8 @@ import { DetailPanel } from "../src/DetailPanel";
 import { duration } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
 import { adjustmentFilter, assessmentLabel, isUndetermined } from "./assessment";
-import { ContractEditor } from "./ContractEditor";
-import type { ClientWork, Contract, WorkSource } from "./contracts";
+import { ContractEditor, type EditTarget } from "./ContractEditor";
+import type { ClientWork, Contract, MonthlyWork, WorkSource } from "./contracts";
 import "../home/home.css";
 import "./work.css";
 
@@ -46,36 +46,25 @@ function Metrics({ client }: { client: ClientWork }) {
   );
 }
 
-export function ClientDetails({ client, source, readFailed, refreshing, onBack, onRefresh, onSave }: {
-  client: ClientWork; source: WorkSource; readFailed: boolean; refreshing: boolean;
-  onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
+function ClientReport({ client, source, readFailed, refreshing, onEdit, onRefresh }: {
+  client?: ClientWork; source: WorkSource; readFailed: boolean; refreshing: boolean;
+  onEdit(target: ClientWork): void; onRefresh(): Promise<MonthlyWork | null>;
 }) {
-  const [editing, setEditing] = useState<ClientWork | null>(null);
-  const backButton = useRef<ButtonProps.Ref>(null);
-  const returnAfterSave = useRef(false);
-  useLayoutEffect(() => {
-    if (editing) return;
-    // Saving disables the editor's trigger. A successful retry can also remove its focused button.
-    if (returnAfterSave.current || document.activeElement === document.body) backButton.current?.focus();
-    returnAfterSave.current = false;
-  }, [editing, refreshing, readFailed]);
   const projectInputId = useId();
   const [project, setProject] = useState("all");
+  if (!client) return null;
   const rows = client.actual.breakdown;
   const projects = [...new Set(rows?.map((row) => row.projectId))];
   const filtered = rows?.filter((row) => project === "all" || JSON.stringify(row.projectId) === project);
   return (
-    <DetailPanel title={`${client.clientName} · ${client.contract.month} の内訳`} onBack={onBack} backButtonRef={backButton}>
-      {readFailed && <Alert type="error" action={<Button onClick={onRefresh}>再試行</Button>}>
-        最新の内訳を取得できません。前回取得した内容を表示しています。
-      </Alert>}
+    <>
       <div className="work-row-head">
         <Assessment forecast={client.forecast} />
         {!readFailed && isUndetermined(client) && <Button onClick={onRefresh}>再試行</Button>}
       </div>
       <Metrics client={client} />
       {refreshing && <p role="status">月別契約を再取得中</p>}
-      <Button disabled={refreshing || readFailed} onClick={() => setEditing(client)}>月別契約を編集</Button>
+      <Button disabled={refreshing || readFailed} onClick={() => onEdit(client)}>月別契約を編集</Button>
       <h3>案件・日別の請求実績</h3>
       {rows === null ? <Alert type="error">
         {client.clientName}の請求実績を取得できません。
@@ -93,7 +82,36 @@ export function ClientDetails({ client, source, readFailed, refreshing, onBack, 
           </tr>)}</tbody>
         </table>
       </>}
-      {editing && <ContractEditor client={editing} source={source} readFailed={readFailed} onBack={() => setEditing(null)}
+    </>
+  );
+}
+
+export function ClientDetails({ client, source, readFailed, refreshing, onBack, onRefresh, onSave }: {
+  client?: ClientWork; source: WorkSource; readFailed: boolean; refreshing: boolean;
+  onBack(): void; onRefresh(): Promise<MonthlyWork | null>; onSave(): void;
+}) {
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const backButton = useRef<ButtonProps.Ref>(null);
+  const returnAfterSave = useRef(false);
+  useLayoutEffect(() => {
+    if (editing) return;
+    // Saving disables the editor's trigger. A successful retry can also remove its focused button.
+    if (returnAfterSave.current || document.activeElement === document.body) backButton.current?.focus();
+    returnAfterSave.current = false;
+  }, [editing, refreshing, readFailed]);
+  const title = client ?? editing;
+  return (
+    <DetailPanel title={title ? `${title.clientName} · ${title.contract.month} の内訳` : "月別契約の内訳"}
+      onBack={onBack} backButtonRef={backButton}>
+      {readFailed && <Alert type="error" action={<Button onClick={onRefresh}>再試行</Button>}>
+        最新の内訳を取得できません。{client && "前回取得した内容を表示しています。"}
+      </Alert>}
+      {!client && refreshing && <p role="status">月別契約を再取得中</p>}
+      <ClientReport client={client} source={source} readFailed={readFailed} refreshing={refreshing}
+        onEdit={({ clientName, contract, editScope }) => setEditing({ clientName, contract, editScope })}
+        onRefresh={onRefresh} />
+      {editing && <ContractEditor client={editing} source={source} readFailed={readFailed} readPending={!!source.owner && refreshing}
+        onBack={() => setEditing(null)}
         onRefresh={onRefresh} onSaved={() => { returnAfterSave.current = true; setEditing(null); onSave(); }} />}
     </DetailPanel>
   );
@@ -120,7 +138,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
     const id = returnToClient.current;
     if (selected !== null || id === null) return;
     returnToClient.current = null;
-    if (document.activeElement === document.body) (rowButtons.current.get(id) ?? heading.current)?.focus();
+    (rowButtons.current.get(id) ?? heading.current)?.focus();
   }, [selected]);
   const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
   const visible = filtered?.visible ?? data?.clients;
@@ -134,7 +152,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
       {filtered && filtered.undetermined > 0 && <p role="status">
         要調整 {filtered.adjustments}社 · 判定不能 {filtered.undetermined}社
       </p>}
-      {!data ? !failed && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
+      {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
         : !data.clients.length ? <p>この月のデータはありません。</p>
         : !visible?.length ? <p>要調整のクライアントはありません。</p>
         : <ul className="home-list">{visible.map((item) => (
@@ -149,8 +167,8 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
             <Metrics client={item} />
           </li>
         ))}</ul>}
-      {client && <ClientDetails client={client} source={source} readFailed={failed} refreshing={refreshing} onRefresh={refresh}
-        onSave={() => { setNotice(`${client.clientName} · ${month} の契約を保存しました。`); refresh(); }}
+      {(client || (selected !== null && !data && source.owner)) && <ClientDetails key={selected} client={client} source={source} readFailed={failed} refreshing={refreshing} onRefresh={refresh}
+        onSave={() => { if (client) setNotice(`${client.clientName} · ${month} の契約を保存しました。`); refresh(); }}
         onBack={() => {
           returnToClient.current = selected;
           setSelected(null);
@@ -167,7 +185,7 @@ export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo
   function updateFilter(nextMonth: string, nextAdjustOnly: boolean) {
     setMonth(nextMonth);
     setAdjustOnly(nextAdjustOnly);
-    if (demo === "http") {
+    if (!demo || demo === "http") {
       const url = new URL(location.href);
       url.searchParams.set("month", nextMonth);
       if (nextAdjustOnly) url.searchParams.set("filter", "adjust");

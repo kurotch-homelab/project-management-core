@@ -8,6 +8,30 @@ import unconnected from "../../../spec/v1/examples/summary/unconnected.json" wit
 const inputs = () => loadDemoInputs(new URL("../../../spec/v1/examples/", import.meta.url));
 const unavailable = async (): Promise<never> => { throw new Error("Reading failed"); };
 
+test("owner forecasts use earlier local dates and exclude archived projects from future hours", async () => {
+  const context: SummarySources["context"] = { connectionId: "read", memberId: "owner", organizationId: "org",
+    timeZone: "Asia/Tokyo", weekStartsOn: "monday", asOf: "2024-03-01T12:00:00Z" };
+  const projects = ["active", "archived"].map(id => ({ id, clientId: id, from: "2024-01-01", untilExclusive: null }));
+  const entries = projects.flatMap(({ id: projectId }) => [16, 23].map(date => ({
+    id: projectId + date, memberId: context.memberId, projectId, kind: "work" as const, billable: true,
+    start: `2024-02-${date}T00:00:00Z`, end: `2024-02-${date}T00:00:05Z`,
+  })));
+  entries.push({ ...entries[0], id: "recorded", projectId: "archived", start: "2024-02-29T15:00:00Z", end: "2024-02-29T15:00:03Z" });
+  const input: SummarySources = {
+    context, clients: projects.map(({ id }) => ({ id, name: id })),
+    async readRecords() { return { entries, projects, archivedProjectIds: new Set(["archived"]) }; },
+    async readDeviceActivity() { return { status: "unconnected" }; },
+  };
+  const month = await monthlyContracts(input, { read: async () => null, save: unavailable }, "2024-03");
+  // Five Fridays at ten seconds each, minus today's three seconds already worked.
+  assert.deepEqual(month.clients.map(c => [c.actual.seconds, c.forecast.seconds]), [[0, 47], [3, 3]]);
+
+  const firstDay = await monthlyContracts({ ...input,
+    async readRecords() { return { projects, entries: [{ ...entries[0], memberId: "someone-else" }] }; },
+  }, { read: async () => null, save: unavailable }, "2024-03");
+  assert.ok(firstDay.clients.every(c => c.actual.seconds === 0 && c.forecast.status === "preparing"));
+});
+
 test("period totals, attribution and device gaps follow changed records across midnight", async () => {
   const { sources } = await inputs();
   const work = await sources.readRecords("summary");

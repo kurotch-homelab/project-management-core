@@ -1,45 +1,14 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { request } from "node:http";
 import { readdir, readFile, rm } from "node:fs/promises";
-import { once } from "node:events";
-import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
+import { serveOwner } from "./owner-server.mjs";
 import { checkSettingsErrors, checkSettingsTabs, checkPendingSelection, checkDraftRecovery } from "./settings-refresh.mjs";
 import { organization, otherOrganization, ownerFixture } from "../packages/core-server/test/owner-fixture.ts";
 
 export async function checkSettings(t) {
   const fixture = await ownerFixture(t, [organization, otherOrganization]);
   const { env, issuer, origin, upstream } = fixture;
-  const output = [];
-  let address;
-  let server;
-  async function restart() {
-    if (server) {
-      const stopped = once(server, "exit");
-      server.kill();
-      await stopped;
-    }
-    server = spawn(process.execPath, ["apps/server/dist/main.js"], {
-      env: { ...env, PORT: "0", NODE_EXTRA_CA_CERTS: fixture.certFile }, stdio: ["ignore", "pipe", "pipe"],
-    });
-    server.stderr.on("data", chunk => output.push(chunk.toString()));
-    const lines = createInterface({ input: server.stdout });
-    [address] = await once(lines, "line");
-    lines.on("line", line => output.push(line));
-    assert.match(address, /^http:\/\/127\.0\.0\.1:\d+$/);
-  }
-  await restart();
-  t.after(() => server.kill());
-  fixture.web.on("request", (req, res) => {
-    const proxy = request(new URL(req.url, address), { method: req.method, headers: req.headers }, incoming => {
-      res.writeHead(incoming.statusCode, incoming.headers);
-      incoming.pipe(res);
-    });
-    proxy.on("error", () => res.writeHead(502).end());
-    req.pipe(proxy);
-  });
-
+  const { output, restart } = await serveOwner(t, fixture);
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
   async function newContext(t, width) {

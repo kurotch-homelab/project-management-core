@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
@@ -50,7 +50,9 @@ function PeriodCard({ period, values, example, onSelect }: {
   );
 }
 
-function ClientRow({ client, onSelect }: { client: Client; onSelect: () => void }) {
+function ClientRow({ client, onSelect, buttonRef }: {
+  client: Client; onSelect: () => void; buttonRef?: Ref<HTMLButtonElement>;
+}) {
   const infoId = useId();
   const { contract, actual, forecast, remainingToMaximumSeconds, neededToMinimumSeconds } = client;
   const maximum = contract.maximumSeconds;
@@ -64,7 +66,7 @@ function ClientRow({ client, onSelect }: { client: Client; onSelect: () => void 
 
   return (
     <li>
-      <button type="button" className="home-row home-client" onClick={onSelect}
+      <button ref={buttonRef} type="button" className="home-row home-client" onClick={onSelect}
         aria-label={`${client.clientName}の案件内訳`}
         aria-describedby={`${infoId}-forecast ${infoId}-values ${infoId}-remaining`}>
         <span className="home-client-title">
@@ -103,24 +105,33 @@ export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean;
   return <Dashboard summary={exampleSummary} source={source} example />;
 }
 
-export function Dashboard({ summary, source, example = false }: {
-  summary: HomeSummary; source: WorkSource; example?: boolean;
+export function Dashboard({ summary, source, example = false, owner = false }: {
+  summary: HomeSummary; source: WorkSource; example?: boolean; owner?: boolean;
 }) {
   const month = summary.periods.month.startDate.slice(0, 7);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const selectedRow = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const listHeading = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (selection === null && returnFocus.current) {
+      returnFocus.current.focus();
+      returnFocus.current = null;
+    }
+  }, [selection]);
   const { data, failed, refreshing, refresh } = useMonthlyWork(source, month);
-  const selectedClient = selection?.kind === "client" && data?.clients.find(
-    row => row.contract.clientId === selection.client.contract.clientId);
+  const selectedId = selection?.kind === "client" ? selection.client.contract.clientId : null;
+  const selectedClient = data?.clients.find(row => row.contract.clientId === selectedId);
   const monthCandidates = example ? candidatesIn("month") : [];
-  const workUrl = example ? "?demo&view=work" : `/demo?view=work&month=${encodeURIComponent(month)}`;
-  const title = example ? "ブラウザー内デモ" : "一時 DB のデモ";
+  const workUrl = example ? "?demo&view=work" : `${owner ? "/" : "/demo"}?view=work&month=${encodeURIComponent(month)}`;
+  const title = owner ? "" : example ? "ブラウザー内デモ · " : "一時 DB のデモ · ";
   const updatedAt = new Intl.DateTimeFormat("ja-JP", {
     timeZone: summary.context.timeZone, dateStyle: "medium", timeStyle: "short",
   }).format(new Date(summary.context.asOf));
 
   return (
     <div className="home-dashboard">
-      <Header variant="h1" description={`${title} · 更新 ${updatedAt}（${summary.context.timeZone === "Asia/Tokyo" ? "日本時間" : summary.context.timeZone}）`}
+      <Header variant="h1" description={`${title}更新 ${updatedAt}（${summary.context.timeZone === "Asia/Tokyo" ? "日本時間" : summary.context.timeZone}）`}
         actions={example && <button type="button" className="home-review" onClick={() => setSelection({ kind: "candidates", period: "month" })}>
           未登録を確認（{monthCandidates.length}件）<Icon name="arrow-right" />
         </button>}>
@@ -134,13 +145,16 @@ export function Dashboard({ summary, source, example = false }: {
         </div>
       </Container>
       <div className={example ? "home-lower" : undefined}>
-        <Container header={<Header variant="h2" description={`${month} · 契約のデモ例`}>クライアント別の稼働上限</Header>}>
+        <Container header={<Header variant="h2" description={owner ? month : `${month} · 契約のデモ例`}>
+          <span ref={listHeading} tabIndex={-1}>クライアント別の稼働上限</span>
+        </Header>}>
           {failed && <p role="alert">月別契約を取得できません。{data && "前回取得した内容を表示しています。"}
             <Button onClick={refresh}>再試行</Button></p>}
-          {!data ? !failed && <p role="status">月別契約を読み込み中</p> : (
+          {!data ? (!failed || refreshing) && <p role="status">月別契約を読み込み中</p> : (
               <ul className="home-list">
                 {data.clients.map((client) => (
                   <ClientRow key={client.contract.clientId} client={client}
+                    buttonRef={selectedId === client.contract.clientId ? selectedRow : undefined}
                     onSelect={() => setSelection({ kind: "client", client })} />
                 ))}
               </ul>
@@ -154,9 +168,10 @@ export function Dashboard({ summary, source, example = false }: {
       <div><Button href={workUrl}>稼働一覧を開く</Button>{" "}
         {!example && <Button href={workUrl + "&filter=adjust"}>要調整を開く</Button>}
       </div>
-      {!example && selectedClient ? <ClientDetails client={selectedClient} source={source} readFailed={failed} refreshing={refreshing}
-        onBack={() => setSelection(null)} onRefresh={refresh} onSave={refresh} />
-        : selection && <Details selection={selection} summary={summary} example={example} onBack={() => setSelection(null)} />}
+      {!example && (selectedClient || (owner && selectedId !== null && !data)) ? <ClientDetails key={selectedId} client={selectedClient} source={source} readFailed={failed} refreshing={refreshing}
+        onBack={() => { returnFocus.current = selectedRow.current ?? listHeading.current; setSelection(null); }}
+        onRefresh={refresh} onSave={refresh} />
+        : selection && (selection.kind !== "client" || !owner) && <Details selection={selection} summary={summary} example={example} source={source} onBack={() => setSelection(null)} />}
     </div>
   );
 }

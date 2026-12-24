@@ -7,6 +7,7 @@ import { HomeDashboard } from "@project-management/core-web/home";
 import { demoMonth, demoWorkSource, WorkPage } from "@project-management/core-web/work";
 import { Settings } from "@project-management/core-web/settings";
 import Button from "@cloudscape-design/components/button";
+import { OwnerOverview } from "./OwnerOverview";
 import { HttpDemo } from "./HttpDemo";
 import "./styles.css";
 
@@ -41,6 +42,7 @@ createRoot(document.getElementById("root")!).render(
       {settings ? <Settings loginResult={params.get("login")} />
         : extensions ? <Suspense fallback={<p role="status">拡張機能を読み込み中</p>}><ClientExtensions /></Suspense>
         : projects ? <Suspense fallback={<p role="status">案件を読み込み中</p>}><ProjectDirectory /></Suspense>
+        : ownerAvailable ? <OwnerOverview params={params} />
         : httpDemo ? <HttpDemo params={params} />
         : work ? <WorkPage source={demoWorkSource(stateExample)} initialMonth={demoMonth} demo={stateExample ? "states" : "normal"} />
         : <HomeDashboard demo={demo} />}
