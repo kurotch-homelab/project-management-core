@@ -103,14 +103,25 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
   const { data, failed, refreshing, refresh } = useMonthlyWork(source, month);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const trigger = useRef<HTMLElement | null>(null);
+  const rowButtons = useRef(new Map<string, HTMLButtonElement>());
+  const returnToClient = useRef<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // Native dialog dismissal restores the trigger. A later read can remove that focused row.
   const restoreFocusOnRemoval = useCallback((node: HTMLButtonElement | null) => {
-    if (node) return () => {
+    if (!node) return;
+    const id = node.value;
+    rowButtons.current.set(id, node);
+    return () => {
+      rowButtons.current.delete(id);
       if (node === document.activeElement) heading.current?.focus();
     };
   }, []);
+  useLayoutEffect(() => {
+    const id = returnToClient.current;
+    if (selected !== null || id === null) return;
+    returnToClient.current = null;
+    if (document.activeElement === document.body) (rowButtons.current.get(id) ?? heading.current)?.focus();
+  }, [selected]);
   const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
   const visible = filtered?.visible ?? data?.clients;
   const client = data?.clients.find((item) => item.contract.clientId === selected);
@@ -129,8 +140,8 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
         : <ul className="home-list">{visible.map((item) => (
           <li key={item.contract.clientId} className="work-row">
             <div className="work-row-head">
-              <button ref={restoreFocusOnRemoval} type="button" className="work-client" aria-label={`${item.clientName}の内訳`}
-                onClick={(event) => { trigger.current = event.currentTarget; setSelected(item.contract.clientId); }}>
+              <button ref={restoreFocusOnRemoval} value={item.contract.clientId} type="button" className="work-client" aria-label={`${item.clientName}の内訳`}
+                onClick={() => setSelected(item.contract.clientId)}>
                 {item.clientName}
               </button>
               <Assessment forecast={item.forecast} />
@@ -141,8 +152,8 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
       {client && <ClientDetails client={client} source={source} readFailed={failed} refreshing={refreshing} onRefresh={refresh}
         onSave={() => { setNotice(`${client.clientName} · ${month} の契約を保存しました。`); refresh(); }}
         onBack={() => {
+          returnToClient.current = selected;
           setSelected(null);
-          if (!trigger.current?.isConnected) requestAnimationFrame(() => heading.current?.focus());
         }} />}
     </Container>
   );
