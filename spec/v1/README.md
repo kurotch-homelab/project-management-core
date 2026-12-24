@@ -64,6 +64,10 @@
 
 [集計入力と対象月の不正例](examples/summary/rejections.json) と [契約変更の拒否例](examples/contracts/rejections.json) に、入力値と期待する結果がある。型・必須フィールド・暦日・秒の精度は JSON Schema と format 検証で確認する。区間の前後関係、上下限の大小、保存済み版との一致は入力間または保存状態との比較で確認する。
 
+## MCP連携
+
+本人用の許可管理は `/v1/mcp-settings`、接続トークンによる読み取りは `/mcp` を使います。[接続・取消手順](../../packages/core-server/mcp/README.md)と[架空の要求・応答](examples/mcp/)を参照してください。
+
 ## 再現
 
 Node.js 22.12 以降と npm を使い、リポジトリ直下から実行する。

@@ -6,10 +6,12 @@ import { createMonthlyContractStore } from "../contracts/index.ts";
 import { summaryRoutes, type ContractStore } from "../summary/routes.ts";
 import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
 import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
-import { readSolidtime } from "../solidtime/index.ts";
+import { openSolidtimeRead } from "../solidtime/index.ts";
 import { extensionRoutes } from "../extensions/routes.ts";
 import { extensionStore } from "../extensions/postgres.ts";
 import type { ExtensionConfiguration } from "../extensions/registry.ts";
+import { mcpRoutes, permissionRoutes } from "../mcp/routes.ts";
+import { digest, permissions } from "../mcp/store.ts";
 import { ownerAccess } from "../auth/owner.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
@@ -107,33 +109,49 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     access.check();
     return { ...projectSession(catalog), access };
   }));
-  app.route("/v1", summaryRoutes(async c => {
-    const access = requestScope(c);
+  async function summaryAccess(c: Context, access: { stamp: string; check(): void }, withRecords: boolean, writing = false) {
     const connection = await settings.selectedConnection();
     access.check();
     if (!connection) {
-      if (c.req.method === "PUT") throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
+      if (writing) throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
       throw new Error("Connection unavailable");
     }
-    const records = c.req.method === "PUT" ? null : await readSolidtime(connection);
-    const snapshot = records ? { ...records, connectionId: connection.connectionId } : await readProjectCatalog(connection);
+    const read = await openSolidtimeRead(connection);
+    const snapshot = { ...read.catalog, connectionId: connection.connectionId };
+    const records = withRecords ? await read.records() : null;
     access.check();
     const { memberId, organizationId, connectionId, clients } = snapshot;
     const session = historyStore && projectSession(snapshot);
-    return {
+    const source = {
       editIdentity: [snapshot.userId, access.stamp],
       checkAccess: access.check,
       context: { memberId, organizationId, connectionId, asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-        timeZone: "Asia/Tokyo", weekStartsOn: "monday" },
+        timeZone: "Asia/Tokyo", weekStartsOn: "monday" as const },
       clients,
       async readRecords() {
         const projects = session ? await readScopedMemberships(session, session) : [];
-        const snapshot = records ?? await readSolidtime(connection);
-        return { entries: snapshot.calculationEntries, projects,
+        const work = records ?? await read.records();
+        return { entries: work.calculationEntries, projects,
           archivedProjectIds: new Set(snapshot.projects.filter(p => p.archived).map(p => p.id)) };
       },
-      async readDeviceActivity() { return { status: "unconnected" }; },
+      async readDeviceActivity() { return { status: "unconnected" as const }; },
     };
+    const scope = digest(JSON.stringify([issuer, subject, env.OIDC_CLIENT_ID, connectionId, organizationId, snapshot.userId, memberId]));
+    return { ...access, clients, scope, source };
+  }
+  const grants = pool && permissions(pool);
+  const secrets = [env.SOLIDTIME_TOKEN, env.OIDC_CLIENT_SECRET].filter((s): s is string => !!s);
+  app.route("/v1/mcp-settings", permissionRoutes(grants, c => summaryAccess(c, requestScope(c), false), secrets));
+  app.route("/mcp", mcpRoutes(grants, store, async c => {
+    if (!owner.origin) throw new HTTPException(403);
+    const revision = settings.revision();
+    return summaryAccess(c, { stamp: String(revision), check() {
+      if (revision !== settings.revision()) throw new HTTPException(403);
+    } }, false);
+  }, owner.origin, secrets));
+  app.route("/v1", summaryRoutes(async c => {
+    const writing = c.req.method === "PUT";
+    return (await summaryAccess(c, requestScope(c), !writing, writing)).source;
   }, store));
   return app;
 }

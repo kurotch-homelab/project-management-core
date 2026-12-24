@@ -9,6 +9,7 @@
     "./home": "./home/HomeDashboard.tsx",
     "./work": "./work/index.ts",
     "./extensions": "./settings/ClientExtensions.tsx",
+    "./mcp": "./settings/McpSettings.tsx",
     "./settings": "./settings/Settings.tsx",
     "./projects": "./projects/ProjectDirectory.tsx"
   },

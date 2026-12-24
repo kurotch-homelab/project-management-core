@@ -76,6 +76,40 @@
         }
       ]
     },
+    "ForecastAssessment": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds", "differenceSeconds"],
+          "properties": {
+            "status": {"type": "string", "enum": ["belowMinimum", "aboveMaximum"]},
+            "seconds": {"$ref": "#/$defs/Seconds"},
+            "differenceSeconds": {"type": "integer", "minimum": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds", "differenceSeconds"],
+          "properties": {
+            "status": {"type": "string", "enum": ["within", "noLimits"]},
+            "seconds": {"$ref": "#/$defs/Seconds"},
+            "differenceSeconds": {"const": 0}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds", "differenceSeconds"],
+          "properties": {
+            "status": {"type": "string", "enum": ["preparing", "unavailable", "pastMonth"]},
+            "seconds": {"type": "null"},
+            "differenceSeconds": {"type": "null"}
+          }
+        }
+      ]
+    },
     "Period": {
       "type": "object",
       "additionalProperties": false,

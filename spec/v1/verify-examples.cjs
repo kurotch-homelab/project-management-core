@@ -274,6 +274,15 @@ const samples = [
   ["TimeSummary", summary], ["TimeSummary", disconnected], ["MonthlyContracts", monthly],
   ["MonthlyContracts", states], ["MonthlyContractUpdate", update], ["MonthlyContract", saved],
 ];
+for (const name of ["Settings", "Change", "Request", "Reply", "Summary", "Forecast"]) {
+  const fixture = read("examples/mcp/" + name.toLowerCase() + ".json");
+  const validateMcp = ajv.getSchema("mcp.schema.json#/$defs/" + name);
+  assert.ok(validateMcp(fixture), ajv.errorsText(validateMcp.errors));
+  samples.push(["Mcp" + name, fixture]);
+}
+assert.equal(ajv.getSchema("mcp.schema.json#/$defs/Summary")({
+  ...read("examples/mcp/summary.json"), clientName: "B社",
+}), false);
 const typeChecks = samples.map(([name, value]) =>
   `(${JSON.stringify(value)}) satisfies components["schemas"]["${name}"];`);
 fs.writeFileSync(process.argv[2], [

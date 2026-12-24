@@ -60,7 +60,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
     type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
   }];
   const clients = [{ id: clientId, name: "Example client", is_archived: false }];
-  const upstream = { entries, clients, tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
+  const upstream = { entries, clients, extraProjects: [] as { id: string; name: string; is_archived: boolean; is_billable: boolean; client_id: string | null }[], tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
     reads: [] as string[], wrongKey: false, wrongNonce: false, fail: false };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
@@ -138,8 +138,9 @@ export async function ownerFixture(t: TestContext, organizations = [organization
           meta: { current_page: 1, last_page: 1, per_page: 50, total: upstream.clients.length } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/projects") {
-        return json(res, { data: [{ id: projectId, name: selected === otherOrganization ? "Example project B" : "Example project A", is_archived: false, is_billable: true, client_id: null }],
-          meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
+        const data = [{ id: projectId, name: selected === otherOrganization ? "Example project B" : "Example project A",
+          is_archived: false, is_billable: true, client_id: null }, ...upstream.extraProjects];
+        return json(res, { data, meta: { current_page: 1, last_page: 1, per_page: 50, total: data.length } });
       }
     }
     return res.writeHead(404).end();
