@@ -24,6 +24,10 @@ curl -i http://127.0.0.1:3000/api/health
 
 本人用の接続を有効にするには、[本人認証と接続設定](packages/core-server/auth/README.md)のサーバー設定を用意してください。
 
+### 拡張 API のデモ
+
+ビルド後に `npm start -- --extension-example` を実行すると、架空の拡張が A 社の対象月について画面・API・ジョブ向けの結果を端末に出力します。この起動経路では Web とヘルスチェックを配信し、本人用の API や接続設定は読み込みません。[拡張の登録と呼び出し](packages/extension-api/README.md)
+
 ### 集計 API のデモ
 
 ビルド後、PostgreSQL のサーバー・クライアントツール（`initdb`、`pg_ctl`、`createdb`、`psql`）を PATH に置き、一般ユーザーで次を実行します。
