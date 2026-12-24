@@ -11,6 +11,10 @@
     "./contracts": {
       "types": "./contracts/index.ts",
       "default": "./dist/contracts/index.js"
+    },
+    "./solidtime": {
+      "types": "./solidtime/index.ts",
+      "default": "./dist/solidtime/index.js"
     }
   },
   "dependencies": {
