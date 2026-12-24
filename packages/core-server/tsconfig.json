@@ -10,6 +10,12 @@
     "src",
     "contracts/index.ts",
     "solidtime/index.ts",
-    "auth"
+    "auth",
+    "summary/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../domain"
+    }
   ]
 }

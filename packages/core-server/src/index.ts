@@ -1,17 +1,25 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { Pool } from "pg";
+import { createMonthlyContractStore } from "../contracts/index.ts";
+import { summaryRoutes, type ContractStore, type SummarySources } from "../summary/routes.ts";
 import { connectionSettings } from "../auth/connection.ts";
 import { ownerAccess } from "../auth/owner.ts";
 
-type PrivateData = { Variables: { readSolidtime: ReturnType<typeof connectionSettings>["readSnapshot"] } };
+// Shared by the ordinary server and the explicitly selected, synthetic demo process.
+export function publicApp() {
+  const app = new Hono();
+  app.get("/api/health", c => c.text("ok"));
+  return app;
+}
 
-export function createApp(env: NodeJS.ProcessEnv = {}) {
-  const app = new Hono<PrivateData>();
+export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore) {
+  const app = publicApp();
   const owner = ownerAccess(env);
   const settings = connectionSettings(env);
-  // Liveness only; checking this endpoint never contacts an integration.
-  app.get("/api/health", c => c.text("ok"));
-
+  if (!store && env.CONTRACT_DATABASE_URL) {
+    store = createMonthlyContractStore(new Pool({ connectionString: env.CONTRACT_DATABASE_URL }));
+  }
   const privateHeaders: MiddlewareHandler = async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
@@ -20,10 +28,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}) {
   app.use("/auth/*", privateHeaders);
   app.use("/v1/*", privateHeaders);
   owner.register(app);
-  app.use("/v1/*", owner.guard, async (c, next) => {
-    c.set("readSolidtime", settings.readSnapshot);
-    await next();
-  });
+  app.use("/v1/*", owner.guard);
 
   app.get("/v1/settings", async c => {
     try {
@@ -44,5 +49,17 @@ export function createApp(env: NodeJS.ProcessEnv = {}) {
       return c.body(null, 503);
     }
   });
+  app.route("/v1", summaryRoutes(async (): Promise<SummarySources> => {
+    const { memberId, organizationId, connectionId, clients, calculationEntries } = await settings.readSnapshot();
+    return {
+      context: { memberId, organizationId, connectionId, asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+        timeZone: "Asia/Tokyo", weekStartsOn: "monday" },
+      clients,
+      // The reader has current assignments. Only dated membership history can allocate work to a client.
+      async readRecords() { return { entries: calculationEntries, projects: [] }; },
+      async readDeviceActivity() { return { status: "unconnected" }; },
+      async readForecast() { return { status: "unavailable", seconds: null }; },
+    };
+  }, store));
   return app;
 }

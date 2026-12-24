@@ -120,6 +120,7 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
 
   upstream.fail = true;
   try {
+    assert.equal((await page.request.get(origin + "/v1/time-summary")).status(), 503);
     const readCount = upstream.reads.length;
     await page.reload();
     await selected(page).waitFor();

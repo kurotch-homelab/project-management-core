@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { isAbsolute } from "node:path";
 import { checkSolidtimeMembership, readSolidtime } from "../solidtime/index.ts";
@@ -14,7 +14,10 @@ function configuration(env: NodeJS.ProcessEnv) {
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
   const organizations = [...new Set(ids.split(",").map(id => id.trim().toLowerCase()))];
   if (!organizations.every(id => uuid.test(id) && !id.includes(token))) return null;
-  return { apiBaseUrl, token, expectedUserId, file, organizations };
+  // An opaque scope key distinguishes trusted endpoints without publishing the API URL.
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  const connectionId = createHash("sha256").update(url.href).digest("hex");
+  return { apiBaseUrl, token, expectedUserId, file, organizations, connectionId };
 }
 
 export function connectionSettings(env: NodeJS.ProcessEnv) {
@@ -50,7 +53,7 @@ export function connectionSettings(env: NodeJS.ProcessEnv) {
   async function readSnapshot() {
     const { organizationId } = await status();
     if (!config || organizationId === null) throw new Error("Connection unavailable");
-    return readSolidtime({ ...config, organizationId });
+    return { ...await readSolidtime({ ...config, organizationId }), connectionId: config.connectionId };
   }
   return { status, update, readSnapshot };
 }

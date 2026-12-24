@@ -88,9 +88,12 @@ function breakdown(input, startDate, endDateExclusive) {
       const seconds = secondsOnDay(entry, day, asOf);
       if (!seconds) continue;
       const projectId = entry.projectId;
-      const project = input.projects.find(p => p.id === projectId && p.from <= date &&
+      const memberships = input.projects.filter(p => p.id === projectId && p.from <= date &&
         (p.untilExclusive === null || date < p.untilExclusive));
-      const row = projects.get(projectId) ?? { date, clientId: project?.clientId ?? null, projectId, seconds: 0 };
+      const clients = new Set(memberships.map(p => p.clientId));
+      const [soleClient] = clients;
+      const clientId = clients.size === 1 ? soleClient : null;
+      const row = projects.get(projectId) ?? { date, clientId, projectId, seconds: 0 };
       row.seconds += seconds;
       projects.set(projectId, row);
     }
@@ -176,6 +179,16 @@ assert.deepEqual(breakdown(summaryInput, "2025-12-19", "2025-12-20"), [
   {date: "2025-12-19", clientId: null, projectId: "care", seconds: 21600},
   {date: "2025-12-19", clientId: null, projectId: null, seconds: 3600},
 ]);
+
+const development = summaryInput.projects.find(p => p.id === "dev");
+for (const [clientId, expectedClient] of [["a", "a"], ["b", null]]) {
+  const overlap = { ...development, clientId, from: "2025-12-24" };
+  const input = { ...summaryInput, projects: [overlap, ...summaryInput.projects] };
+  validate("input", input);
+  assert.deepEqual(breakdown(input, "2025-12-24", "2025-12-25"), [
+    { date: "2025-12-24", clientId: expectedClient, projectId: "dev", seconds: 28800 },
+  ]);
+}
 
 // Missing billing information is representable independently of the confirmed totals above.
 const {billable, ...withoutFlag} = contractInput.entries.find(entry => entry.id === "work-4");

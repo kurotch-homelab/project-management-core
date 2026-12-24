@@ -12,6 +12,7 @@ import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 export const organization = "00000000-0000-4000-8000-000000000001";
+export const clientId = "00000000-0000-4000-8000-000000000004";
 const user = "00000000-0000-4000-8000-000000000002";
 const member = "00000000-0000-4000-8000-000000000003";
 
@@ -105,9 +106,16 @@ export async function ownerFixture(t: TestContext) {
       });
       if (url.pathname === "/api/organizations/" + organization + "/time-entries") {
         assert.equal(url.searchParams.get("member_id"), member);
-        return json(res, { data: [], meta: { total: 0 } });
+        return json(res, { data: [{
+          id: "00000000-0000-4000-8000-000000000005", organization_id: organization, user_id: user,
+          project_id: null, type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
+        }], meta: { total: 1 } });
       }
-      if (["clients", "projects"].some(collection => url.pathname === "/api/organizations/" + organization + "/" + collection)) {
+      if (url.pathname === "/api/organizations/" + organization + "/clients") {
+        return json(res, { data: [{ id: clientId, name: "Example client", is_archived: false }],
+          meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
+      }
+      if (url.pathname === "/api/organizations/" + organization + "/projects") {
         return json(res, { data: [], meta: { current_page: 1, last_page: 1, per_page: 50, total: 0 } });
       }
     }

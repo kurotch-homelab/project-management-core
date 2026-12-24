@@ -4,26 +4,23 @@ import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "../src/index.ts";
-import { organization, ownerFixture } from "./owner-fixture.ts";
+import type { ContractScope } from "../contracts/index.ts";
+import { clientId, organization, ownerFixture } from "./owner-fixture.ts";
 
 test("only a verified owner can configure and read the selected solidtime membership over HTTP", async t => {
   const { web, origin, issuer, env, upstream } = await ownerFixture(t);
   const logs: unknown[][] = [];
   t.mock.method(console, "error", (...args: unknown[]) => logs.push(args));
   t.mock.method(console, "log", (...args: unknown[]) => logs.push(args));
-  let app = createApp(env);
-  const summaryExample = JSON.parse(await readFile(new URL("../../../spec/v1/examples/summary/response.json", import.meta.url), "utf8"));
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2025, 11, 24, 12) });
+  const scopes: ContractScope[] = [];
+  let app = createApp(env, {
+    async read(scope) { scopes.push(scope); return null; },
+    async save(scope, input) { scopes.push(scope); return { ...input, version: input.version + 1 }; },
+  });
+  const update = { clientId, month: "2025-12", minimumSeconds: null, maximumSeconds: 3600, version: 0 };
   const readsFromDisk = t.mock.method(fs, "readFile");
   const settingReads = () => readsFromDisk.mock.calls.filter(call => call.arguments[0] === env.SOLIDTIME_SELECTION_FILE).length;
-  let aggregateCalls = 0;
-  // A stand-in for a downstream handler. The real reader supplies only the authorized membership.
-  app.get("/v1/time-summary", async c => {
-    aggregateCalls++;
-    const result = await c.var.readSolidtime();
-    return c.json({ ...summaryExample, context: {
-      ...summaryExample.context, organizationId: result.organizationId, memberId: result.memberId,
-    } });
-  });
   web.on("request", getRequestListener(request => app.fetch(request)));
   const surfaces: string[] = [];
   async function request(path: string, init?: RequestInit) {
@@ -60,6 +57,8 @@ test("only a verified owner can configure and read the selected solidtime member
       assert.equal(res.headers.get("cache-control"), "no-store");
     }
     assert.equal((await save(session, { organizationId: organization })).status, 401);
+    assert.equal((await request("/v1/monthly-contracts", { method: "PUT", body: JSON.stringify(update),
+      headers: { Cookie: session, Origin: origin, "Content-Type": "application/json" } })).status, 401);
   }
 
   // Logout is idempotent even without a session. Origin checking still applies.
@@ -86,7 +85,7 @@ test("only a verified owner can configure and read the selected solidtime member
     await rejected();
   }
   assert.deepEqual(upstream.reads, []);
-  assert.equal(aggregateCalls, 0);
+  assert.equal(scopes.length, 0);
   assert.equal(settingReads(), 0);
   await assert.rejects(access(env.SOLIDTIME_SELECTION_FILE), { code: "ENOENT" });
 
@@ -126,8 +125,27 @@ test("only a verified owner can configure and read the selected solidtime member
   const { context, periods } = await summary.json();
   assert.equal(context.organizationId, organization);
   assert.equal(context.memberId, upstream.member);
-  assert.deepEqual(periods, summaryExample.periods);
-  assert.equal(aggregateCalls, 1);
+  assert.equal(periods.today.actual.seconds, 60);
+  assert.equal(periods.week.actual.seconds, 60);
+  assert.equal(periods.month.actual.seconds, 60);
+  assert.deepEqual(periods.today.candidates, { status: "unconnected", seconds: null });
+  assert.ok(context.connectionId && context.connectionId !== env.SOLIDTIME_API_BASE_URL);
+  const monthly = await request("/v1/monthly-contracts?month=2025-12&memberId=other", { headers });
+  assert.equal(monthly.status, 200);
+  assert.equal((await monthly.json()).clients[0].contract.clientId, clientId);
+  const put = (source: string) => request("/v1/monthly-contracts", { method: "PUT",
+    headers: { ...headers, Origin: source, "Content-Type": "application/json" }, body: JSON.stringify(update) });
+  const beforeForbidden = upstream.reads.length;
+  assert.equal((await put("https://other.example.test")).status, 403);
+  assert.equal(scopes.length, 1);
+  assert.equal(upstream.reads.length, beforeForbidden);
+  const written = await put(origin);
+  assert.equal(written.status, 200);
+  assert.deepEqual(await written.json(), { ...update, version: 1 });
+  assert.deepEqual(scopes, [context, context]);
+  upstream.fail = true;
+  assert.equal((await request("/v1/time-summary", { headers })).status, 503);
+  upstream.fail = false;
   assert.equal((await save(session, { organizationId: null })).status, 200);
   assert.equal(JSON.parse(await readFile(env.SOLIDTIME_SELECTION_FILE, "utf8")), null);
 
@@ -137,11 +155,10 @@ test("only a verified owner can configure and read the selected solidtime member
   await rejected(session);
   const current = cookie(await login(), "__Host-owner");
   assert.ok(current);
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   t.mock.timers.tick(3601_000);
   await rejected(current);
   t.mock.timers.reset();
-  assert.equal(aggregateCalls, 1);
+  assert.equal(scopes.length, 2);
   assert.equal(upstream.reads.length, reads);
   assert.equal(settingReads(), diskReads);
 

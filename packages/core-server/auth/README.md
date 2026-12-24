@@ -15,10 +15,11 @@
 | `SOLIDTIME_API_BASE_URL` | サーバーが信頼する単一の HTTPS API ベース。例 `https://time.example.test/api/v1/` |
 | `SOLIDTIME_TOKEN`, `SOLIDTIME_USER_ID` | 読み取り用の資格情報と、その資格情報に期待する solidtime ユーザー UUID |
 | `SOLIDTIME_ORGANIZATION_IDS` | 本人に選択を許可する組織 UUID のカンマ区切りリスト |
+| `CONTRACT_DATABASE_URL` | 月別契約を利用する場合のサーバー専用 PostgreSQL 接続文字列。既存の月別契約テーブルを使用する |
 | `SOLIDTIME_SELECTION_FILE` | 選択した組織 UUID または `null` を保存するファイルの絶対パス。Web の配信範囲外に、サーバー専用の書き込み可能な親ディレクトリを用意する |
 
 接続設定は単一サーバー用。空の保存先では未接続で開始し、組織の選択は原子的なファイル置換で再起動後も保持する。環境変数を変更したら再起動する。OIDC のセッションはプロセス内に保持し、ID トークンの有効期限と8時間のうち短い方で失効する。ログアウト、再起動、セッション数の上限到達時の古いセッションの破棄でも失効する。
 
-`POST /auth/login` でログインを開始し、`GET /auth/callback` でサーバー側の `openid-client` が応答を検証する。`POST /auth/logout` でこのアプリのセッションを破棄する。書き込みは設定済みのオリジンを照合する。`/v1/*` のハンドラーは `createApp` で本人確認した後に実行される。集計に使う `c.var.readSolidtime()` は、保存済みの組織・設定済みの接続先・solidtime ユーザーを使って組織内のメンバーを解決する。
+`POST /auth/login` でログインを開始し、`GET /auth/callback` でサーバー側の `openid-client` が応答を検証する。`POST /auth/logout` でこのアプリのセッションを破棄する。書き込みは設定済みのオリジンを照合する。`/v1/*` のハンドラーは `createApp` で本人確認した後に実行される。集計には保存済みの組織と検証済みの solidtime ユーザーに属するメンバーの記録を渡す。応答と契約キーの `connectionId` は設定済み接続先 URL から生成した不透明な識別子。時刻は日本時間、週の開始は月曜で、端末は未接続として扱う。所属履歴がない案件の実績はクライアント未割当となる。月別契約の取得・保存には契約 DB が必要で、未設定や接続失敗時には 503 を返す。
 
 認証の未設定時も `/api/health` と公開の架空デモを利用できる。ブラウザー試験と HTTP 試験には OpenSSL の CLI を用意する。試験プロセス内でループバックの HTTPS 証明書、模擬 issuer、架空の solidtime API を作る。

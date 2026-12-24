@@ -1,9 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { createApp } from "@project-management/core-server";
+import { createApp, publicApp } from "@project-management/core-server";
 
-const app = createApp(process.env);
+const demo = process.argv[2] === "--demo";
+const app = demo ? publicApp() : createApp(process.env);
+if (demo) {
+  const { createDemoRoutes } = await import("@project-management/core-server/summary/demo");
+  const examples = new URL("../../../spec/v1/examples/", import.meta.url);
+  app.route("/v1", await createDemoRoutes(examples, process.argv[3] ?? ""));
+}
 const webRoot = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
 app.get("/", serveStatic({ root: webRoot, path: "index.html" }));
