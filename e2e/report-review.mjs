@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { foreground, holdResponse } from "../tests/foreground.mjs";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
 import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
 import { month, secondClient } from "../packages/core-server/test/extension-fixture.mjs";
@@ -74,6 +75,33 @@ for (const [width, scheme, client, period, original] of [
     const edited = "# 作業報告\n\n- " + original + "を確認\n";
     await field(1).fill(edited);
     assert.ok(await button("この版を承認").isDisabled());
+    const reviewUrl = endpoint + "/" + id;
+    let saves = 0;
+    page.on("request", req => {
+      if (req.url() === reviewUrl && req.method() === "POST" && req.postDataJSON().action === "save") saves++;
+    });
+
+    // Disconnect before delivery. A read can restore this edit only against the same saved base.
+    await page.route(reviewUrl, route => route.abort("failed"), { times: 1 });
+    await press("修正を保存");
+    await page.getByText(/操作結果を確認できません。利用許可/).waitFor();
+    assert.equal(await editor.getByRole("textbox").count(), 0);
+    await press("本文と履歴を再取得");
+    assert.equal(await field(1).inputValue(), edited);
+    await page.getByText(/未保存の修正を復元/).waitFor();
+    assert.ok(await button("この版を承認").isDisabled());
+    assert.ok(await button("Markdownを出力").isDisabled());
+
+    const held = await holdResponse(page, reviewUrl, "GET");
+    try {
+      await foreground(page, "focus");
+      assert.equal(await held.captured, 200);
+      assert.equal(await editor.getByRole("textbox").count(), 0);
+      assert.equal(await button("Markdownを出力").count(), 0);
+      assert.ok(!(await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))).includes(edited));
+    } finally { await held.release(); }
+    assert.equal(await field(1).inputValue(), edited);
+    assert.equal(saves, 1);
     // Commit the edit, drop the receipt, then recover by reading its history.
     const loseReceipt = async route => {
       if (route.request().method() !== "POST") return route.fallback();
@@ -86,6 +114,8 @@ for (const [width, scheme, client, period, original] of [
     await page.unroute(endpoint + "/" + id, loseReceipt);
     await press("本文と履歴を再取得");
     assert.equal(await field(2).inputValue(), edited);
+    await page.getByText("修正は本文 2 版に保存されています。").waitFor();
+    assert.equal(saves, 2);
     await press("この版を承認");
     await page.getByText("本文 2 版　承認済み", { exact: true }).waitFor();
     await field(2).fill(edited + "未保存");
@@ -102,6 +132,31 @@ for (const [width, scheme, client, period, original] of [
     assert.match(await rows.nth(1).innerText(), /本文 2 版（保存済みの修正）.*承認済み/s);
     assert.deepEqual(await rows.locator("p").allTextContents(), [original, edited]);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const grants = reports.months;
+    await field(2).fill("切り替え前の未保存本文");
+    reports.months = () => [];
+    await foreground(page, "focus");
+    await field(2).waitFor({ state: "detached" });
+    await page.getByRole("switch", { name: "作業報告" }).waitFor();
+    assert.equal(await button("原本 1 を確認・編集").count(), 0);
+    reports.months = grants;
+    await foreground(page, "focus");
+    await press("原本 1 を確認・編集");
+    assert.equal(await field(2).inputValue(), edited);
+    assert.equal(saves, 2);
+    if (period === day) {
+      // A saved revision in another view supersedes the edit that was open here.
+      await field(2).fill("破棄する修正");
+      const directory = await owner.get("/v1/extensions?clientId=" + client);
+      const headers = { Origin: fixture.origin, "Extension-View-Scope": directory.headers()["extension-view-scope"], "Extension-Setting-Version": "1" };
+      const peer = data => owner.context.request.post(reviewUrl, { data, headers, timeout: 8000 });
+      assert.equal((await peer({ action: "save", revision: 2, approved: true, body: "別の画面で保存した本文" })).status(), 204);
+      await foreground(page, "focus");
+      assert.equal(await field(3).inputValue(), "別の画面で保存した本文");
+      assert.ok(await button("Markdownを出力").isDisabled());
+      await press("この版を承認");
+      await page.getByText("本文 3 版　承認済み", { exact: true }).waitFor();
+    }
     reports.months = () => [];
     await press("Markdownを出力");
     await page.getByText(/報告書を表示できません。設定と利用許可/).waitFor();

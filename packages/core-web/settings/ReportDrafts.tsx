@@ -1,11 +1,11 @@
-import { ReportEditor } from "../reports/ReportEditor";
+import { ReportEditor, type ReportEdits } from "../reports/ReportEditor";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import type { ReportJob } from "@project-management/core-server";
 
-interface Props { clientId: string; clientName: string; extensionId: string; months: string[]; stamp: string; version: number }
+interface Props { edits: ReportEdits; clientId: string; clientName: string; extensionId: string; months: string[]; stamp: string; version: number }
 const labels = { pending: "処理中", completed: "完了", failed: "作成に失敗しました", denied: "利用許可が変更されました" };
 
 // Only the selected period and unconfirmed UUIDs belong to the navigation entry.
@@ -22,7 +22,11 @@ function remember(key: string, value: string | null) {
   history.replaceState({ ...history.state, reportDrafts }, "");
 }
 
-function DraftHistory({ url, stamp, version, client, period }: { url: string; stamp: string; version: number; client: string; period: string }) {
+interface HistoryProps {
+  edits: ReportEdits; extensionId: string; url: string; stamp: string; version: number; client: string; period: string;
+}
+
+function DraftHistory({ edits, extensionId, url, stamp, version, client, period }: HistoryProps) {
   const [opened, setOpened] = useState<string | null>(null);
   const [jobs, setJobs] = useState<ReportJob[] | null>(null);
   const [message, setMessage] = useState("");
@@ -41,9 +45,19 @@ function DraftHistory({ url, stamp, version, client, period }: { url: string; st
       try {
         const response = await fetch(url, { headers: { "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) },
           cache: "no-store", signal: controller.signal });
-        if (!response.ok) throw new Error();
+        if (!response.ok) {
+          if (!controller.signal.aborted && [401, 403, 404, 409].includes(response.status)) edits.delete(extensionId);
+          throw new Error();
+        }
         const data: { jobs: ReportJob[] } = await response.json();
-        if (!controller.signal.aborted) setJobs(data.jobs);
+        if (controller.signal.aborted) return;
+        setJobs(data.jobs);
+        const draft = edits.get(extensionId);
+        if (draft) {
+          if (draft.stamp === stamp && draft.version === version && draft.period === period &&
+              data.jobs.some(job => job.id === draft.jobId && job.original?.version === draft.originalVersion)) setOpened(draft.jobId);
+          else edits.delete(extensionId);
+        }
       } catch {
         if (!controller.signal.aborted) setMessage("下書きの履歴を取得できません。");
       } finally {
@@ -51,20 +65,22 @@ function DraftHistory({ url, stamp, version, client, period }: { url: string; st
       }
     })();
     return () => controller.abort();
-  }, [url, stamp, version, revision]);
+  }, [url, stamp, version, revision, period, extensionId, edits]);
 
   const invalidate = useCallback((status: number) => {
+    if (status !== 503) edits.delete(extensionId);
     setJobs(null);
     setOpened(null);
     setMessage(status === 409 ? "版または設定が変わりました。下書きの履歴を更新してください。"
       : "報告書を表示できません。設定と利用許可を確認して履歴を更新してください。");
-  }, []);
+  }, [edits, extensionId]);
 
   async function create() {
     if (submission.current || busy || (!pending && !jobs)) return;
     const id = pending ?? crypto.randomUUID();
     const controller = new AbortController();
     submission.current = controller;
+    edits.delete(extensionId);
     setOpened(null);
     setBusy(true);
     try {
@@ -98,16 +114,16 @@ function DraftHistory({ url, stamp, version, client, period }: { url: string; st
     {!!jobs?.length && <ul>{jobs.map(job => <li key={job.id}>
       {labels[job.state]}{job.original && <>　版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）
         <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.original.body}</p>
-        <Button disabled={busy} onClick={() => setOpened(opened === job.id ? null : job.id)}>
+        <Button disabled={busy} onClick={() => { edits.delete(extensionId); setOpened(opened === job.id ? null : job.id); }}>
           {opened === job.id ? "本文の確認を閉じる" : `原本 ${job.original.version} を確認・編集`}
         </Button>
         {opened === job.id && !busy && <ReportEditor url={url + "/" + job.id} stamp={stamp} version={version}
-          invalidate={invalidate} client={client} period={period} originalVersion={job.original.version} />}</>}
+          edits={edits} extensionId={extensionId} jobId={job.id} invalidate={invalidate} client={client} period={period} originalVersion={job.original.version} />}</>}
     </li>)}</ul>}
   </SpaceBetween>;
 }
 
-export function ReportDrafts({ clientId, clientName, extensionId, months, stamp, version }: Props) {
+export function ReportDrafts({ edits, clientId, clientName, extensionId, months, stamp, version }: Props) {
   const id = useId();
   const selectionKey = JSON.stringify([stamp, version, clientId, extensionId]);
   const [selection, setSelection] = useState(() => {
@@ -118,6 +134,7 @@ export function ReportDrafts({ clientId, clientName, extensionId, months, stamp,
   });
   const { month, daily, date } = selection;
   function select(next: typeof selection) {
+    edits.delete(extensionId);
     setSelection(next);
     if (!next.daily || next.date.slice(0, 7) === next.month) remember(selectionKey, next.daily ? next.date : next.month);
   }
@@ -132,7 +149,7 @@ export function ReportDrafts({ clientId, clientName, extensionId, months, stamp,
     {daily && <FormField label="報告の対象日" controlId={id + "-day"}>
       <input id={id + "-day"} type="date" value={date} onChange={e => select({ ...selection, date: e.target.value })} />
     </FormField>}
-    {period && period.slice(0, 7) === month ? <DraftHistory key={url} url={url} stamp={stamp} version={version} client={clientName + "（" + clientId + "）"} period={period} />
+    {period && period.slice(0, 7) === month ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName + "（" + clientId + "）"} period={period} />
       : <p role="status">対象月の日付を選んでください。</p>}
   </SpaceBetween>;
 }

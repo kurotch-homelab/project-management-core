@@ -5,12 +5,27 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
 import type { ReportChange, ReportReview } from "@project-management/core-server";
 
+export interface UnsavedReport {
+  stamp: string;
+  version: number;
+  period: string;
+  jobId: string;
+  originalVersion: number;
+  revision: number;
+  approvedAt: string | null;
+  body: string;
+}
+export type ReportEdits = Map<string, UnsavedReport>;
+
 interface Props {
+  edits: ReportEdits;
+  extensionId: string;
+  jobId: string;
   invalidate(status: number): void;
   url: string; stamp: string; version: number; client: string; period: string; originalVersion: number;
 }
 
-export function ReportEditor({ url, stamp, version, client, period, originalVersion, invalidate }: Props) {
+export function ReportEditor({ url, stamp, version, client, period, originalVersion, invalidate, edits, extensionId, jobId }: Props) {
   const controlId = useId();
   const [review, setReview] = useState<ReportReview | null>(null);
   const [body, setBody] = useState("");
@@ -43,17 +58,39 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
       if (!latest || data.originalVersion !== originalVersion) throw new Error();
       if (op.signal.aborted) return;
       setReview(data);
-      setBody(latest.body);
+      const draft = edits.get(extensionId);
+      const sameOriginal = draft && draft.stamp === stamp && draft.version === version && draft.period === period &&
+        draft.jobId === jobId && draft.originalVersion === originalVersion;
+      if (sameOriginal && data.current && draft.revision === latest.revision && draft.approvedAt === latest.approvedAt) {
+        setBody(draft.body);
+        setMessage("未保存の修正を復元しました。内容を確認して保存してください。");
+      } else {
+        setBody(latest.body);
+        edits.delete(extensionId);
+        if (sameOriginal) {
+          setMessage(latest.revision === draft.revision + 1 && latest.body === draft.body
+            ? `修正は本文 ${latest.revision} 版に保存されています。`
+            : "原本・本文版または承認状態が変わりました。保存済みの履歴を確認してください。");
+        }
+      }
     } catch {
       if (!op.signal.aborted) setMessage("この版を取得できません。対象と利用許可を確認して再取得してください。");
     } finally {
       if (!op.signal.aborted) { active.current = null; setBusy(false); }
     }
-  }, [url, request, originalVersion]);
+  }, [url, request, originalVersion, edits, extensionId, jobId, period, stamp, version]);
   useEffect(() => { void load(); }, [load]);
 
   const latest = review?.revisions.at(-1);
   const dirty = !!latest && latest.body !== body;
+  function edit(value: string) {
+    if (!latest || busy) return;
+    setBody(value);
+    setMessage("");
+    if (value === latest.body) edits.delete(extensionId);
+    else edits.set(extensionId, { stamp, version, period, jobId, originalVersion, revision: latest.revision, approvedAt: latest.approvedAt, body: value });
+  }
+
   async function act(action: "save" | "approve" | "export") {
     if (active.current || !review?.current || !latest || (action !== "save" && dirty)) return;
     const op = new AbortController();
@@ -109,7 +146,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
       {review.current ? <>
         <FormField label={`報告書本文（${latest.revision} 版）`} controlId={controlId}>
           <Textarea controlId={controlId} value={body} rows={7} readOnly={busy}
-            onChange={({ detail }) => setBody(detail.value)} />
+            onChange={({ detail }) => edit(detail.value)} />
         </FormField>
         <p role="status">{dirty ? "未保存の変更があります。修正を保存してから承認してください。"
           : `本文 ${latest.revision} 版　${latest.approvedAt ? "承認済み" : "未承認"}`}</p>

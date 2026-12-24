@@ -6,6 +6,7 @@ import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Toggle from "@cloudscape-design/components/toggle";
+import type { ReportEdits } from "../reports/ReportEditor";
 import { ReportDrafts } from "./ReportDrafts";
 import type { ExtensionDirectory } from "@project-management/core-server";
 
@@ -23,6 +24,7 @@ export function ClientExtensions() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const active = useRef<AbortController | null>(null);
   const ready = useRef(false);
+  const reportEdits = useRef<ReportEdits>(new Map());
   const selected = useRef<string | null>(typeof history.state?.extensionClient === "string" ? history.state.extensionClient : null);
   const focus = useRef<string | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -48,6 +50,7 @@ export function ClientExtensions() {
       { cache: "no-store", signal: controller.signal });
     try {
       let response = await read(selected.current);
+      if (!controller.signal.aborted && [401, 403, 404, 409].includes(response.status)) reportEdits.current.clear();
       if (response.status === 404 && selected.current) response = await read(null);
       if (response.status === 401) {
         if (!controller.signal.aborted) {
@@ -60,6 +63,11 @@ export function ClientExtensions() {
       const data: ExtensionDirectory = await response.json();
       if (controller.signal.aborted) return;
       const stamp = response.headers.get("Extension-View-Scope");
+      for (const [extensionId, draft] of reportEdits.current) {
+        const item = data.extensions.find(item => item.id === extensionId);
+        if (stamp !== draft.stamp || !item?.enabled || item.version !== draft.version ||
+            (!item.reportGrantsUnavailable && !item.reportMonths?.includes(draft.period.slice(0, 7)))) reportEdits.current.delete(extensionId);
+      }
       remember(data.clientId);
       ready.current = true;
       setView({ ...data, stamp });
@@ -137,7 +145,7 @@ export function ClientExtensions() {
       {view && !view.clients.length && <p>設定できる拡張機能はありません。</p>}
       {view?.clientId && <><FormField label="対象クライアント" controlId="extension-client">
         <div data-control="client"><select id="extension-client" style={{ maxWidth: "100%", font: "inherit" }} value={view.clientId}
-          onChange={event => { selected.current = event.target.value; focus.current = "client"; void load(); }}>
+          onChange={event => { reportEdits.current.clear(); selected.current = event.target.value; focus.current = "client"; void load(); }}>
           {view.clients.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></div>
       </FormField>
@@ -148,7 +156,7 @@ export function ClientExtensions() {
         </Alert>}
         {item.reportGrantsUnavailable && <Alert type="warning">報告書の利用許可を確認できません。</Alert>}
         {item.enabled && !!item.reportMonths?.length && view.stamp && <ReportDrafts key={JSON.stringify([view.stamp, item.version])}
-          clientId={view.clientId!} clientName={view.clients.find(c => c.id === view.clientId)!.name} extensionId={item.id} months={item.reportMonths} stamp={view.stamp} version={item.version} />}
+          edits={reportEdits.current} clientId={view.clientId!} clientName={view.clients.find(c => c.id === view.clientId)!.name} extensionId={item.id} months={item.reportMonths} stamp={view.stamp} version={item.version} />}
         {item.screenMonths.map(month => <Button key={month} onClick={() => void act(item, month)}>
           {item.name}（{month}）を開く
         </Button>)}
