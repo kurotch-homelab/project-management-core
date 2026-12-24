@@ -12,7 +12,7 @@ function reader(origin, token) {
   let serial = 0;
   function post(method, params, notification = false) {
     return fetch(origin + "/mcp", {
-      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+      method: "POST", signal: AbortSignal.timeout(10_000), headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream",
         Authorization: "Bearer " + token, "MCP-Protocol-Version": "2025-06-18" },
       body: JSON.stringify({ jsonrpc: "2.0", ...(notification ? {} : { id: ++serial }), method, params }),
     });
@@ -33,7 +33,7 @@ function reader(origin, token) {
   return { post, rpc, call };
 }
 
-test("owner permits and revokes a scoped MCP reader", async t => {
+test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async t => {
   const f = await projectFixture(t);
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2025, 11, 24, 12) });
   const { env, upstream, origin } = f;
@@ -119,6 +119,20 @@ test("owner permits and revokes a scoped MCP reader", async t => {
   await preview.getByText(/今月.*実績 1h40分/).waitFor();
   await preview.getByText("2025-12-24T12:00:00Z").waitFor();
   await preview.getByText(/Blue.*2025-12 月末見込み/).waitFor();
+  await preview.getByText(/今日.*未登録候補 端末未接続/).waitFor();
+  // The loopback owner source has no device. Exercise the other published
+  // candidate states using the same scoped HTTP document and visible preview.
+  await page.reload();
+  await page.route("**/v1/time-summary?*", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.periods.today.candidates = { status: "unattributed", seconds: null };
+    data.periods.week.candidates = { status: "unavailable", seconds: null };
+    await route.fulfill({ response, json: data });
+  }, { times: 1 });
+  await page.getByRole("button", { name: "集計を確認" }).press("Enter");
+  await preview.getByText(/今日.*未登録候補 取引先別に集計できません/).waitFor();
+  await preview.getByText(/今週.*未登録候補 取得できません/).waitFor();
   const a = exampleId(41);
   upstream.clients.push({ id: a, name: "架空A社", is_archived: false });
   upstream.extraProjects.push({ id: exampleId(42), name: "架空案件", client_id: a, is_archived: false, is_billable: true });
@@ -168,6 +182,7 @@ test("owner permits and revokes a scoped MCP reader", async t => {
   upstream.fail = true;
   assert.equal((await client.post("tools/list", {})).status, 503);
   assert.equal(await revalidate(page, "focus", origin + endpoint), 503);
+  await page.getByText("MCP設定を取得できません。接続設定で本人と組織を確認してください。").waitFor();
   assert.equal(await page.getByText("架空B社 → Sky").count(), 0);
   upstream.fail = false;
   await page.getByRole("button", { name: "再試行" }).press("Enter");

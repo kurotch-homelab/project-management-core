@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { withDeadline } from "../tests/deadline.mjs";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
 import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
 import { secondClient } from "../packages/core-server/test/extension-fixture.mjs";
-import { day, reportFixture, target, withDeadline } from "../packages/core-server/test/report-fixture.mjs";
+import { day, reportFixture, target } from "../packages/core-server/test/report-fixture.mjs";
 
 async function committedDailyJob(pool, id) {
   const db = await pool.connect();

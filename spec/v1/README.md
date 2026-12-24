@@ -62,6 +62,8 @@
 
 [端末未接続の応答](examples/summary/unconnected.json) では未登録候補を `unconnected` と `null` で表す。取得できた実績の 0 秒は `available`、内訳は空配列。[契約の状態例](examples/contracts/states.json) の A 社は実績 0 秒で予測準備中（`preparing`）、B 社は実績取得失敗（`unavailable`）。取得できなかった実績・見込みの秒数は `null`。
 
+取引先指定時は、端末区間の読取に成功しても取引先別の帰属を確認できないため、Web と MCP の候補は `unattributed`、秒数は `null`。この状態は未許可の取引先や本人全体の候補件数によって変化しない。必要なデータの取得失敗は `unavailable`、端末未接続は `unconnected`。本人全体の候補を取得・集計でき、指定期間に候補が0件なら `available`、0秒を返す。
+
 [集計入力と対象月の不正例](examples/summary/rejections.json) と [契約変更の拒否例](examples/contracts/rejections.json) に、入力値と期待する結果がある。型・必須フィールド・暦日・秒の精度は JSON Schema と format 検証で確認する。区間の前後関係、上下限の大小、保存済み版との一致は入力間または保存状態との比較で確認する。
 
 ## MCP連携

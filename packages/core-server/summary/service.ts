@@ -63,10 +63,15 @@ export async function timeSummary(sources: SummarySources, clientIds?: ReadonlyS
   const candidateDays = !clientIds && complete && device.status === "available"
     ? candidateTimeByDay(context, findUnregisteredTime(context, device.intervals, records.entries).intervals, range) : null;
 
+  // Scoped requests cannot establish candidate membership from the personal timeline,
+  // even when that timeline happens to be empty.
+  const unknownStatus = device.status === "unconnected" ? "unconnected"
+    : !complete || device.status === "unavailable" ? "unavailable" : "unattributed";
+
   function period(bounds: typeof calendar.today) {
     const inPeriod = ({ date }: { date: string }) => date >= bounds.startDate && date < bounds.endDateExclusive;
     const candidates = candidateDays === null
-      ? { status: device.status === "unconnected" ? "unconnected" : "unavailable", seconds: null } as const
+      ? { status: unknownStatus, seconds: null } as const
       : { status: "available", seconds: candidateDays.filter(inPeriod).reduce((sum, row) => sum + row.seconds, 0) } as const;
     return { ...bounds, actual: actual(rows?.filter(inPeriod) ?? null), candidates };
   }

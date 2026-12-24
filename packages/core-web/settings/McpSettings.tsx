@@ -25,10 +25,12 @@ export function McpSettings() {
   const [token, setToken] = useState("");
   const [message, setMessage] = useState("");
   const sequence = useRef(0);
+  const request = useRef<AbortController | null>(null);
   const focusAfterSave = useRef(false);
   const confirmation = useRef<HTMLHeadingElement>(null);
   const clear = useCallback(() => {
     ++sequence.current;
+    request.current?.abort();
     setView(null);
     setPreview(null);
     setDraft(null);
@@ -39,8 +41,10 @@ export function McpSettings() {
   const load = useCallback(async (note = "", issued?: { tag: string | null; token: string }) => {
     clear();
     const n = sequence.current;
+    request.current = new AbortController();
+    const signal = AbortSignal.any([request.current.signal, AbortSignal.timeout(30_000)]);
     try {
-      const res = await fetch(endpoint, { cache: "no-store" });
+      const res = await fetch(endpoint, { cache: "no-store", signal });
       if (!res.ok) throw new Error();
       const data: Omit<Directory, "tag"> = await res.json();
       const tag = res.headers.get("ETag");
@@ -65,6 +69,7 @@ export function McpSettings() {
     document.addEventListener("visibilitychange", refresh);
     return () => {
       ++sequence.current;
+      request.current?.abort();
       channel.close();
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pagehide", clear);
@@ -88,9 +93,11 @@ export function McpSettings() {
     const tag = view.tag;
     clear();
     const n = sequence.current;
+    request.current = new AbortController();
+    const signal = AbortSignal.any([request.current.signal, AbortSignal.timeout(30_000)]);
     try {
       const res = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": tag },
-        body: JSON.stringify(input), cache: "no-store" });
+        body: JSON.stringify(input), cache: "no-store", signal });
       if (!res.ok) throw new Error();
       const issued = res.status === 201 ? { tag: res.headers.get("ETag"), token: (await res.json()).token as string } : undefined;
       if (n === sequence.current) await load("保存しました。", issued);

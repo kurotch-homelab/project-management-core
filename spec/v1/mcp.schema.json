@@ -93,7 +93,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["status", "seconds"],
-          "properties": {"status": {"enum": ["unconnected", "unavailable"]}, "seconds": {"type": "null"}}
+          "properties": {"status": {"enum": ["unconnected", "unavailable", "unattributed"]}, "seconds": {"type": "null"}}
         },
         "baselineSeconds": {"type": "integer", "minimum": 1},
         "utilizationPercent": {"type": ["number", "null"], "minimum": 0}

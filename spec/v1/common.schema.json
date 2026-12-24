@@ -72,7 +72,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["status", "seconds"],
-          "properties": {"status": {"type": "string", "enum": ["unconnected", "unavailable"]}, "seconds": {"type": "null"}}
+          "properties": {"status": {"type": "string", "enum": ["unconnected", "unavailable", "unattributed"]}, "seconds": {"type": "null"}}
         }
       ]
     },

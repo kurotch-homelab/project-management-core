@@ -13,7 +13,7 @@ export function McpPreview({ clients, tag }: { clients: AllowedClient[]; tag: st
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    const options = { cache: "no-store" as const, signal: controller.signal };
+    const options = { cache: "no-store" as const, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]) };
     async function read(path: string) {
       const response = await fetch(path, options);
       if (!response.ok) throw new Error();
@@ -52,7 +52,8 @@ export function McpPreview({ clients, tag }: { clients: AllowedClient[]; tag: st
         const rate = actual.seconds === null ? null : 100 * actual.seconds / baselineSeconds;
         return <p key={key}>{label}　実績 {actual.seconds === null ? "取得できません" : duration(actual.seconds)} ／ 基準 {duration(baselineSeconds)}
          　稼働率 {rate === null ? "取得できません" : rate.toLocaleString("ja-JP", { maximumFractionDigits: 1 }) + "%"}
-         　未登録候補 {candidates.status === "unconnected" ? "端末未接続" : "取得できません"}</p>;
+         　未登録候補 {candidates.status === "unattributed" ? "取引先別に集計できません"
+            : candidates.status === "unconnected" ? "端末未接続" : "取得できません"}</p>;
       })}
       {client && <p>{alias}　{values.monthly.month} 月末見込み {client.forecast.seconds === null ? "" : duration(client.forecast.seconds)}　{assessmentLabel(client.forecast)}</p>}
     </>}

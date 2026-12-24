@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -33,10 +33,16 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   t.after(() => setDefaultCACertificates(oldTrust));
   const tls = { cert, key: await readFile(keyFile) };
   async function listen(server: Server) {
+    const connections = new Set<Socket>();
+    server.on("connection", socket => {
+      connections.add(socket);
+      socket.once("close", () => connections.delete(socket));
+    });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     t.after(() => {
-      server.closeAllConnections();
-      return new Promise<void>(resolve => server.close(() => resolve()));
+      const closed = new Promise<void>(resolve => server.close(() => resolve()));
+      for (const socket of connections) socket.destroy();
+      return closed;
     });
     return "https://127.0.0.1:" + (server.address() as AddressInfo).port;
   }

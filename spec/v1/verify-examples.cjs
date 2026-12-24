@@ -287,6 +287,15 @@ for (const name of ["Settings", "Change", "Request", "Reply", "Summary", "Foreca
   assert.ok(validateMcp(fixture), ajv.errorsText(validateMcp.errors));
   samples.push(["Mcp" + name, fixture]);
 }
+const mcpSummary = read("examples/mcp/summary.json");
+const checkMcpSummary = ajv.getSchema("mcp.schema.json#/$defs/Summary");
+for (const status of ["unattributed", "unavailable", "unconnected"]) {
+  const candidates = { status, seconds: null };
+  const scoped = { ...mcpSummary, candidates };
+  assert.ok(checkMcpSummary(scoped));
+  samples.push(["McpSummary", scoped]);
+  assert.equal(checkMcpSummary({ ...scoped, candidates: { status, seconds: 0 } }), false);
+}
 assert.equal(ajv.getSchema("mcp.schema.json#/$defs/Summary")({
   ...read("examples/mcp/summary.json"), clientName: "B社",
 }), false);

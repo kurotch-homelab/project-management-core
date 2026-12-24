@@ -171,7 +171,15 @@ test("a selected client receives only confirmed dates, even when global candidat
     const expected = all.periods[period].actual.breakdown!.filter(row => row.clientId === "b");
     assert.deepEqual(periods[period].actual.breakdown, expected);
     assert.equal(periods[period].actual.seconds, expected.reduce((sum, row) => sum + row.seconds, 0));
-    assert.deepEqual(periods[period].candidates, { status: "unavailable", seconds: null });
+    assert.deepEqual(periods[period].candidates, { status: "unattributed", seconds: null });
+  }
+  const b = new Set(["b"]);
+  const empty: SummarySources = { ...sources, async readDeviceActivity() { return { status: "available", intervals: [] }; } };
+  assert.deepEqual((await timeSummary(empty, b)).periods, periods);
+  assert.deepEqual((await timeSummary(empty)).periods.today.candidates, { status: "available", seconds: 0 });
+  for (const failure of [{ readDeviceActivity: unavailable }, { readRecords: unavailable }]) {
+    const failed = await timeSummary({ ...sources, ...failure }, b);
+    assert.deepEqual(failed.periods.today.candidates, { status: "unavailable", seconds: null });
   }
   const partial: SummarySources = { ...sources, async readRecords(dataset) {
     return { ...await sources.readRecords(dataset), unavailableClientIds: ["a"] };

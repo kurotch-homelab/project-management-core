@@ -8,15 +8,6 @@ export const extensionId = "report-example";
 export const target = "/v1/reports/" + clientId + "/" + extensionId;
 export const other = "/v1/reports/" + secondClient + "/" + extensionId;
 
-export async function withDeadline(promise, message) {
-  let timer;
-  try {
-    return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), 10_000);
-    })]);
-  } finally { clearTimeout(timer); }
-}
-
 export async function reportFixture(t) {
   const { pool, url } = await extensionDatabase(t);
   for (const migration of ["projects/001_project_history.sql", "reports/001_report_drafts.sql"]) {
