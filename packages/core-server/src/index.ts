@@ -14,10 +14,13 @@ import { reportStore } from "../reports/postgres.ts";
 import { extensionRoutes } from "../extensions/routes.ts";
 import { extensionStore } from "../extensions/postgres.ts";
 import type { ExtensionConfiguration } from "../extensions/registry.ts";
+import { mcpRoutes, permissionRoutes } from "../mcp/routes.ts";
+import { digest, permissions } from "../mcp/store.ts";
 import { ownerAccess } from "../auth/owner.ts";
 import { candidateReport } from "../sync/candidates.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
+export type { AllowedClient as McpAllowedClient, Change as McpChange, Connection as McpConnection } from "../mcp/store.ts";
 export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
 export type { ReportChange, ReportReview } from "../reports/review.ts";
@@ -136,18 +139,33 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     access.check();
     return { ...projectSession(catalog), access };
   }));
-  async function reportSources(c: Context) {
-    const access = requestScope(c);
+  async function summaryAccess(c: Context, access: { stamp: string; check(): void }, withRecords: boolean, writing = false) {
     const connection = await settings.selectedConnection();
     access.check();
     if (!connection) {
-      if (c.req.method === "PUT") throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
+      if (writing) throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
       throw new Error("Connection unavailable");
     }
-    const source = await ownerSummarySource(connection, historyStore, { pool, owner: { issuer: issuer!, subject: subject! },
-      catalogOnly: c.req.method === "PUT" });
+    const source = await ownerSummarySource(connection, historyStore, { catalogOnly: !withRecords, pool, owner: { issuer: issuer!, subject: subject! } });
     access.check();
-    return { ...source, editIdentity: [source.userId, access.stamp], checkAccess: access.check };
+    const { connectionId, organizationId, memberId } = source.context;
+    const scope = digest(JSON.stringify([issuer, subject, env.OIDC_CLIENT_ID, connectionId, organizationId, source.userId, memberId]));
+    return { ...access, clients: source.clients, scope,
+      source: { ...source, editIdentity: [source.userId, access.stamp], checkAccess: access.check } };
+  }
+  const grants = pool && permissions(pool);
+  const secrets = [env.SOLIDTIME_TOKEN, env.OIDC_CLIENT_SECRET].filter((s): s is string => !!s);
+  app.route("/v1/mcp-settings", permissionRoutes(grants, c => summaryAccess(c, requestScope(c), false), secrets));
+  app.route("/mcp", mcpRoutes(grants, store, async c => {
+    if (!owner.origin) throw new HTTPException(403);
+    const revision = settings.revision();
+    return summaryAccess(c, { stamp: String(revision), check() {
+      if (revision !== settings.revision()) throw new HTTPException(403);
+    } }, false);
+  }, owner.origin, secrets));
+  async function reportSources(c: Context) {
+    const writing = c.req.method === "PUT";
+    return (await summaryAccess(c, requestScope(c), !writing, writing)).source;
   }
   app.get("/v1/candidates", async c => {
     try {

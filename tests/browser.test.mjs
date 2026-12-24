@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { withDeadline } from "./deadline.mjs";
+import { revalidate } from "./foreground.mjs";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { checkSettings } from "./settings.mjs";
@@ -55,6 +58,30 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
+
+  await t.test("revalidation reports HTTP failure before the response body ends", { timeout: 12_000 }, async t => {
+    const server = createServer((req, res) => {
+      if (req.url === "/settings") {
+        res.writeHead(503, { "Content-Type": "text/plain" });
+        res.write("pending");
+      } else {
+        res.setHeader("Content-Type", "text/html");
+        res.end('<output>ready</output><script>onfocus = async () => { document.querySelector("output").textContent = (await fetch("/settings")).status; }</script>');
+      }
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => {
+      const closed = new Promise(resolve => server.close(resolve));
+      server.closeAllConnections();
+      return closed;
+    });
+    const url = "http://127.0.0.1:" + server.address().port;
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.goto(url);
+    assert.equal(await withDeadline(revalidate(page, "focus", url + "/settings"), "Revalidation waited for the 503 body"), 503);
+    await page.getByText("503", { exact: true }).waitFor({ timeout: 3000 });
+  });
 
   await t.test("the browser-only request check detects unexpected reads and writes", async t => {
     const context = await browser.newContext();

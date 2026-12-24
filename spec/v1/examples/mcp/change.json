@@ -1,0 +1,9 @@
+{
+  "name": "集計アプリ",
+  "clients": [
+    {
+      "clientId": "b",
+      "alias": "Blue"
+    }
+  ]
+}

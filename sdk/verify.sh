@@ -19,7 +19,7 @@ layer=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["layers"][0]["d
 tar -xzf "$scratch/layout/blobs/sha256/${layer#sha256:}" -C "$scratch/app"
 # Stage only the HTTP/browser test driver and its registry dependencies outside the application's tree.
 mkdir "$scratch/driver"
-cp --parents sdk/smoke.mjs tests/owner-server.mjs tests/owner-candidates.test.mjs tests/foreground.mjs \
+cp --parents sdk/smoke.mjs tests/owner-server.mjs tests/owner-candidates.test.mjs tests/foreground.mjs tests/deadline.mjs \
   tests/owner-summary-clock.mjs packages/core-server/summary/with-demo-db.sh packages/core-server/test/owner-fixture.ts \
   packages/core-server/test/owner-http.mjs "$scratch/driver"
 mkdir "$scratch/driver/node_modules"

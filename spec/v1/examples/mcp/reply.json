@@ -1,0 +1,28 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"aliases\":[\"Blue\"],\"asOf\":\"2025-12-24T12:00:00Z\",\"period\":\"today\",\"startDate\":\"2025-12-24\",\"endDateExclusive\":\"2025-12-25\",\"actualSeconds\":16200,\"candidates\":{\"status\":\"unattributed\",\"seconds\":null},\"baselineSeconds\":32400,\"utilizationPercent\":50}"
+      }
+    ],
+    "structuredContent": {
+      "aliases": [
+        "Blue"
+      ],
+      "asOf": "2025-12-24T12:00:00Z",
+      "period": "today",
+      "startDate": "2025-12-24",
+      "endDateExclusive": "2025-12-25",
+      "actualSeconds": 16200,
+      "candidates": {
+        "status": "unattributed",
+        "seconds": null
+      },
+      "baselineSeconds": 32400,
+      "utilizationPercent": 50
+    }
+  }
+}

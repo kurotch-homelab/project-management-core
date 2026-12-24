@@ -3,19 +3,12 @@ import { clientId, projectId, organization } from "./owner-fixture.ts";
 import { exampleExtensions, month, secondClient } from "./extension-fixture.mjs";
 import { extensionDatabase } from "./extension-database.mjs";
 
+export { withDeadline } from "../../../tests/deadline.mjs";
+
 export const day = month + "-15";
 export const extensionId = "report-example";
 export const target = "/v1/reports/" + clientId + "/" + extensionId;
 export const other = "/v1/reports/" + secondClient + "/" + extensionId;
-
-export async function withDeadline(promise, message) {
-  let timer;
-  try {
-    return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), 10_000);
-    })]);
-  } finally { clearTimeout(timer); }
-}
 
 export async function reportFixture(t, { migrateReview = true } = {}) {
   const { pool, url } = await extensionDatabase(t);

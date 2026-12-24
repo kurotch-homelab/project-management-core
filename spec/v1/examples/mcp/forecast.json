@@ -1,0 +1,15 @@
+{
+  "alias": "Blue",
+  "asOf": "2025-12-24T12:00:00Z",
+  "month": "2025-12",
+  "actualSeconds": 57600,
+  "minimumSeconds": null,
+  "maximumSeconds": 72000,
+  "neededToMinimumSeconds": null,
+  "remainingToMaximumSeconds": 14400,
+  "forecast": {
+    "status": "aboveMaximum",
+    "seconds": 82800,
+    "differenceSeconds": 10800
+  }
+}
