@@ -77,6 +77,14 @@ type ExtensionRun = operations["invokeClientExtension"]["responses"][200]["conte
 type ExtensionJob = operations["startClientExtensionJob"]["responses"][200]["content"]["application/json"];
 export function resultText(run: ExtensionRun | ExtensionJob): string | null { return run.text; }
 
+type ReportRequest = operations["createReportDraft"]["requestBody"]["content"]["application/json"];
+type Receipt = operations["createReportDraft"]["responses"][202]["content"]["application/json"];
+type ReportJobs = operations["getReportDrafts"]["responses"][200]["content"]["application/json"]["jobs"];
+export function originalFor(jobs: ReportJobs, receipt: Receipt, request: ReportRequest): string | null {
+  const job = jobs.find(row => row.id === receipt.id && row.id === request.id);
+  return job?.state === "completed" ? job.original.body : null;
+}
+
 type Directory = operations["getProjectDirectory"]["responses"][200]["content"]["application/json"];
 type Change = operations["confirmProjectChange"]["requestBody"]["content"]["application/json"];
 export function endMembership({ scope, projects }: Directory, from: string): Change {

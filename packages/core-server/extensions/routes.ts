@@ -1,16 +1,20 @@
-import { createHash } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
 import { isContractMonth } from "../contracts/index.ts";
-import { scopedExtension, type ExtensionConfiguration, type ExtensionScope, type InstalledExtension } from "./registry.ts";
+import { reportMonths } from "../reports/materials.ts";
+import { extensionScopeKey, extensionView, scopedExtension, type ExtensionConfiguration, type ExtensionScope, type InstalledExtension } from "./registry.ts";
 import type { extensionStore, ExtensionHistory, ExtensionOperation } from "./postgres.ts";
 
 interface Client { id: string; name: string }
 export interface ExtensionDirectory {
   clients: Client[];
   clientId: string | null;
-  extensions: { id: string; name: string; enabled: boolean; version: number; screenMonths: string[]; screenGrantsUnavailable?: true }[];
+  extensions: {
+    id: string; name: string; enabled: boolean; version: number;
+    screenMonths: string[]; screenGrantsUnavailable?: true;
+    reportMonths?: string[]; reportGrantsUnavailable?: true;
+  }[];
   history: ExtensionHistory[];
 }
 
@@ -22,7 +26,6 @@ interface Session {
 }
 
 const empty: ExtensionDirectory = { clients: [], clientId: null, extensions: [], history: [] };
-const digest = (...fields: string[]) => createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 
 function validUpdate(value: unknown): value is { enabled: boolean; version: number } {
   if (!value || typeof value !== "object" || !("enabled" in value) || !("version" in value)) return false;
@@ -44,12 +47,11 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
     if (requested !== undefined && !clients.some(client => client.id === requested)) throw new HTTPException(404);
     if (!clientId) return null;
     if (!configuration || !store) throw new HTTPException(503);
-    const { issuer, subject, connectionId, organizationId, userId, memberId } = session.scope;
-    const scope = digest(issuer, subject, connectionId, organizationId, userId, memberId);
-    const view = digest(scope, clientId, session.stamp);
+    const scope = extensionScopeKey(session.scope);
+    const view = extensionView(scope, clientId, session.stamp);
     if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.header("Extension-View-Scope") !== view) throw new HTTPException(409);
     session.check();
-    return { clients, clientId, scope, view, store, check: session.check,
+    return { clients, clientId, scope, view, store, identity: session.scope, check: session.check,
       forExtension: (item: InstalledExtension) => scopedExtension(configuration, item, session.scope, clientId) };
   }
 
@@ -63,7 +65,11 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
     client.check();
     const extensions = [...installed].map(([id, item]) => {
       const { enabled, version } = settings.get(id) ?? { enabled: false, version: 0 };
-      const entry = { id, name: item.name, enabled, version, screenMonths: [] };
+      const entry: ExtensionDirectory["extensions"][number] = { id, name: item.name, enabled, version, screenMonths: [] };
+      if (enabled && item.reports) {
+        try { entry.reportMonths = reportMonths(item.reports, client.identity, client.clientId); }
+        catch { entry.reportGrantsUnavailable = true; }
+      }
       if (!enabled || !item.extension.handlers.screen) return entry;
       try {
         return { ...entry, screenMonths: client.forExtension(item).screenMonths };

@@ -284,9 +284,16 @@ for (const [key, period] of Object.entries(combined.periods)) {
   assert.equal(combined.candidateReport.periods[key].seconds,
     combined.candidateReport.periods[key].intervals.reduce((total, row) => total + row.seconds, 0));
 }
+const reportHistory = example("reports", "history", "report-history");
+const original = reportHistory.jobs[0].original;
+assert.equal(ajv.validate("report-history.schema.json", {jobs: [{...reportHistory.jobs[0], state: "failed", original}]}), false);
+assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), materials: []}), false);
 const samples = [
   ["TimeSummary", combined],
   ...reports.map(report => ["CandidateReport", report]),
+  ["ReportRequest", example("reports", "request", "report-request")],
+  ["ReportReceipt", example("reports", "receipt", "report-receipt")],
+  ["ReportHistory", reportHistory],
   ["ExtensionDirectory", extensionDirectory],
   ["ExtensionDirectory", example("extensions", "empty", "extension-directory")],
   ["ExtensionUpdate", example("extensions", "update", "extension-update")],

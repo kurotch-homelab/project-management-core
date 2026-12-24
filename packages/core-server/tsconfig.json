@@ -13,6 +13,7 @@
     "auth",
     "projects/*.ts",
     "extensions/*.ts",
+    "reports/*.ts",
     "summary/*.ts",
     "sync/*.ts"
   ],

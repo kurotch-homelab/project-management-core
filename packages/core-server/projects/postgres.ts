@@ -1,5 +1,5 @@
 import { Kysely, PostgresDialect, sql, type ColumnType } from "kysely";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { checkChange, ProjectError, validScope, type ProjectScope, type ProjectStore } from "./history.ts";
 
 interface HistoryRow {
@@ -18,14 +18,20 @@ function key(scope: ProjectScope) {
     member_id: scope.memberId, user_id: scope.userId };
 }
 
+/** A report worker can read the same scoped history on the connection already holding its job lock. */
+export async function listProjectHistories(reader: Pool | PoolClient, scope: ProjectScope) {
+  const { connection_id, organization_id, member_id, user_id } = key(scope);
+  const { rows } = await reader.query<{ projectId: string; version: string; changes: Record<string, string | null> }>(
+    `SELECT project_id AS "projectId", version, changes FROM public.project_history
+     WHERE connection_id=$1 AND organization_id=$2 AND member_id=$3 AND user_id=$4`,
+    [connection_id, organization_id, member_id, user_id]);
+  return rows.map(row => ({ ...row, version: Number(row.version) }));
+}
+
 export function createProjectHistoryStore(pool: Pool): ProjectStore & { close(): Promise<void> } {
   const db = new Kysely<{ project_history: HistoryRow }>({ dialect: new PostgresDialect({ pool }) }).withSchema("public");
   return {
-    async list(scope) {
-      const rows = await db.selectFrom("project_history").select(["project_id", "version", "changes"])
-        .where(eb => eb.and(key(scope))).execute();
-      return rows.map(row => ({ projectId: row.project_id, version: Number(row.version), changes: row.changes }));
-    },
+    list: scope => listProjectHistories(pool, scope),
     async confirm(scope, change, checkAccess) {
       checkChange(scope, change);
       const { from, clientId, version } = change;
