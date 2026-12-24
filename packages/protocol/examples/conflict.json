@@ -1,0 +1,33 @@
+{
+  "original": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-1",
+        "position": 1,
+        "capturedAt": "2025-12-01T09:01:00Z"
+      }
+    ]
+  },
+  "request": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-2",
+        "position": 2,
+        "capturedAt": "2025-12-01T09:02:00Z"
+      },
+      {
+        "eventId": "sample-other",
+        "position": 1,
+        "capturedAt": "2025-12-01T09:01:00Z"
+      }
+    ]
+  },
+  "response": {
+    "protocolVersion": 1,
+    "code": "eventConflict"
+  }
+}

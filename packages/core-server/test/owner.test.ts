@@ -51,12 +51,13 @@ test("only a verified owner can configure and read the selected solidtime member
     }, body: JSON.stringify(value) });
   }
   async function rejected(session = "") {
-    for (const path of ["/v1/settings", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
+    for (const path of ["/v1/settings", "/v1/projects", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
       const res = await request(path, { headers: { Cookie: session, "X-User": env.OIDC_OWNER_SUBJECT } });
       assert.equal(res.status, 401);
       assert.equal(res.headers.get("cache-control"), "no-store");
     }
     assert.equal((await save(session, { organizationId: organization })).status, 401);
+    assert.equal((await request("/v1/projects", { method: "PUT", headers: { Cookie: session, Origin: origin } })).status, 401);
     assert.equal((await request("/v1/monthly-contracts", { method: "PUT", body: JSON.stringify(update),
       headers: { Cookie: session, Origin: origin, "Content-Type": "application/json" } })).status, 401);
   }
@@ -162,6 +163,17 @@ test("only a verified owner can configure and read the selected solidtime member
   assert.equal(upstream.reads.length, reads);
   assert.equal(settingReads(), diskReads);
 
+  app = createApp(env);
+  const dbFree = cookie(await login(), "__Host-owner");
+  const dbFreeHeaders = { Cookie: dbFree, Origin: origin, "Content-Type": "application/json" };
+  assert.equal((await save(dbFree, { organizationId: organization })).status, 200);
+  assert.equal((await request("/v1/time-summary", { headers: dbFreeHeaders })).status, 200);
+  const withoutDb = upstream.reads.length;
+  for (const path of ["/v1/projects", "/v1/monthly-contracts?month=2025-12"]) {
+    assert.equal((await request(path, { headers: dbFreeHeaders })).status, 503);
+    assert.equal((await request(path, { method: "PUT", headers: dbFreeHeaders, body: JSON.stringify(update) })).status, 503);
+  }
+  assert.equal(upstream.reads.length, withoutDb);
   app = createApp({});
   await rejected(current);
   assert.match((await request("/auth/login", { method: "POST" })).headers.get("location")!, /login=unavailable/);

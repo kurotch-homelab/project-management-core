@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { organization } from "../packages/core-server/test/owner-fixture.ts";
+import { readFile } from "node:fs/promises";
+import { organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 
 const choices = page => page.getByRole("combobox", { name: "接続する組織" });
 const logout = page => page.getByRole("button", { name: "ログアウト" });
@@ -181,4 +182,101 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
   assert.equal(await choices(page).count(), 0);
   assert.equal(await page.getByText("接続設定を保存しました。").count(), 0);
   assert.equal((await page.request.get(url)).status(), 401);
+}
+
+export async function checkPendingSelection(page, { origin, holdMembership, env, restart }) {
+  await openOwner(page, origin);
+  const url = origin + "/v1/settings";
+  const options = { headers: { Origin: origin } };
+  const peer = await page.context().newPage();
+  for (const winner of ["", organization]) {
+    const initial = winner ? null : organization;
+    assert.equal((await page.request.put(url, { ...options, data: { organizationId: initial } })).status(), 200);
+    for (const tab of [page, peer]) {
+      await tab.goto(origin + "/?view=settings");
+      await choices(tab).waitFor();
+    }
+    const gate = holdMembership();
+    const submit = tab => tab.getByRole("button", { name: "保存" }).press("Enter");
+    const stale = page.waitForResponse(res => res.url() === url && res.request().method() === "PUT");
+    try {
+      await choices(page).selectOption(otherOrganization);
+      await submit(page);
+      await gate.reached;
+      await choices(peer).selectOption(winner);
+      await submit(peer);
+      await peer.getByText("接続設定を保存しました。").waitFor();
+      assert.equal((await (await peer.request.get(url)).json()).organizationId, winner || null);
+    } finally {
+      gate.release();
+    }
+    assert.equal((await stale).status(), 409);
+    await page.reload();
+    await choices(page).waitFor();
+    assert.equal(await choices(page).inputValue(), winner);
+    assert.equal(JSON.parse(await readFile(env.SOLIDTIME_SELECTION_FILE, "utf8")), winner || null);
+    await restart();
+    assert.equal((await peer.request.get(url)).status(), 401);
+    await peer.reload();
+    await login(peer).press("Enter");
+    await choices(peer).waitFor();
+    assert.equal(await choices(peer).inputValue(), winner);
+  }
+}
+
+export async function checkDraftRecovery(page, { origin, upstream, env }) {
+  await openOwner(page, origin);
+  const url = origin + "/v1/settings";
+  const api = page.request;
+  const save = id => api.put(url, { headers: { Origin: origin }, data: { organizationId: id } });
+  const retry = page.getByRole("button", { name: "再試行" });
+  async function interruptDraft(saved, choice) {
+    assert.equal((await save(saved)).status(), 200);
+    await page.reload();
+    await choices(page).selectOption(choice);
+    await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 });
+    assert.equal(await revalidate(page, "focus", url), 503);
+    await retry.waitFor();
+    assert.equal(await choices(page).count(), 0);
+  }
+  async function recover(expected) {
+    await retry.press("Enter");
+    await choices(page).waitFor();
+    assert.equal(await choices(page).inputValue(), expected);
+  }
+  await interruptDraft(organization, otherOrganization);
+  await recover(otherOrganization);
+  await interruptDraft(organization, otherOrganization);
+  assert.equal((await save(null)).status(), 200);
+  await recover("");
+  await interruptDraft(null, organization);
+  assert.equal((await save(otherOrganization)).status(), 200);
+  await recover(otherOrganization);
+  await interruptDraft(organization, otherOrganization);
+  await page.route(url, async route => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { organizationId: organization, organizations: [organization] } });
+  }, { times: 1 });
+  await recover(organization);
+  await interruptDraft(organization, otherOrganization);
+  const peer = await page.context().newPage();
+  await peer.goto(origin + "/?view=settings");
+  await logout(peer).press("Enter");
+  await login(peer).waitFor();
+  await login(peer).press("Enter");
+  await choices(peer).waitFor();
+  await recover(organization);
+  await interruptDraft(organization, otherOrganization);
+  await logout(peer).press("Enter");
+  await login(peer).waitFor();
+  try {
+    upstream.subject = "example-other";
+    await login(peer).press("Enter");
+    await peer.getByText("このアカウントではログインできません。").waitFor();
+    await retry.press("Enter");
+    await login(page).waitFor();
+    assert.equal(await choices(page).count(), 0);
+  } finally {
+    upstream.subject = env.OIDC_OWNER_SUBJECT;
+  }
 }

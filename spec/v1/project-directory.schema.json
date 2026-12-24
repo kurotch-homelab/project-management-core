@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProjectDirectory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scope", "localDate", "timeZone", "clients", "projects"],
+  "properties": {
+    "scope": {"$ref": "./project-common.schema.json#/$defs/Scope"},
+    "localDate": {"$ref": "./common.schema.json#/$defs/Date"},
+    "timeZone": {"type": "string", "minLength": 1},
+    "clients": {"type": "array", "items": {"$ref": "./project-common.schema.json#/$defs/Client"}},
+    "projects": {"type": "array", "items": {"$ref": "./project-common.schema.json#/$defs/Project"}}
+  }
+}

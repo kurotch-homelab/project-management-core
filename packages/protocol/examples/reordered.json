@@ -1,0 +1,43 @@
+{
+  "laterRequest": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-3",
+        "position": 3,
+        "capturedAt": "2025-12-01T09:03:00Z"
+      }
+    ]
+  },
+  "gapResponse": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "receivedThrough": 0
+  },
+  "earlierRequest": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-2",
+        "position": 2,
+        "capturedAt": "2025-12-01T09:02:00Z"
+      },
+      {
+        "eventId": "sample-1",
+        "position": 1,
+        "capturedAt": "2025-12-01T09:01:00Z"
+      }
+    ]
+  },
+  "completeResponse": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "receivedThrough": 3
+  },
+  "expected": {
+    "stored": 3,
+    "pending": 0
+  }
+}

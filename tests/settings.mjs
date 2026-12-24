@@ -5,23 +5,32 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
-import { checkSettingsErrors, checkSettingsTabs } from "./settings-refresh.mjs";
-import { organization, ownerFixture } from "../packages/core-server/test/owner-fixture.ts";
+import { checkSettingsErrors, checkSettingsTabs, checkPendingSelection, checkDraftRecovery } from "./settings-refresh.mjs";
+import { organization, otherOrganization, ownerFixture } from "../packages/core-server/test/owner-fixture.ts";
 
 export async function checkSettings(t) {
-  const fixture = await ownerFixture(t);
+  const fixture = await ownerFixture(t, [organization, otherOrganization]);
   const { env, issuer, origin, upstream } = fixture;
   const output = [];
-  const server = spawn(process.execPath, ["apps/server/dist/main.js"], {
-    env: { ...env, PORT: "0", NODE_EXTRA_CA_CERTS: fixture.certFile }, stdio: ["ignore", "pipe", "pipe"],
-  });
+  let address;
+  let server;
+  async function restart() {
+    if (server) {
+      const stopped = once(server, "exit");
+      server.kill();
+      await stopped;
+    }
+    server = spawn(process.execPath, ["apps/server/dist/main.js"], {
+      env: { ...env, PORT: "0", NODE_EXTRA_CA_CERTS: fixture.certFile }, stdio: ["ignore", "pipe", "pipe"],
+    });
+    server.stderr.on("data", chunk => output.push(chunk.toString()));
+    const lines = createInterface({ input: server.stdout });
+    [address] = await once(lines, "line");
+    lines.on("line", line => output.push(line));
+    assert.match(address, /^http:\/\/127\.0\.0\.1:\d+$/);
+  }
+  await restart();
   t.after(() => server.kill());
-  server.stderr.on("data", chunk => output.push(chunk.toString()));
-  const lines = createInterface({ input: server.stdout });
-  const started = once(lines, "line");
-  lines.on("line", line => output.push(line));
-  const [address] = await started;
-  assert.match(address, /^http:\/\/127\.0\.0\.1:\d+$/);
   fixture.web.on("request", (req, res) => {
     const proxy = request(new URL(req.url, address), { method: req.method, headers: req.headers }, incoming => {
       res.writeHead(incoming.statusCode, incoming.headers);
@@ -63,7 +72,7 @@ export async function checkSettings(t) {
       await choices.waitFor();
       await page.keyboard.press("Tab");
       assert.ok(await choices.evaluate(el => el === document.activeElement));
-      await choices.press("End");
+      await choices.press("ArrowDown");
       assert.equal(await choices.inputValue(), organization);
       await page.keyboard.press("Tab");
       const save = page.getByRole("button", { name: "保存" });
@@ -97,10 +106,12 @@ export async function checkSettings(t) {
     for (const [name, check] of [
       ["settings read failures, retry and logout", checkSettingsErrors],
       ["two-tab settings, history and out-of-order responses", checkSettingsTabs],
+      ["pending membership and persisted choices", checkPendingSelection],
+      ["recovering a draft within its session and saved selection", checkDraftRecovery],
     ]) {
       await t.test(width + "px " + name, async t => {
         const context = await newContext(t, width);
-        await check(await context.newPage(), fixture);
+        await check(await context.newPage(), { ...fixture, restart });
       });
     }
   }

@@ -74,6 +74,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 所属確認中に新しい組織選択または切断が確定したため、再読み込みが必要
         '413':
           description: リクエストの上限を超過
         '415':
@@ -168,6 +170,41 @@ paths:
                 $ref: './error.schema.json'
               example:
                 code: versionConflict
+  /v1/projects:
+    get:
+      operationId: getProjectDirectory
+      summary: 読み取り時点の案件一覧と確認済みの適用期間を読む
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: 所属履歴の終了日はその期間に含まない
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectDirectory' }
+              examples:
+                imported: { externalValue: ./examples/projects/directory.json }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
+    put:
+      operationId: confirmProjectChange
+      summary: 適用日から次の変更日の手前までの所属を本体に保存する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectChange' }
+            examples:
+              change: { externalValue: ./examples/projects/change.json }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '204': { description: 保存済み。一覧を再読込する }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '409':
+          description: 版または認証済みの範囲が変わった
+          content:
+            application/json:
+              schema: { $ref: './error.schema.json' }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
 components:
   securitySchemes:
     ownerSession:
@@ -179,6 +216,8 @@ components:
       $ref: './settings.schema.json'
     ConnectionUpdate:
       $ref: './connection-update.schema.json'
+    ProjectDirectory: { $ref: './project-directory.schema.json' }
+    ProjectChange: { $ref: './project-change.schema.json' }
     TimeSummary:
       $ref: './time-summary.schema.json'
     MonthlyContracts:
@@ -194,6 +233,11 @@ components:
       description: 操作元オリジンを確認できない
     ConnectionSettings:
       description: 許可された組織と選択。接続先を用意するまでは空の一覧
+      headers:
+        ETag:
+          description: セッションまたは保存版の変更を検出するための値
+          schema: { type: string }
+          example: '"example-session.1"'
       content:
         application/json:
           schema:
@@ -201,6 +245,15 @@ components:
           examples:
             selected:
               externalValue: ./examples/settings/response.json
+    ProjectsUnavailable:
+      description: 接続設定がないか、読み取りまたは保存に失敗した
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: { type: string, enum: [unconnected, unavailable] }
     InvalidInput:
       description: 対象月、入力形式、または上下限の組み合わせが不正
       content:

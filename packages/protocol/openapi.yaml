@@ -1,0 +1,54 @@
+openapi: 3.1.0
+info:
+  title: 端末イベントの同期
+  version: 1.0.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+paths:
+  /v1/device-events:
+    post:
+      operationId: syncDeviceEvents
+      summary: 登録済み端末のイベントを再送可能なバッチで受け付ける
+      security:
+        - deviceCredential: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './sync.schema.json#/$defs/Batch'
+      responses:
+        '200':
+          description: この端末で先頭から連続して保存した位置
+          content:
+            application/json:
+              schema:
+                $ref: './sync.schema.json#/$defs/Receipt'
+        '400':
+          description: 形式の不正
+          content:
+            application/json:
+              schema:
+                $ref: './sync.schema.json#/$defs/InvalidRequest'
+        '401':
+          description: 端末の資格情報が無効または失効
+          content:
+            application/json:
+              schema:
+                $ref: './sync.schema.json#/$defs/CredentialExpired'
+        '409':
+          description: 同じ端末のイベント ID または位置が別の内容と衝突
+          content:
+            application/json:
+              schema:
+                $ref: './sync.schema.json#/$defs/EventConflict'
+        '422':
+          description: 指定の通信版に未対応。応答の protocolVersion は対応版
+          content:
+            application/json:
+              schema:
+                $ref: './sync.schema.json#/$defs/UnsupportedVersion'
+components:
+  securitySchemes:
+    deviceCredential:
+      type: http
+      scheme: bearer

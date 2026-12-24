@@ -12,12 +12,14 @@ import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 export const organization = "00000000-0000-4000-8000-000000000001";
+export const otherOrganization = "00000000-0000-4000-8000-000000000007";
+export const projectId = "00000000-0000-4000-8000-000000000006";
 export const clientId = "00000000-0000-4000-8000-000000000004";
 const user = "00000000-0000-4000-8000-000000000002";
 const member = "00000000-0000-4000-8000-000000000003";
 
 // All origins, TLS trust and identities belong to this test process.
-export async function ownerFixture(t: TestContext) {
+export async function ownerFixture(t: TestContext, organizations = [organization]) {
   const dir = await mkdtemp(join(tmpdir(), "owner-session-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const certFile = join(dir, "cert.pem");
@@ -50,11 +52,21 @@ export async function ownerFixture(t: TestContext) {
     APP_ORIGIN: origin, OIDC_ISSUER: issuer, OIDC_CLIENT_ID: "example-app",
     OIDC_CLIENT_SECRET: "fixture-client-secret", OIDC_OWNER_SUBJECT: "example-owner",
     SOLIDTIME_TOKEN: "fixture-read-token", SOLIDTIME_USER_ID: user,
-    SOLIDTIME_API_BASE_URL: issuer + "/api/", SOLIDTIME_ORGANIZATION_IDS: organization,
+    SOLIDTIME_API_BASE_URL: issuer + "/api/", SOLIDTIME_ORGANIZATION_IDS: organizations.join(","),
     SOLIDTIME_SELECTION_FILE: join(dir, "selection.json"),
   };
   const upstream = { tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
     reads: [] as string[], wrongKey: false, wrongNonce: false, fail: false };
+  let nextMembershipRead: (() => Promise<void>) | undefined;
+  function holdMembership() {
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    nextMembershipRead = () => {
+      reached.resolve();
+      return release.promise;
+    };
+    return { reached: reached.promise, release: release.resolve };
+  }
   const json = (res: ServerResponse, data: unknown) => {
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(data));
@@ -101,22 +113,27 @@ export async function ownerFixture(t: TestContext) {
       upstream.reads.push(url.pathname);
       if (upstream.fail) return res.writeHead(503).end(env.SOLIDTIME_TOKEN);
       if (url.pathname === "/api/users/me") return json(res, { data: { id: upstream.user } });
-      if (url.pathname === "/api/users/me/memberships") return json(res, {
-        data: [{ organization: { id: organization }, id: upstream.member }],
-      });
-      if (url.pathname === "/api/organizations/" + organization + "/time-entries") {
+      if (url.pathname === "/api/users/me/memberships") {
+        const hold = nextMembershipRead;
+        nextMembershipRead = undefined;
+        await hold?.();
+        return json(res, { data: organizations.map(id => ({ organization: { id }, id: upstream.member })) });
+      }
+      const selected = organizations.find(id => url.pathname.startsWith("/api/organizations/" + id + "/"));
+      if (url.pathname === "/api/organizations/" + selected + "/time-entries") {
         assert.equal(url.searchParams.get("member_id"), member);
         return json(res, { data: [{
-          id: "00000000-0000-4000-8000-000000000005", organization_id: organization, user_id: user,
-          project_id: null, type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
+          id: "00000000-0000-4000-8000-000000000005", organization_id: selected, user_id: user,
+          project_id: projectId, type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
         }], meta: { total: 1 } });
       }
-      if (url.pathname === "/api/organizations/" + organization + "/clients") {
+      if (url.pathname === "/api/organizations/" + selected + "/clients") {
         return json(res, { data: [{ id: clientId, name: "Example client", is_archived: false }],
           meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
       }
-      if (url.pathname === "/api/organizations/" + organization + "/projects") {
-        return json(res, { data: [], meta: { current_page: 1, last_page: 1, per_page: 50, total: 0 } });
+      if (url.pathname === "/api/organizations/" + selected + "/projects") {
+        return json(res, { data: [{ id: projectId, name: "Example project", is_archived: false, is_billable: true, client_id: null }],
+          meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
       }
     }
     return res.writeHead(404).end();
@@ -124,5 +141,5 @@ export async function ownerFixture(t: TestContext) {
   provider.on("request", (req, res) => {
     void respond(req, res).catch(() => res.writeHead(500).end("Fixture request failed"));
   });
-  return { web, origin, issuer, env, upstream, certFile };
+  return { web, origin, issuer, env, upstream, certFile, holdMembership };
 }

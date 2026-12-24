@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { promises as fs, renameSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { readProjectCatalog } from "../projects/index.ts";
 import { checkSolidtimeMembership, readSolidtime } from "../solidtime/index.ts";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -20,10 +21,14 @@ function configuration(env: NodeJS.ProcessEnv) {
   return { apiBaseUrl, token, expectedUserId, file, organizations, connectionId };
 }
 
+export class SelectionConflict extends Error {}
+
 export function connectionSettings(env: NodeJS.ProcessEnv) {
   const config = configuration(env);
+  let issued = 0;
+  let committed = 0;
 
-  async function status() {
+  async function readSelection() {
     const organizations = config?.organizations ?? [];
     let organizationId: string | null = null;
     if (config) {
@@ -37,23 +42,43 @@ export function connectionSettings(env: NodeJS.ProcessEnv) {
     return { organizations, organizationId };
   }
 
-  async function update(organizationId: string | null) {
+  async function status() {
+    // A file opened before a rename can still return its old contents.
+    for (;;) {
+      const revision = committed;
+      const selection = await readSelection();
+      if (revision === committed) return { revision, selection };
+    }
+  }
+
+  async function update(organizationId: string | null, sessionActive: () => boolean) {
     if (!config || (organizationId !== null && !config.organizations.includes(organizationId))) return null;
+    const turn = ++issued;
     if (organizationId !== null) await checkSolidtimeMembership({ ...config, organizationId });
     const temp = config.file + "." + randomUUID();
     try {
       await fs.writeFile(temp, JSON.stringify(organizationId), { mode: 0o600, flag: "wx" });
-      await fs.rename(temp, config.file);
+      // The single-server commit point has no await between checking and replacing the file.
+      if (turn < committed || !sessionActive()) throw new SelectionConflict();
+      renameSync(temp, config.file);
+      committed = turn;
     } finally {
       await fs.rm(temp, { force: true });
     }
-    return { organizations: config.organizations, organizationId };
+    return { revision: turn, selection: { organizations: config.organizations, organizationId } };
   }
 
-  async function readSnapshot() {
-    const { organizationId } = await status();
+  async function selectedConnection() {
+    const { selection: { organizationId } } = await status();
     if (!config || organizationId === null) throw new Error("Connection unavailable");
-    return { ...await readSolidtime({ ...config, organizationId }), connectionId: config.connectionId };
+    return { ...config, organizationId };
   }
-  return { status, update, readSnapshot };
+  async function readSnapshot() {
+    const connection = await selectedConnection();
+    return { ...await readSolidtime(connection), connectionId: connection.connectionId };
+  }
+  async function readCatalog() {
+    return readProjectCatalog(await selectedConnection());
+  }
+  return { status, update, readSnapshot, readCatalog };
 }

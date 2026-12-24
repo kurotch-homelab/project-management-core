@@ -8,6 +8,12 @@
 | `GET /v1/monthly-contracts?month=2025-12` | [2 社の記録・契約・デモ予測](examples/contracts/input.json) | [12 月のクライアント別判定](examples/contracts/response.json) |
 | `PUT /v1/monthly-contracts` | [A 社の 12 月の下限を 37h にする要求](examples/contracts/update.json) | [保存した条件と新しい版](examples/contracts/saved.json) |
 
+## 案件の所属
+
+`GET /v1/projects` は、認証済みの範囲で読み取った案件・クライアントと、本体で確認済みの案件別の所属期間を返す。新しい案件にも ID があり、初回確認までは版 0、期間は空。取込時点の `observedClientId` は確認済みの期間を補完しない。[架空の応答](examples/projects/directory.json)
+
+`PUT /v1/projects` には、一覧の範囲、案件 ID、確認した適用日、変更先のクライアント ID（所属終了なら `null`）、読み取った案件の版を送る。サーバーは認証・接続設定から決定した範囲と照合し、適用日から次の変更日の前日までを本体に保存する。成功は 204、入力不正は 400、版または範囲の不一致は 409。期間は集計先の現地日で開始日を含み終了日を除く。確認した期間がない日の実績は元の案件 ID を保持する。[所属変更の例](examples/projects/change.json)
+
 ## 今日・今週・今月
 
 両方の例で、本人・組織・接続先は `context` にある架空の組み合わせに固定する。集計時点は 2025 年 12 月 24 日 21:00、日本時間、月曜始まり。API は認証済みの範囲を使う。[集計入力](input.schema.json) は、その範囲の正規化済み記録と、端末間および登録済み区間との重複を取り除いた本人の候補を表す。

@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type SettingsData = { organizations: string[]; organizationId: string | null };
-type Panel = { kind: "loading" | "guest" | "error"; message: string }
-  | { kind: "ready"; message: string; data: SettingsData; choice: string };
+type Ready = { kind: "ready"; message: string; data: SettingsData; choice: string; tag: string | null };
+type Panel = { kind: "loading" | "guest"; message: string } | Ready
+  | { kind: "error"; message: string; draft?: Ready };
 
-function ready(data: SettingsData, previous?: Panel): Panel {
-  if (previous?.kind === "ready" && previous.data.organizationId === data.organizationId &&
+function draft(panel?: Panel) {
+  return panel?.kind === "error" ? panel.draft : panel?.kind === "ready" ? panel : undefined;
+}
+
+function ready(data: SettingsData, tag: string | null, panel?: Panel): Ready {
+  const previous = draft(panel);
+  if (previous && tag && tag === previous.tag && previous.data.organizationId === data.organizationId &&
       (previous.choice === "" || data.organizations.includes(previous.choice))) {
-    return { ...previous, data };
+    return { ...previous, data, message: panel?.kind === "error" ? "" : previous.message };
   }
-  return { kind: "ready", data, choice: data.organizationId ?? "", message: "" };
+  return { kind: "ready", data, tag, choice: data.organizationId ?? "", message: "" };
 }
 
 export function useConnectionSettings(loginResult: string | null) {
@@ -34,9 +40,9 @@ export function useConnectionSettings(loginResult: string | null) {
       const data: SettingsData = await response.json();
       if (request !== version.current) return;
       loginNotice.current = "";
-      setPanel(previous => ready(data, previous));
+      setPanel(previous => ready(data, response.headers.get("ETag"), previous));
     } catch {
-      if (request === version.current) setPanel({ kind: "error", message: "" });
+      if (request === version.current) setPanel(previous => ({ kind: "error", message: "", draft: draft(previous) }));
     }
   }, []);
 
@@ -84,11 +90,15 @@ export function useConnectionSettings(loginResult: string | null) {
         setPanel({ kind: "guest", message: "" });
         return;
       }
+      if (action === "save" && response.status === 409) {
+        await refresh();
+        return;
+      }
       if (!response.ok) throw new Error();
       const data: SettingsData = await response.json();
       if (!mounted.current) return;
       if (request === version.current) {
-        setPanel({ ...ready(data), message: "接続設定を保存しました。" });
+        setPanel({ ...ready(data, response.headers.get("ETag")), message: "接続設定を保存しました。" });
       } else {
         // A foreground read overlapped the save. Read the current session and
         // selection after the write instead of applying its older response.

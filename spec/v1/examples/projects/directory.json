@@ -1,0 +1,16 @@
+{
+  "scope": {"connectionId": "demo-source", "organizationId": "demo-org", "userId": "demo-user", "memberId": "member-self"},
+  "localDate": "2025-12-24", "timeZone": "Asia/Tokyo",
+  "clients": [
+    {"id": "a", "name": "A社", "archived": false},
+    {"id": "b", "name": "B社", "archived": false}
+  ],
+  "projects": [
+    {"id": "dev", "name": "開発", "archived": false, "observedClientId": "b", "defaultBillable": true, "version": 1,
+      "periods": [{"clientId": "a", "from": "2025-11-01", "untilExclusive": null}]},
+    {"id": "care", "name": "保守", "archived": false, "observedClientId": "a", "defaultBillable": true, "version": 1,
+      "periods": [{"clientId": "a", "from": "2025-12-01", "untilExclusive": "2025-12-18"},
+        {"clientId": null, "from": "2025-12-18", "untilExclusive": null}]},
+    {"id": "new", "name": "開発", "archived": false, "observedClientId": "a", "defaultBillable": false, "version": 0, "periods": []}
+  ]
+}

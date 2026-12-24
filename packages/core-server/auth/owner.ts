@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { Context, Env, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import * as oidc from "openid-client";
@@ -48,7 +48,7 @@ const flowSeconds = 300;
 export function ownerAccess(env: NodeJS.ProcessEnv) {
   const config = configuration(env);
   const flows = expiringHandles<{ state: string; nonce: string; verifier: string; redeeming: boolean }>(1024);
-  const sessions = expiringHandles<true>(128);
+  const sessions = expiringHandles<string>(128);
   let discovery: Promise<oidc.Configuration> | undefined;
 
   function provider() {
@@ -71,8 +71,10 @@ export function ownerAccess(env: NodeJS.ProcessEnv) {
     deleteCookie(c, sessionCookie, cookies);
   }
 
+  const sessionTag = (c: Context) => sessions.get(getCookie(c, sessionCookie));
+
   const guard: MiddlewareHandler = async (c, next) => {
-    if (!sessions.get(getCookie(c, sessionCookie))) return c.body(null, 401);
+    if (!sessionTag(c)) return c.body(null, 401);
     if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method) && !sameOrigin(c)) return c.body(null, 403);
     await next();
   };
@@ -115,7 +117,7 @@ export function ownerAccess(env: NodeJS.ProcessEnv) {
             const until = Math.min(identity.exp * 1000, Date.now() + 8 * 3600_000);
             const maxAge = Math.floor((until - Date.now()) / 1000);
             if (maxAge > 0) {
-              const key = sessions.put(true, until);
+              const key = sessions.put(randomUUID(), until);
               setCookie(c, sessionCookie, key, { ...cookies, maxAge });
               return c.redirect(settings, 303);
             }
@@ -136,5 +138,5 @@ export function ownerAccess(env: NodeJS.ProcessEnv) {
       return c.body(null, 204);
     });
   }
-  return { guard, register };
+  return { guard, register, sessionTag };
 }

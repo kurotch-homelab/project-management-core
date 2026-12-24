@@ -38,3 +38,10 @@ type Selection = operations["putConnectionSettings"]["requestBody"]["content"]["
 export function selectFirst(settings: Settings): Selection {
   return { organizationId: settings.organizations[0] ?? null };
 }
+
+type Directory = operations["getProjectDirectory"]["responses"][200]["content"]["application/json"];
+type Change = operations["confirmProjectChange"]["requestBody"]["content"]["application/json"];
+export function endMembership({ scope, projects }: Directory, from: string): Change {
+  const project = projects[0];
+  return { scope, projectId: project.id, clientId: null, version: project.version, from };
+}

@@ -4,14 +4,14 @@ import { once } from "node:events";
 import { isAbsolute } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
-import { ownerFixture, clientId, organization } from "../test/owner-fixture.ts";
+import { ownerFixture, clientId, projectId, organization, otherOrganization } from "../test/owner-fixture.ts";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
 
-async function server(t, ...args) {
+async function server(t, { args = [], projects = false } = {}) {
   const child = spawn(process.execPath, ["apps/server/dist/main.js", ...args], {
-    env: { ...process.env, PORT: "0" }, stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, PORT: "0", PROJECTS_DEMO: projects ? "1" : "0" }, stdio: ["ignore", "pipe", "inherit"],
   });
   const closed = once(child, "exit");
   t.after(async () => { child.kill(); await closed; });
@@ -35,15 +35,27 @@ test("normal startup serves the Web and health without enabling the demo API", a
   const url = await server(t);
   assert.equal(await (await fetch(url("/api/health"))).text(), "ok");
   assert.equal((await fetch(url("/"))).status, 200);
+  const projects = await fetch(url("/v1/projects?demo=1"));
+  assert.equal(projects.status, 401);
   for (const path of ["/v1/time-summary?demo", "/v1/monthly-contracts?month=2025-12&demo=1"]) {
     assert.equal((await fetch(url(path))).status, 401);
   }
   assert.equal((await put(url, await example("contracts/update"))).status, 401);
 });
 
+test("the standalone projects demo enables its own API without a database", async t => {
+  const url = await server(t, { projects: true });
+  assert.deepEqual(await get(url, "/v1/projects"), await example("projects/directory"));
+  assert.equal((await fetch(url("/v1/time-summary"))).status, 404);
+  assert.equal((await fetch(url("/v1/monthly-contracts?month=2025-12"))).status, 404);
+});
+
 test("two demo servers share versioned contracts in the disposable database", async t => {
   const args = ["--demo", process.env.PGHOST];
-  const url = await server(t, ...args);
+  const url = await server(t, { args });
+  const projects = await fetch(url("/v1/projects"));
+  assert.equal(projects.status, 503);
+  assert.deepEqual(await projects.json(), { code: "unconnected" });
   const summary = "/v1/time-summary";
   const december = "/v1/monthly-contracts?month=2025-12";
   const november = "/v1/monthly-contracts?month=2025-11";
@@ -64,7 +76,8 @@ test("two demo servers share versioned contracts in the disposable database", as
   assert.equal(save.status, 200);
   assert.deepEqual(await save.json(), await example("contracts/saved"));
   // Starting another process also checks that startup never overwrites the saved version.
-  const peer = await server(t, ...args);
+  const peer = await server(t, { args, projects: true });
+  assert.deepEqual(await get(peer, "/v1/projects"), await example("projects/directory"));
   const after = await get(peer, december);
   assert.deepEqual(after.clients[0], {
     ...before.clients[0], contract: { ...update, version: 2 }, neededToMinimumSeconds: 9 * 3600,
@@ -112,7 +125,7 @@ test("two demo servers share versioned contracts in the disposable database", as
 });
 
 test("the ordinary owner routes save contracts under the selected membership in the disposable database", async t => {
-  const { web, origin, env } = await ownerFixture(t);
+  const { web, origin, env, upstream } = await ownerFixture(t, [organization, otherOrganization]);
   assert.ok(isAbsolute(process.env.PGHOST));
   const database = new URL("postgresql://summary_demo@localhost/summary_demo");
   database.searchParams.set("host", process.env.PGHOST);
@@ -139,6 +152,36 @@ test("the ordinary owner routes save contracts under the selected membership in 
   const monthly = await (await fetch(url, { headers })).json();
   assert.equal(monthly.context.organizationId, organization);
   assert.deepEqual(monthly.clients[0].contract, { ...input, version: 1 });
+  const projects = origin + "/v1/projects";
+  async function directory() {
+    const before = upstream.reads.length;
+    const response = await fetch(projects, { headers });
+    assert.equal(response.status, 200);
+    assert.ok(!upstream.reads.slice(before).some(path => path.endsWith("/time-entries")));
+    return response.json();
+  }
+  const first = await directory();
+  assert.equal(first.scope.organizationId, organization);
+  assert.equal(first.projects[0].id, projectId);
+  const change = { scope: first.scope, projectId, from: "2025-12-01", clientId, version: 0 };
+  assert.equal((await write("/v1/projects", change)).status, 204);
+  assert.equal((await directory()).projects[0].version, 1);
+  assert.equal((await (await fetch(url, { headers })).json()).clients[0].actual.seconds, 60);
+  const beforeForbidden = upstream.reads.length;
+  assert.equal((await fetch(projects, { method: "PUT", headers: { ...headers, Origin: "https://other.example.test" },
+    body: JSON.stringify(change) })).status, 403);
+  assert.equal(upstream.reads.length, beforeForbidden);
+  assert.equal((await write("/v1/settings", { organizationId: otherOrganization })).status, 200);
+  const second = await directory();
+  assert.equal(second.scope.organizationId, otherOrganization);
+  assert.equal(second.projects[0].version, 0);
+  assert.equal((await write("/v1/projects", change)).status, 409);
+  assert.equal((await directory()).projects[0].version, 0);
+  const otherMonth = await (await fetch(url, { headers })).json();
+  assert.equal(otherMonth.clients[0].actual.seconds, 0);
+  assert.equal(otherMonth.clients[0].contract.version, 0);
+  assert.equal((await write("/v1/settings", { organizationId: organization })).status, 200);
+  assert.equal((await directory()).projects[0].version, 1);
   assert.equal((await fetch(origin + "/auth/logout", { method: "POST", headers })).status, 204);
   assert.equal((await fetch(url, { headers })).status, 401);
 });
