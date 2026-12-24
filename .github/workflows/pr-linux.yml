@@ -1,0 +1,75 @@
+name: Linux PR checks
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Install locked workspace dependencies
+        run: |
+          test "v$(cat .node-version)" = "$(node --version)"
+          test "npm@$(npm --version)" = "$(node -p 'require("./package.json").packageManager')"
+          npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build server and web
+        run: npm run build
+
+      - name: Check API examples and generated types
+        run: sh spec/v1/verify.sh
+
+      - name: Verify packed domain entry points and license
+        run: sh packages/domain/test/verify-package.sh
+
+      - name: Check device protocol examples and generated types
+        run: sh packages/protocol/verify.sh
+
+      - name: Check device menu contracts with .NET 10
+        run: |
+          dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+          dotnet build apps/agent/Contracts/tests/MenuChecks.csproj -c Release --warnaserror
+          dotnet run --project apps/agent/Contracts/tests/MenuChecks.csproj -c Release --no-build
+
+      - name: Test contract storage and summary HTTP with disposable PostgreSQL
+        run: |
+          pg_bin=$(pg_config --bindir)
+          export PATH="$pg_bin:$PATH"
+          tap=$(mktemp)
+          trap 'rm -f "$tap"' EXIT
+          sh packages/core-server/summary/with-demo-db.sh node --test --test-reporter=tap \
+            packages/core-server/contracts/postgres.test.mjs \
+            packages/core-server/summary/postgres.test.mjs | tee "$tap"
+          grep -Fx '# skipped 0' "$tap"
+
+      - name: Install Chromium system libraries and fonts
+        run: npx --no-install playwright-core install-deps chromium
+
+      - name: Install matching Chromium shell and check Japanese fonts
+        run: |
+          npx --no-install playwright-core install --only-shell chromium
+          test -n "$(fc-list :lang=ja family)"
+
+      - name: Browser tests
+        run: npm run test:browser
