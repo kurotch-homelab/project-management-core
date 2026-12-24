@@ -1,0 +1,32 @@
+import type { evaluateMonthlyContract, MonthlyContract } from "../../domain/contracts/index.ts";
+
+export interface Contract extends MonthlyContract {
+  version: number;
+}
+
+export interface WorkRow {
+  date: string;
+  projectId: string | null;
+  clientId: string | null;
+  seconds: number;
+}
+
+export type ClientWork = ReturnType<typeof evaluateMonthlyContract> & {
+  clientName: string;
+  contract: Contract;
+  actual: { status: "available"; seconds: number; breakdown: WorkRow[] }
+    | { status: "unavailable"; seconds: null; breakdown: null };
+};
+
+export interface MonthlyWork {
+  month: string;
+  clients: ClientWork[];
+}
+
+export interface WorkSource {
+  readMonth(month: string): Promise<MonthlyWork>;
+  saveContract(change: Contract): Promise<Contract>;
+  projectName(id: string | null): string;
+}
+
+export class VersionConflict extends Error {}
