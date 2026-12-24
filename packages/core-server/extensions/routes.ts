@@ -10,7 +10,7 @@ interface Client { id: string; name: string }
 export interface ExtensionDirectory {
   clients: Client[];
   clientId: string | null;
-  extensions: { id: string; name: string; enabled: boolean; version: number; screenMonths: string[] }[];
+  extensions: { id: string; name: string; enabled: boolean; version: number; screenMonths: string[]; screenGrantsUnavailable?: true }[];
   history: ExtensionHistory[];
 }
 
@@ -63,8 +63,13 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
     client.check();
     const extensions = [...installed].map(([id, item]) => {
       const { enabled, version } = settings.get(id) ?? { enabled: false, version: 0 };
-      const screenMonths = enabled && item.extension.handlers.screen ? client.forExtension(item).screenMonths : [];
-      return { id, name: item.name, enabled, version, screenMonths };
+      const entry = { id, name: item.name, enabled, version, screenMonths: [] };
+      if (!enabled || !item.extension.handlers.screen) return entry;
+      try {
+        return { ...entry, screenMonths: client.forExtension(item).screenMonths };
+      } catch {
+        return { ...entry, screenGrantsUnavailable: true as const };
+      }
     });
     client.check();
     c.header("Extension-View-Scope", client.view);

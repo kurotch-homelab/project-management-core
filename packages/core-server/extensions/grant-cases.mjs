@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { Pool } from "pg";
+import { extensionDatabase } from "../test/extension-database.mjs";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
 import { ownerFixture, organization, clientId } from "../test/owner-fixture.ts";
@@ -21,26 +20,6 @@ export const dispatchCases = [
   { name: "API skips grants after the connection changes while waiting", surface: "api", before: actual, change: "save", status: 409 },
 ];
 
-async function emptyDatabase(t, surface) {
-  assert.ok(process.env.PGHOST?.startsWith("/"));
-  const url = new URL("postgresql://summary_demo@localhost/summary_demo");
-  url.searchParams.set("host", process.env.PGHOST);
-  const admin = new Pool({ connectionString: url.href });
-  const name = "grant_" + surface + "_" + crypto.randomUUID().replaceAll("-", "");
-  try {
-    await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
-  } finally {
-    await admin.end();
-  }
-  url.pathname = "/" + name;
-  const pool = new Pool({ connectionString: url.href });
-  t.after(() => pool.end());
-  for (const migration of ["001_client_extensions.sql", "002_running_jobs.sql"]) {
-    await pool.query(await readFile(new URL(migration, import.meta.url), "utf8"));
-  }
-  return { pool, url };
-}
-
 // Observe the actual wait on the setting row from another connection. No timer determines the grant change.
 async function waitForSettingLock(blocker) {
   const deadline = Date.now() + 8000;
@@ -54,7 +33,7 @@ async function waitForSettingLock(blocker) {
 }
 
 export async function checkDispatch(t, { surface, before, after = [], change, status = 200 }) {
-  const { pool, url } = await emptyDatabase(t, surface);
+  const { pool, url } = await extensionDatabase(t);
   const { config, reads, calls } = exampleExtensions();
   let fields = before;
   let phase = "setup";

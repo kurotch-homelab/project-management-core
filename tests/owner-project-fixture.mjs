@@ -5,14 +5,13 @@ import { createApp } from "@project-management/core-server";
 import { chromium } from "playwright-core";
 import { ownerFixture, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 
-export async function projectFixture(t, extensions) {
+export async function projectFixture(t, extensions, database = new URL("postgresql://summary_demo@localhost/summary_demo")) {
   const fixture = await ownerFixture(t, [organization, otherOrganization]);
   const { origin, issuer, web, env } = fixture;
   assert.ok(process.env.PGHOST?.startsWith("/"));
-  const database = new URL("postgresql://summary_demo@localhost/summary_demo");
   database.searchParams.set("host", process.env.PGHOST);
   let app;
-  function restart(withDatabase, name = "summary_demo", installed = extensions) {
+  function restart(withDatabase, name = database.pathname.slice(1), installed = extensions) {
     const source = new URL(database);
     source.pathname = "/" + name;
     app = createApp({ ...env, CONTRACT_DATABASE_URL: withDatabase ? source.href : undefined }, undefined, installed);

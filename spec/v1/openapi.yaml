@@ -236,7 +236,7 @@ paths:
         - { name: clientId, in: query, schema: { type: string }, description: 省略時は一覧の先頭 }
       responses:
         '200':
-          description: 登録が0件なら接続やDBの設定前でも空の一覧
+          description: 登録が0件なら空の一覧。個別に画面の許可が取得できない場合は、その拡張のみ screenGrantsUnavailable が true で screenMonths は空。保存済み設定と履歴を返す。
           headers:
             Extension-View-Scope:
               description: 対象クライアントがあるとき、同じ本人・接続・クライアントの次の操作に渡す値

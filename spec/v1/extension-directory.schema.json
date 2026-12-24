@@ -29,7 +29,11 @@
           "name": { "type": "string" },
           "enabled": { "type": "boolean" },
           "version": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
-          "screenMonths": { "type": "array", "items": { "$ref": "./common.schema.json#/$defs/Month" } }
+          "screenMonths": { "type": "array", "items": { "$ref": "./common.schema.json#/$defs/Month" } },
+          "screenGrantsUnavailable": { "const": true, "description": "画面の利用許可を取得できなかった場合のみ返す。" }
+        },
+        "dependentSchemas": {
+          "screenGrantsUnavailable": { "properties": { "enabled": { "const": true }, "screenMonths": { "type": "array", "maxItems": 0 } } }
         }
       }
     },

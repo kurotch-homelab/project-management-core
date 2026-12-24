@@ -253,8 +253,15 @@ for (const update of [{ enabled: true }, { enabled: false, version: -1 }, { enab
   assert.equal(ajv.validate("extension-update.schema.json", update), false);
 }
 
+const extensionDirectory = example("extensions", "directory", "extension-directory");
+const unavailable = extensionDirectory.extensions.find(item => item.screenGrantsUnavailable);
+assert.ok(unavailable);
+assert.deepEqual(unavailable.screenMonths, []);
+for (const invalid of [{enabled: false}, {screenMonths: ["2025-12"]}, {screenGrantsUnavailable: false}]) {
+  assert.equal(ajv.validate("extension-directory.schema.json", {...extensionDirectory, extensions: [{...unavailable, ...invalid}]}), false);
+}
 const samples = [
-  ["ExtensionDirectory", example("extensions", "directory", "extension-directory")],
+  ["ExtensionDirectory", extensionDirectory],
   ["ExtensionDirectory", example("extensions", "empty", "extension-directory")],
   ["ExtensionUpdate", example("extensions", "update", "extension-update")],
   ["ExtensionResult", example("extensions", "result", "extension-result")],

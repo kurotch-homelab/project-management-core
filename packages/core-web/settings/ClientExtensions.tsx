@@ -142,6 +142,9 @@ export function ClientExtensions() {
       </FormField>
       {view.extensions.map(item => <div key={item.id} data-control={"extension-" + item.id}><SpaceBetween size="xs">
         <Toggle checked={item.enabled} onChange={() => void act(item)}>{item.name}</Toggle>
+        {item.screenGrantsUnavailable && <Alert type="warning">
+          {item.name}の利用許可を確認できません。無効化するか、再読み込みしてください。
+        </Alert>}
         {item.screenMonths.map(month => <Button key={month} onClick={() => void act(item, month)}>
           {item.name}（{month}）を開く
         </Button>)}

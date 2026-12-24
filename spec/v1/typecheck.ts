@@ -47,6 +47,9 @@ export function selectFirst(settings: Settings): Selection {
 }
 
 type ExtensionView = operations["getClientExtensions"]["responses"][200]["content"]["application/json"];
+export function screenGrantWarning(item: ExtensionView["extensions"][number]): true | undefined {
+  return item.screenGrantsUnavailable;
+}
 type Toggle = operations["putClientExtension"]["requestBody"]["content"]["application/json"];
 export function toggle(item: ExtensionView["extensions"][number]): Toggle {
   return { enabled: !item.enabled, version: item.version };

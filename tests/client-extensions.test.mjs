@@ -1,17 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { projectFixture } from "./owner-project-fixture.mjs";
+import { extensionDatabase } from "../packages/core-server/test/extension-database.mjs";
 import { foreground, holdResponse, revalidate } from "./foreground.mjs";
 import { clientId, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 import { exampleExtensions, month, secondClient } from "../packages/core-server/test/extension-fixture.mjs";
 
-test("client extension settings work by keyboard in the owner app", async t => {
-  const { config, reads, calls } = exampleExtensions();
-  const fixture = await projectFixture(t, config);
+const endpoint = "/v1/extensions";
+
+async function extensionFixture(t) {
+  const extensions = exampleExtensions();
+  const { url, pool } = await extensionDatabase(t);
+  const fixture = await projectFixture(t, extensions.config, url);
   fixture.upstream.clients.push({ id: secondClient, name: "Example B", is_archived: false });
-  const endpoint = "/v1/extensions";
+  return { fixture, pool, ...extensions };
+}
+
+test("client extension settings work by keyboard in the owner app", async t => {
   await t.test("empty installation keeps owner settings available without a connection or database", async t => {
-    fixture.restart(false, "summary_demo", null);
+    const fixture = await projectFixture(t);
+    fixture.restart(false);
     const owner = await fixture.session(375, "dark");
     t.after(() => owner.context.close());
     await owner.settings.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
@@ -20,9 +28,11 @@ test("client extension settings work by keyboard in the owner app", async t => {
     await owner.settings.getByRole("link", { name: "接続設定へ戻る" }).press("Enter");
     await owner.settings.getByLabel("接続する組織").waitFor();
   });
-  fixture.restart(true);
   for (const width of [375, 1280]) for (const mode of ["light", "dark"]) {
     await t.test(`${width}px ${mode}`, async t => {
+      const { fixture, pool, reads, calls } = await extensionFixture(t);
+      const empty = await pool.query("SELECT EXISTS (SELECT 1 FROM client_extensions UNION ALL SELECT 1 FROM extension_history) AS used");
+      assert.equal(empty.rows[0].used, false);
       const owner = await fixture.session(width, mode);
       t.after(() => owner.context.close());
       await owner.select(organization);
@@ -36,6 +46,9 @@ test("client extension settings work by keyboard in the owner app", async t => {
       assert.equal(await page.evaluate(() => document.body.classList.contains("awsui-dark-mode")), mode === "dark");
       assert.equal(await actual.isChecked(), false);
       assert.equal(await open.count(), 0);
+      const initial = await (await owner.get(endpoint + "?clientId=" + clientId)).json();
+      assert.deepEqual(initial.extensions.map(item => [item.enabled, item.version]), [[false, 0], [false, 0]]);
+      assert.deepEqual(initial.history, []);
       await client.focus();
       await page.keyboard.press("Tab");
       assert.ok(await actual.evaluate(el => el === document.activeElement));
@@ -115,6 +128,12 @@ test("client extension settings work by keyboard in the owner app", async t => {
       await page.getByRole("button", { name: "再読み込み" }).press("Enter");
       await actual.waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      // Close with a saved change and history, as a prior viewport interrupted after a save could do.
+      await actual.press("Space");
+      await open.waitFor();
+      const saved = await pool.query("SELECT enabled FROM client_extensions WHERE client_id=$1 AND extension_id=$2",
+        [clientId, row.id]);
+      assert.equal(saved.rows[0].enabled, true);
       const logout = await page.request.post(fixture.origin + "/auth/logout", { headers: { Origin: fixture.origin } });
       assert.equal(logout.status(), 204);
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
@@ -122,4 +141,73 @@ test("client extension settings work by keyboard in the owner app", async t => {
       assert.equal(await client.count(), 0);
     });
   }
+});
+
+test("a persistent grant outage leaves the owner in control of each client", async t => {
+  const { fixture, config, reads, calls } = await extensionFixture(t);
+  const owner = await fixture.session(375, "dark");
+  t.after(() => owner.context.close());
+  await owner.select(organization);
+  const page = owner.settings;
+  await page.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
+  const client = page.getByLabel("対象クライアント");
+  const monthly = page.getByRole("switch", { name: "月別実績", exact: true });
+  const report = page.getByRole("switch", { name: "作業報告", exact: true });
+  const openMonthly = page.getByRole("button", { name: "月別実績（" + month + "）を開く" });
+  const openReport = page.getByRole("button", { name: "作業報告（" + month + "）を開く" });
+  const warning = page.getByText("月別実績の利用許可を確認できません。無効化するか、再読み込みしてください。");
+  const reload = page.getByRole("button", { name: "再読み込み" });
+  await monthly.press("Space");
+  await openMonthly.waitFor();
+  await report.press("Space");
+  await openReport.waitFor();
+
+  const item = config.installed[0];
+  const path = fixture.origin + endpoint + "/" + clientId + "/" + item.extension.id;
+  const view = await owner.get(endpoint + "?clientId=" + clientId);
+  const headers = { Origin: fixture.origin, "Extension-View-Scope": view.headers()["extension-view-scope"] };
+  const queued = await page.request.post(path + "/" + month + "/job", { headers });
+  assert.equal(queued.status(), 200);
+  const { id } = await queued.json();
+  const delayed = await holdResponse(page, path + "/" + month + "/screen", "POST");
+  await openMonthly.press("Enter");
+  assert.equal(await delayed.captured, 200);
+  const original = item.grants;
+  item.grants = () => { throw new Error("synthetic grant failure detail"); };
+  const before = [reads.length, calls.length];
+  const failed = await page.request.post(path + "/jobs/" + id + "/start", { headers });
+  assert.equal(failed.status(), 503);
+  await delayed.release();
+  await warning.waitFor();
+  assert.equal(await monthly.isChecked(), true);
+  assert.equal(await openMonthly.count(), 0);
+  assert.equal(await page.getByText("実績 60 秒", { exact: true }).count(), 0);
+  assert.doesNotMatch(await page.locator("body").innerText(), /synthetic grant failure detail/);
+  await page.getByText(/月別実績\s+2025-12\s+ジョブ\s+失敗/).waitFor();
+  assert.deepEqual([reads.length, calls.length], before);
+  await report.press("Space");
+  await page.getByText("設定を保存しました。").waitFor();
+  assert.equal(await openReport.count(), 0);
+  await report.press("Space");
+  await openReport.press("Enter");
+  await page.getByText("実績 60 秒", { exact: true }).waitFor();
+  await client.selectOption(secondClient);
+  await page.waitForFunction(id => document.querySelector("#extension-client")?.value === id, secondClient);
+  assert.equal(await monthly.isChecked(), false);
+  assert.equal(await warning.count(), 0);
+  assert.equal(await page.getByRole("heading", { name: "利用履歴" }).count(), 0);
+  await client.selectOption(clientId);
+  await warning.waitFor();
+  await monthly.press("Space");
+  await page.getByText("設定を保存しました。").waitFor();
+  assert.equal(await monthly.isChecked(), false);
+  assert.equal(await warning.count(), 0);
+  await monthly.press("Space");
+  await warning.waitFor();
+  item.grants = original;
+  await reload.press("Enter");
+  await openMonthly.waitFor();
+  assert.equal(await warning.count(), 0);
+  await openMonthly.press("Enter");
+  await page.getByText("実績 60 秒", { exact: true }).waitFor();
 });

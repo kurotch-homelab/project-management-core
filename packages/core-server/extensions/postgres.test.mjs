@@ -8,6 +8,7 @@ import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
 import { clientId, organization, otherOrganization, ownerFixture } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
+import { checkDirectoryOutage } from "./directory-outage.mjs";
 import { dispatchCases, checkDispatch } from "./grant-cases.mjs";
 import { exampleExtensions, month, secondClient } from "../test/extension-fixture.mjs";
 
@@ -281,5 +282,7 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   assert.equal(newMember.extensions[0].version, 0);
   assert.deepEqual(newMember.history, []);
 });
+
+test("one screen grant outage preserves editable settings and durable client history", checkDirectoryOutage);
 
 for (const scenario of dispatchCases) test(scenario.name, t => checkDispatch(t, scenario));

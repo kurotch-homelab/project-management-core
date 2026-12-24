@@ -26,6 +26,14 @@
       "enabled": false,
       "version": 0,
       "screenMonths": []
+    },
+    {
+      "id": "calendar-example",
+      "name": "予定表",
+      "enabled": true,
+      "version": 3,
+      "screenMonths": [],
+      "screenGrantsUnavailable": true
     }
   ],
   "history": [
