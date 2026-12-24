@@ -5,6 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
+import { checkSettingsErrors, checkSettingsTabs } from "./settings-refresh.mjs";
 import { organization, ownerFixture } from "../packages/core-server/test/owner-fixture.ts";
 
 export async function checkSettings(t) {
@@ -32,13 +33,17 @@ export async function checkSettings(t) {
 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
+  async function newContext(t, width) {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, ignoreHTTPSErrors: true });
+    t.after(() => context.close());
+    context.setDefaultTimeout(8000);
+    await context.route("**/*", route => [origin, issuer].includes(new URL(route.request().url()).origin)
+      ? route.continue() : route.abort());
+    return context;
+  }
   for (const width of [1280, 375]) {
     await t.test(width + "px settings, login and logout by keyboard", async t => {
-      const context = await browser.newContext({ viewport: { width, height: 800 }, ignoreHTTPSErrors: true });
-      t.after(() => context.close());
-      context.setDefaultTimeout(8000);
-      await context.route("**/*", route => [origin, issuer].includes(new URL(route.request().url()).origin)
-        ? route.continue() : route.abort());
+      const context = await newContext(t, width);
       const page = await context.newPage();
       const urls = [];
       page.on("request", req => urls.push(req.url()));
@@ -71,13 +76,13 @@ export async function checkSettings(t) {
         `membership reads: ${upstream.reads.length}`);
       await page.getByText("接続設定を保存しました。").waitFor();
       await page.reload();
-      await page.getByText("solidtime · 接続中").waitFor();
+      await page.getByText("solidtime · 組織を設定済み").waitFor();
       assert.equal(await choices.inputValue(), organization);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       output.push(await page.content(), ...urls);
       await choices.press("Home");
       await save.press("Enter");
-      await page.getByText("solidtime · 未接続").waitFor();
+      await page.getByText("solidtime · 組織未設定").waitFor();
       await page.getByRole("button", { name: "ログアウト" }).press("Enter");
       await login.waitFor();
       assert.equal(await page.getByRole("combobox").count(), 0);
@@ -88,6 +93,15 @@ export async function checkSettings(t) {
       assert.equal(await page.getByRole("button", { name: "ログイン", exact: true }).count(), 0);
       assert.equal(upstream.reads.length, count);
     });
+    for (const [name, check] of [
+      ["settings read failures, retry and logout", checkSettingsErrors],
+      ["two-tab settings, history and out-of-order responses", checkSettingsTabs],
+    ]) {
+      await t.test(width + "px " + name, async t => {
+        const context = await newContext(t, width);
+        await check(await context.newPage(), fixture);
+      });
+    }
   }
   const assets = "apps/web/dist/assets";
   for (const name of await readdir(assets)) output.push(await readFile(assets + "/" + name, "utf8"));

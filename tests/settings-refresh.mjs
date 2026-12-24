@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { organization } from "../packages/core-server/test/owner-fixture.ts";
+
+const choices = page => page.getByRole("combobox", { name: "接続する組織" });
+const logout = page => page.getByRole("button", { name: "ログアウト" });
+const login = page => page.getByRole("button", { name: "ログイン", exact: true });
+const selected = page => page.getByText("solidtime · 組織を設定済み");
+const unselected = page => page.getByText("solidtime · 組織未設定");
+
+async function openOwner(page, origin) {
+  await page.goto(origin + "/?view=settings");
+  await login(page).press("Enter");
+  await choices(page).waitFor();
+  const reset = await page.request.put(origin + "/v1/settings", {
+    headers: { Origin: origin }, data: { organizationId: null },
+  });
+  assert.equal(reset.status(), 200);
+  await page.reload();
+  await unselected(page).waitFor();
+}
+
+// Chromium headless may keep multiple pages visible. Dispatch the lifecycle event
+// explicitly so each revalidation path is exercised independently of the compositor.
+async function foreground(page, event) {
+  await page.evaluate(type => {
+    if (type === "pageshow") window.dispatchEvent(new PageTransitionEvent(type, { persisted: true }));
+    else if (type === "visibilitychange") document.dispatchEvent(new Event(type));
+    else window.dispatchEvent(new Event(type));
+  }, event);
+}
+
+async function settle(page) {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+async function revalidate(page, event, url) {
+  const [response] = await Promise.all([
+    page.waitForResponse(res => res.url() === url && res.request().method() === "GET"),
+    foreground(page, event),
+  ]);
+  await response.finished();
+  await settle(page);
+  return response.status();
+}
+
+// The server has processed the request. Only delivery to this tab is delayed.
+async function holdResponse(page, url, method) {
+  const captured = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  const handler = async route => {
+    if (route.request().method() !== method) return route.fallback();
+    await page.unroute(url, handler);
+    const response = await route.fetch();
+    captured.resolve(response.status());
+    await released.promise;
+    await route.fulfill({ response });
+  };
+  await page.route(url, handler);
+  return {
+    captured: captured.promise,
+    async release() {
+      const received = page.waitForResponse(res => res.url() === url && res.request().method() === method);
+      released.resolve();
+      await (await received).finished();
+      await settle(page);
+    },
+  };
+}
+
+export async function checkSettingsErrors(page, { origin }) {
+  await openOwner(page, origin);
+  const url = origin + "/v1/settings";
+  const retry = page.getByRole("button", { name: "再試行" });
+  await choices(page).selectOption(organization);
+  await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.reload();
+  await retry.waitFor();
+  assert.ok(await logout(page).isEnabled());
+  assert.equal(await choices(page).count(), 0);
+
+  await page.route(url, route => route.abort("failed"), { times: 1 });
+  await Promise.all([page.waitForEvent("requestfailed", req => req.url() === url), retry.press("Enter")]);
+  await retry.press("Enter");
+  await unselected(page).waitFor();
+  assert.equal(await choices(page).inputValue(), "");
+
+  await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 });
+  assert.equal(await revalidate(page, "focus", url), 503);
+  await retry.waitFor();
+  await page.route(origin + "/auth/logout", route => route.fulfill({ status: 503 }), { times: 1 });
+  await logout(page).press("Enter");
+  await page.getByText("ログアウトできません。再度お試しください。").waitFor();
+  assert.ok(await retry.isEnabled());
+  const beforeLogout = await holdResponse(page, url, "GET");
+  await foreground(page, "focus");
+  assert.equal(await beforeLogout.captured, 200);
+  await logout(page).press("Enter");
+  await login(page).waitFor();
+  await beforeLogout.release();
+  assert.ok(await login(page).isVisible());
+  assert.equal(await page.getByText("ログアウトできません。再度お試しください。").count(), 0);
+  assert.equal(await choices(page).count(), 0);
+  assert.equal((await page.request.get(url)).status(), 401);
+}
+
+export async function checkSettingsTabs(page, { origin, upstream }) {
+  await openOwner(page, origin);
+  const url = origin + "/v1/settings";
+  const save = page.getByRole("button", { name: "保存" });
+  await choices(page).selectOption(organization);
+  assert.equal(await revalidate(page, "focus", url), 200);
+  assert.equal(await choices(page).inputValue(), organization);
+  assert.ok(await save.isEnabled());
+
+  const beforeSave = await holdResponse(page, url, "GET");
+  await foreground(page, "pageshow");
+  assert.equal(await beforeSave.captured, 200);
+  await save.press("Enter");
+  await selected(page).waitFor();
+  await beforeSave.release();
+  assert.ok(await selected(page).isVisible());
+  assert.equal(await choices(page).inputValue(), organization);
+
+  upstream.fail = true;
+  try {
+    const readCount = upstream.reads.length;
+    await page.reload();
+    await selected(page).waitFor();
+    assert.equal(await page.getByText("solidtime · 接続中").count(), 0);
+    assert.equal(upstream.reads.length, readCount);
+  } finally {
+    upstream.fail = false;
+  }
+
+  const peer = await page.context().newPage();
+  await peer.goto(origin + "/?view=settings");
+  await selected(peer).waitFor();
+  await page.bringToFront();
+  const beforeDisconnect = await holdResponse(page, url, "GET");
+  await foreground(page, "focus");
+  assert.equal(await beforeDisconnect.captured, 200);
+  await peer.bringToFront();
+  await choices(peer).selectOption("");
+  await peer.getByRole("button", { name: "保存" }).press("Enter");
+  await unselected(peer).waitFor();
+  await page.bringToFront();
+  assert.equal(await revalidate(page, "visibilitychange", url), 200);
+  await unselected(page).waitFor();
+  await beforeDisconnect.release();
+  assert.equal(await choices(page).inputValue(), "");
+  assert.ok(await unselected(page).isVisible());
+
+  // Navigate away and return through history as well as the persisted-pageshow test above.
+  await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
+  await page.getByRole("link", { name: "接続設定" }).waitFor();
+  await page.goBack();
+  await unselected(page).waitFor();
+
+  await choices(page).selectOption(organization);
+  const delayedSave = await holdResponse(page, url, "PUT");
+  await save.press("Enter");
+  assert.equal(await delayedSave.captured, 200);
+  const beforeLogout = await holdResponse(page, url, "GET");
+  await foreground(page, "focus");
+  assert.equal(await beforeLogout.captured, 200);
+  await peer.bringToFront();
+  await logout(peer).press("Enter");
+  await login(peer).waitFor();
+  await page.bringToFront();
+  assert.equal(await revalidate(page, "pageshow", url), 401);
+  await login(page).waitFor();
+  await beforeLogout.release();
+  await delayedSave.release();
+  assert.ok(await login(page).isVisible());
+  assert.equal(await choices(page).count(), 0);
+  assert.equal(await page.getByText("接続設定を保存しました。").count(), 0);
+  assert.equal((await page.request.get(url)).status(), 401);
+}

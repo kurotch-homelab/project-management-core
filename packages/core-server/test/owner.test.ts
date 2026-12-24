@@ -62,6 +62,11 @@ test("only a verified owner can configure and read the selected solidtime member
     assert.equal((await save(session, { organizationId: organization })).status, 401);
   }
 
+  // Logout is idempotent even without a session. Origin checking still applies.
+  for (const headers of [{}, { Origin: "https://other.example.test" }] as HeadersInit[]) {
+    assert.equal((await request("/auth/logout", { method: "POST", headers })).status, 403);
+  }
+  assert.equal((await request("/auth/logout", { method: "POST", headers: { Origin: origin } })).status, 204);
   await rejected();
   await rejected("__Host-owner=example-owner");
   const initial = await callback();

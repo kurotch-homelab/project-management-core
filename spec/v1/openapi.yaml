@@ -35,6 +35,7 @@ paths:
   /auth/logout:
     post:
       operationId: endOwnerSession
+      security: []
       summary: 同一オリジンのリクエストで現在のセッションとログイン要求を破棄する
       responses:
         '204':

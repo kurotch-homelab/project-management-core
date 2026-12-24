@@ -8,6 +8,14 @@ function read(name) {
   return JSON.parse(fs.readFileSync(path.join(__dirname, name), "utf8"));
 }
 
+const api = require("yaml").parse(fs.readFileSync(path.join(__dirname, "openapi.yaml"), "utf8"));
+assert.deepEqual(api.paths["/auth/logout"].post.security, []);
+for (const path of ["/v1/settings", "/v1/time-summary", "/v1/monthly-contracts"]) {
+  for (const operation of Object.values(api.paths[path])) {
+    assert.deepEqual(operation.security ?? api.security, [{ ownerSession: [] }]);
+  }
+}
+
 const ajv = new Ajv2020();
 addFormats(ajv);
 for (const name of fs.readdirSync(__dirname).filter(name => name.endsWith(".schema.json"))) {
