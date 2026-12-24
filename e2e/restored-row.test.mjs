@@ -6,6 +6,16 @@ import { colorScheme, startDemo, width } from "./http-demo.fixture.mjs";
 const month = "/v1/monthly-contracts?month=2025-12";
 const focused = locator => locator.evaluate(el => el === document.activeElement);
 
+async function waitForCapture(promise, name, operation) {
+  const deadline = Promise.withResolvers();
+  const timer = setTimeout(() => deadline.reject(new Error(`Timed out waiting for ${operation} (${name}, 2025-12)`)), 10_000);
+  try {
+    return await Promise.race([promise, deadline.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 for (const [name, field, initial, within, warning] of [
   ["A社", "下限（時間）", "40", "37", "3h不足見込み"],
   ["B社", "上限（時間）", "20", "23", "3h超過見込み"],
@@ -42,7 +52,6 @@ for (const [name, field, initial, within, warning] of [
         // Commit the real PUT, then delay its delivery independently of the following GET.
         const stored = Promise.withResolvers();
         const release = Promise.withResolvers();
-        t.after(() => release.resolve());
         await page.route(origin + "/v1/monthly-contracts", async route => {
           const response = await route.fetch();
           stored.resolve(response);
@@ -50,19 +59,23 @@ for (const [name, field, initial, within, warning] of [
           await route.fulfill({ response });
         }, { times: 1 });
         const read = holdRead(month);
-        await button(editor, "契約を保存").press("Enter");
-        const response = await stored.promise;
-        assert.equal(response.status(), 200);
-        assert.equal((await response.json()).version, ++version);
-        assert.ok(await editor.getByLabel(field).isDisabled());
-        await page.keyboard.press("Escape");
-        assert.ok(await editor.isVisible());
-        release.resolve();
-        assert.equal(await read.captured, 200);
-        await editor.waitFor({ state: "detached" });
-        assert.ok(await focused(back));
-        assert.ok(await edit.isDisabled());
-        read.deliver();
+        try {
+          await button(editor, "契約を保存").press("Enter");
+          const response = await waitForCapture(stored.promise, name, "contract PUT response");
+          assert.equal(response.status(), 200);
+          assert.equal((await response.json()).version, ++version);
+          assert.ok(await editor.getByLabel(field).isDisabled());
+          await page.keyboard.press("Escape");
+          assert.ok(await editor.isVisible());
+          release.resolve();
+          assert.equal(await waitForCapture(read.captured, name, "monthly GET after saving"), 200);
+          await editor.waitFor({ state: "detached" });
+          assert.ok(await focused(back));
+          assert.ok(await edit.isDisabled());
+        } finally {
+          release.resolve();
+          read.deliver();
+        }
         await detail.getByText(status, { exact: true }).waitFor();
         assert.ok(await focused(back));
         assert.equal(await original.evaluate(node => node.isConnected), false);
@@ -79,38 +92,42 @@ for (const [name, field, initial, within, warning] of [
   });
 }
 
-test(`return from filtered rows that stay absent at ${width}px (${colorScheme})`, async t => {
+test(`return from filtered rows that stay absent at ${width}px (${colorScheme})`, { timeout: 45_000 }, async t => {
   const { context, origin, holdRead } = await startDemo(t);
   const page = await context.newPage();
   await page.goto(origin + "/demo?view=work&month=2025-12&filter=adjust");
   const a = button(page, "A社の内訳");
   const b = button(page, "B社の内訳");
-  async function saveWithin(name, field, value) {
+  async function saveWithin(name, field, value, beforeDelivery) {
     await button(page, name + "の内訳").press("Enter");
     const detail = dialog(page, name + " · 2025-12 の内訳");
     await button(detail, "月別契約を編集").press("Enter");
     const editor = dialog(page, name + " · 2025-12 の契約編集");
     await editor.getByLabel(field).fill(value);
     const held = holdRead(month);
-    await button(editor, "契約を保存").press("Enter");
-    assert.equal(await held.captured, 200);
-    await editor.waitFor({ state: "detached" });
-    return { detail, held };
+    try {
+      await button(editor, "契約を保存").press("Enter");
+      assert.equal(await waitForCapture(held.captured, name, "monthly GET after saving"), 200);
+      await editor.waitFor({ state: "detached" });
+      await beforeDelivery?.(detail);
+    } finally {
+      held.deliver();
+    }
+    return detail;
   }
-  const first = await saveWithin("A社", "下限（時間）", "37");
-  await page.keyboard.press("Escape");
-  await first.detail.waitFor({ state: "detached" });
-  assert.ok(await focused(a));
-  await page.keyboard.press("Tab");
-  assert.ok(await focused(b));
-  first.held.deliver();
+  await saveWithin("A社", "下限（時間）", "37", async detail => {
+    await page.keyboard.press("Escape");
+    await detail.waitFor({ state: "detached" });
+    assert.ok(await focused(a));
+    await page.keyboard.press("Tab");
+    assert.ok(await focused(b));
+  });
   await a.waitFor({ state: "detached" });
   assert.ok(await focused(b));
 
   const last = await saveWithin("B社", "上限（時間）", "23");
-  last.held.deliver();
-  await last.detail.getByText("契約内", { exact: true }).waitFor();
-  await button(last.detail, "戻る").press("Enter");
-  await last.detail.waitFor({ state: "detached" });
+  await last.getByText("契約内", { exact: true }).waitFor();
+  await button(last, "戻る").press("Enter");
+  await last.waitFor({ state: "detached" });
   assert.ok(await focused(page.getByRole("heading", { name: "クライアント別の稼働" })));
 });
