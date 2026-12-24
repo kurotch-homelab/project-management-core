@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { checkProjectConflict, checkProjectScopeRecovery } from "./project-history-conflict.mjs";
 import { checkProjectHistory } from "./project-history.mjs";
 import { checkWorkContracts } from "./work-contracts.mjs";
 import { checkDraftRecovery, checkExampleIsolation, checkUndetermined } from "./work-contract-refresh.mjs";
@@ -107,15 +108,19 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
 test("project history in a dedicated single-user fixture", { timeout: 90_000 }, async t => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
-  for (const [width, mode] of [[1280, "light"], [375, "dark"]]) {
-    await t.test(`affiliation at ${width}px (${mode})`, async t => {
-      const server = spawn(process.execPath, ["apps/server/dist/main.js"], {
-        env: { ...process.env, PORT: "0", PROJECTS_DEMO: "1" }, stdio: ["ignore", "pipe", "inherit"],
+  for (const [name, check] of [
+    ["affiliation", checkProjectHistory], ["two-tab conflict", checkProjectConflict], ["scope and retry", checkProjectScopeRecovery],
+  ]) {
+    for (const [width, mode] of [[1280, "light"], [375, "dark"]]) {
+      await t.test(`${name} at ${width}px (${mode})`, async t => {
+        const server = spawn(process.execPath, ["apps/server/dist/main.js"], {
+          env: { ...process.env, PORT: "0", PROJECTS_DEMO: "1" }, stdio: ["ignore", "pipe", "inherit"],
+        });
+        t.after(() => server.kill());
+        const { value: origin } = await createInterface({ input: server.stdout })[Symbol.asyncIterator]().next();
+        assert.match(origin ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
+        await check(await newPage(t, browser, origin, width, mode), origin);
       });
-      t.after(() => server.kill());
-      const { value: origin } = await createInterface({ input: server.stdout })[Symbol.asyncIterator]().next();
-      assert.match(origin ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
-      await checkProjectHistory(await newPage(t, browser, origin, width, mode), origin);
-    });
+    }
   }
 });

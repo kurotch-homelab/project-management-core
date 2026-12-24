@@ -1,6 +1,6 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { Hono } from "hono";
-import { readSolidtime } from "../solidtime/index.ts";
+import { readSolidtimeCatalog } from "../solidtime/index.ts";
 import {
   attributeProjectDays, checkChange, ProjectError, sameScope, validDate, validScope, timeline,
   type ProjectScope, type ProjectStore,
@@ -10,18 +10,14 @@ export * from "./history.ts";
 export { createProjectDemo } from "./demo.ts";
 export { createProjectHistoryStore } from "./postgres.ts";
 
-type Snapshot = Pick<Awaited<ReturnType<typeof readSolidtime>>,
-  "organizationId" | "userId" | "memberId" | "clients" | "projects"> & { connectionId: string };
-
 /** The connection identifier comes from the same trusted configuration as its URL and token. */
-export async function readProjectCatalog(connection: Parameters<typeof readSolidtime>[0] & { connectionId: string }) {
-  const { clients, projects, userId, memberId, organizationId } = await readSolidtime(connection);
-  return { connectionId: connection.connectionId, clients, projects, userId, memberId, organizationId };
+export async function readProjectCatalog(connection: Parameters<typeof readSolidtimeCatalog>[0] & { connectionId: string }) {
+  return { connectionId: connection.connectionId, ...await readSolidtimeCatalog(connection) };
 }
 
 export interface ProjectSession {
   scope: ProjectScope;
-  catalog: Snapshot;
+  catalog: Awaited<ReturnType<typeof readProjectCatalog>>;
   store: ProjectStore;
   asOf: string;
   timeZone: string;

@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
-import { readSolidtime } from "../solidtime/index.ts";
+import { readSolidtime, readSolidtimeCatalog } from "../solidtime/index.ts";
 import { readProjectCatalog, projectDirectory } from "../projects/index.ts";
 import { findUnregisteredTime } from "../../domain/candidates/index.ts";
 
@@ -177,6 +177,7 @@ test("an unknown or ambiguous identity stops collection requests", async t => {
   for (const [path, body] of invalid) {
     const { config, calls } = await mockApi(t, url => url.pathname === api + path ? body : example(url));
     await assert.rejects(readSolidtime(config));
+    await assert.rejects(readSolidtimeCatalog(config));
     assert.ok(calls.every(c => !c.url.pathname.startsWith(org)));
   }
 });
@@ -202,6 +203,7 @@ test("rejects missing, repeated or inconsistent pages without returning a partia
       return url.pathname === org + kind && later ? body : example(url);
     });
     await assert.rejects(readSolidtime(config), /Incomplete or invalid/);
+    if (kind !== "time-entries") await assert.rejects(readSolidtimeCatalog(config), /Incomplete or invalid/);
   }
 });
 
@@ -251,8 +253,9 @@ test("pins all requests to the configured API and sanitizes failures", async t =
   assert.ok(log.every(spy => spy.mock.callCount() === 0));
 });
 
-test("project directory joins a complete solidtime read with confirmed dates from the hub", async t => {
-  const { config, calls } = await mockApi(t);
+test("project directory reads every catalog page even when time entries are unavailable", async t => {
+  const { config, calls } = await mockApi(t, (url, res) =>
+    url.pathname === org + "time-entries" ? res.writeHead(503).end() : example(url));
   const connectionId = "demo-connection";
   const catalog = await readProjectCatalog({ ...config, connectionId });
   const scope = { connectionId, memberId, organizationId, userId };
@@ -271,5 +274,19 @@ test("project directory joins a complete solidtime read with confirmed dates fro
   assert.equal(directory.projects[0].periods[0].clientId, oldClient);
   assert.equal(directory.projects[1].archived, true);
   assert.deepEqual(directory.projects[1].periods, []);
-  assert.ok(calls.every(c => c.method === "GET"));
+  assert.ok(calls.every(c => c.method === "GET" && c.authenticated));
+  assert.deepEqual(calls.map(c => [c.url.pathname, c.url.searchParams.get("page")]), [
+    [api + "users/me", null], [api + "users/me/memberships", null],
+    [org + "clients", "1"], [org + "clients", "2"], [org + "projects", "1"], [org + "projects", "2"],
+  ]);
+  assert.deepEqual(directory.clients.map(c => c.id), [uuid(11), uuid(12)]);
+});
+
+test("full reads reject a time-entry failure after a successful first page", async t => {
+  const { config, calls } = await mockApi(t, (url, res) =>
+    url.pathname === org + "time-entries" && url.searchParams.get("offset") === "100"
+      ? res.writeHead(503).end() : example(url));
+  await assert.rejects(readSolidtime(config), /Unable to read from solidtime/);
+  assert.deepEqual(calls.filter(c => c.url.pathname === org + "time-entries")
+    .map(c => c.url.searchParams.get("offset")), ["0", "100"]);
 });
