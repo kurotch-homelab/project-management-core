@@ -176,8 +176,15 @@ const validateEntry = ajv.getSchema("input.schema.json#/$defs/Entry");
 assert.ok(validateEntry(withoutFlag));
 assert.ok(validateEntry({...withoutFlag, billable: null}));
 
-const update = example("contracts", "update", "contract");
+const idCases = read("examples/contracts/id-boundaries.json");
+const validId = ajv.getSchema("common.schema.json#/$defs/Id");
+for (const id of idCases.accepted) assert.ok(validId(id));
+for (const id of idCases.rejected) assert.equal(validId(id), false);
+
+const update = example("contracts", "update", "contract-update");
 const saved = example("contracts", "saved", "contract");
+validate("contract-update", {...update, version: Number.MAX_SAFE_INTEGER - 1});
+validate("contract", {...saved, version: Number.MAX_SAFE_INTEGER});
 const current = monthly.clients[0].contract;
 assert.deepEqual(update, {...current, minimumSeconds: 133200});
 assert.deepEqual(saved, {...update, version: current.version + 1});
@@ -189,7 +196,7 @@ assert.equal(forecast(0, {...saved, minimumSeconds: null, maximumSeconds: null})
 // JSON Schema checks shape. Bound order and optimistic concurrency also need request-time checks.
 for (const {case: label, request, status, code} of read("examples/contracts/rejections.json")) {
   let response = {status: 200};
-  if (!ajv.validate("contract.schema.json", request) ||
+  if (!ajv.validate("contract-update.schema.json", request) ||
       (request.minimumSeconds !== null && request.maximumSeconds !== null && request.minimumSeconds > request.maximumSeconds)) {
     response = {status: 400, code: "invalidInput"};
   } else if (request.version !== saved.version) {
@@ -217,7 +224,7 @@ assert.equal(ajv.validate("monthly-contracts.schema.json", invalidRemaining), fa
 // Compile the published JSON values against the HTTP types as literals, preserving status tags.
 const samples = [
   ["TimeSummary", summary], ["TimeSummary", disconnected], ["MonthlyContracts", monthly],
-  ["MonthlyContracts", states], ["MonthlyContract", update], ["MonthlyContract", saved],
+  ["MonthlyContracts", states], ["MonthlyContractUpdate", update], ["MonthlyContract", saved],
 ];
 const typeChecks = samples.map(([name, value]) =>
   `(${JSON.stringify(value)}) satisfies components["schemas"]["${name}"];`);

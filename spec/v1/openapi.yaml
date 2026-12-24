@@ -48,12 +48,14 @@ paths:
       description: >-
         保存先は本体のみ。指定の版が現在の版と一致する場合に限り、条件と版を一緒に更新する。
         新規の版は 0。上下限の両方が数値のとき、下限が上限を超える指定は拒否する。
+        版 9007199254740990 からの更新は最大版 9007199254740991 を返す。
+        最大版を指定した更新は次の版を表現できないため、保存前に 400 (invalidInput) を返す。
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/MonthlyContract'
+              $ref: '#/components/schemas/MonthlyContractUpdate'
             examples:
               lowerMinimum:
                 externalValue: ./examples/contracts/update.json
@@ -83,6 +85,8 @@ components:
       $ref: './time-summary.schema.json'
     MonthlyContracts:
       $ref: './monthly-contracts.schema.json'
+    MonthlyContractUpdate:
+      $ref: './contract-update.schema.json'
     MonthlyContract:
       $ref: './contract.schema.json'
   responses:

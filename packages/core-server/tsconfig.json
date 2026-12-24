@@ -1,11 +1,12 @@
 {
   "extends": "../../tsconfig.node.json",
   "compilerOptions": {
-    "rootDir": "src",
+    "rootDir": ".",
     "outDir": "dist",
     "tsBuildInfoFile": "dist/core-server.tsbuildinfo"
   },
   "include": [
-    "src"
+    "src",
+    "contracts/index.ts"
   ]
 }
