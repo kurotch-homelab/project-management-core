@@ -36,14 +36,15 @@ internal static class Program
 
     internal static Task<Resident> OpenAsync(string folder, bool demo, HttpClient client) =>
         ConnectAsync(folder, demo, client, CredentialStore.Create(), FileIdentity.FromHandle,
-            LoginStartup.Create(Environment.ProcessPath!, demo), new WebLauncher(demo ? DemoHub : LocalWeb));
+            LoginStartup.Create(Environment.ProcessPath!, demo), new WebLauncher(demo ? DemoHub : LocalWeb), new InputSessionMarker(folder));
 
     internal static async Task<Resident> ConnectAsync(string folder, bool demo, HttpClient client,
-        IDeviceCredentialStore vault, Func<SafeFileHandle, string> identify, ILoginModeStartup startup, IWebLauncher web)
+        IDeviceCredentialStore vault, Func<SafeFileHandle, string> identify, ILoginModeStartup startup, IWebLauncher web,
+        InputSessionMarker marker)
     {
         // A device provisioner for the regular profile will supply its registration identity.
         var device = demo ? DemoDevice : "unprovisioned";
-        var input = new ApprovedInput(vault, device + "-selection", folder, identify);
+        var input = new ApprovedInput(vault, device + "-selection", marker, identify);
         ValueTask Register(CancellationToken token) => demo
             ? vault.SaveAsync(device, DemoCredential, token) : throw new RegistrationUnavailableException();
         var sync = await DeviceSync.OpenAsync(folder, device, [ApprovedInput.Slot], input, vault, client, web, Register);

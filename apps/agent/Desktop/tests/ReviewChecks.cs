@@ -26,6 +26,7 @@ internal static partial class Program
         await using var hub = new LocalHub(0);
         await hub.StartAsync();
         await RevocationAsync(hub);
+        await RemovalChecksAsync();
         await PickerAndRecoveryAsync();
         await IndependentSettingsAsync(hub.Address);
         await WindowsIdentityAsync(hub.Address);
@@ -71,7 +72,7 @@ internal static partial class Program
             Check(VisibleText(window, "許可を削除中") && !Button(window, "入力ファイルを選ぶ").IsEnabled,
                 "Show pending removal while storage is busy.");
             int reads = f.Platform.SelectionReads;
-            var interrupted = new ApprovedInput(f.Platform, DesktopProgram.DemoDevice + "-selection", f.Queue, _ => "unused");
+            var interrupted = new ApprovedInput(f.Platform, DesktopProgram.DemoDevice + "-selection", new InputSessionMarker(f.Queue), _ => "unused");
             await interrupted.RestoreAsync(default);
             Check(!interrupted.HasSelection && interrupted.RemovalPending && f.Platform.SelectionReads == reads,
                 "An interrupted deletion fences a fresh reader before vault access.");

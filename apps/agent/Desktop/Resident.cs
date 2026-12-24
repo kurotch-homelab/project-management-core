@@ -66,10 +66,11 @@ internal sealed class Resident(DeviceSync sync, ApprovedInput input, ILoginModeS
         {
             await Run(nameof(SelectAsync), async token =>
             {
-                await reading.WaitAsync(token);
+                // Finish an accepted revocation even if the user exits while waiting for a selection.
+                await reading.WaitAsync(path == null ? CancellationToken.None : token);
                 try
                 {
-                    if (path == null) await input.RemoveAsync(token);
+                    if (path == null) await input.RemoveAsync();
                     else await input.SelectAsync(path, token);
                     warnings.Remove(nameof(CollectAsync));
                 }
@@ -122,6 +123,10 @@ internal sealed class Resident(DeviceSync sync, ApprovedInput input, ILoginModeS
         }
         catch (OperationCanceledException) when (closing) { }
         catch (RegistrationUnavailableException) { warnings[scope] = "登録方式は未設定です。端末登録はローカル試験モードで確認できます。"; }
+        catch (UnpersistedRemovalException)
+        {
+            warnings[scope] = "許可解除を保存できませんでした。終了すると以前の許可が復元される場合があります。終了前に削除を再試行してください。";
+        }
         catch (LegacySelectionException)
         {
             warnings[scope] = "旧Windows識別子の入力を保留しました。未収集の行だけを含む新しい入力元を選んでください。";

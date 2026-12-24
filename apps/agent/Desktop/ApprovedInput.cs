@@ -8,7 +8,7 @@ using ProjectManagement.Agent.Sync;
 namespace ProjectManagement.Agent.Desktop;
 
 // Sync knows only this logical slot. The OS vault holds the user's path and selected generation.
-internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account, string directory, Func<SafeFileHandle, string> identify)
+internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account, InputSessionMarker marker, Func<SafeFileHandle, string> identify)
     : IInputReader
 {
     internal const string Slot = "selected-activity";
@@ -18,29 +18,26 @@ internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account
 
     // An empty, per-profile marker is armed before a grant becomes usable. It survives a
     // failed vault delete or an interrupted session without storing a path or identity.
-    private readonly string marker = Path.Combine(directory, "input-session");
     private bool armed;
     internal bool RemovalPending { get; private set; }
 
     private void Arm()
     {
         if (armed) return;
-        using var file = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        file.Flush(flushToDisk: true);
+        marker.Create();
         armed = true;
     }
 
     internal void EndSession()
     {
         if (!armed || RemovalPending) return;
-        File.Delete(marker);
+        marker.Delete();
         armed = false;
     }
 
     internal async Task RestoreAsync(CancellationToken token)
     {
-        try { File.GetAttributes(marker); }
-        catch (FileNotFoundException) { await RestoreGrantAsync(token); return; }
+        if (!marker.Exists) { await RestoreGrantAsync(token); return; }
         armed = true;
         RemovalPending = true;
     }
@@ -63,11 +60,20 @@ internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account
         RemovalPending = true;
     }
 
-    internal async Task RemoveAsync(CancellationToken token)
+    internal async Task RemoveAsync()
     {
-        Arm();
-        await vault.DeleteAsync(account, token);
-        File.Delete(marker);
+        // Either durable operation can prevent restoration. A failed create must
+        // still reach the vault, including when initialization could not arm a grant.
+        try { Arm(); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        try { await vault.DeleteAsync(account, CancellationToken.None); }
+        catch (Exception) when (!armed) { throw new UnpersistedRemovalException(); }
+
+        // A create can fail after creating the file. Only finish when the old
+        // grant is gone and a new session will not see an outstanding marker.
+        if (armed || marker.Exists) marker.Delete();
         armed = false;
         RemovalPending = false;
     }
@@ -130,3 +136,26 @@ internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account
 }
 
 internal sealed class LegacySelectionException : Exception { }
+
+internal sealed class UnpersistedRemovalException : Exception { }
+
+internal class InputSessionMarker(string directory)
+{
+    private readonly string path = Path.Combine(directory, "input-session");
+    internal bool Exists
+    {
+        get
+        {
+            try { File.GetAttributes(path); return true; }
+            catch (FileNotFoundException) { return false; }
+        }
+    }
+
+    internal virtual void Create()
+    {
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        file.Flush(flushToDisk: true);
+    }
+
+    internal virtual void Delete() => File.Delete(path);
+}

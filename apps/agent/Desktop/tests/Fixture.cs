@@ -11,9 +11,9 @@ internal sealed class FakePlatform : IDeviceCredentialStore, IWebLauncher, ILogi
 {
     private readonly Dictionary<string, string> vault = [];
     internal bool FailSave, Login;
-    internal int WebOpens, SelectionReads;
+    internal int WebOpens, SelectionReads, SelectionDeletes;
     internal bool FailSelectionRead, FailDelete, FailLoginRead, FailLoginChange;
-    internal TaskCompletionSource? DeleteGate;
+    internal TaskCompletionSource? DeleteGate, SelectionSaveGate;
     public ValueTask<LoginMode> GetModeAsync(CancellationToken token) => FailLoginRead
         ? throw new IOException() : ValueTask.FromResult(Login ? LoginMode.Demo : LoginMode.Off);
     public ValueTask<string?> ReadAsync(string key, CancellationToken token)
@@ -25,14 +25,16 @@ internal sealed class FakePlatform : IDeviceCredentialStore, IWebLauncher, ILogi
         }
         return ValueTask.FromResult(vault.GetValueOrDefault(key));
     }
-    public ValueTask SaveAsync(string key, string value, CancellationToken token)
+    public async ValueTask SaveAsync(string key, string value, CancellationToken token)
     {
         if (FailSave) throw new IOException("Synthetic storage failure.");
+        if (key.EndsWith("-selection", StringComparison.Ordinal) && SelectionSaveGate != null)
+            await SelectionSaveGate.Task; // An OS write already in progress can complete after cancellation.
         vault[key] = value;
-        return ValueTask.CompletedTask;
     }
     public async ValueTask DeleteAsync(string key, CancellationToken token)
     {
+        if (key.EndsWith("-selection", StringComparison.Ordinal)) SelectionDeletes++;
         if (DeleteGate != null) await DeleteGate.Task.WaitAsync(token);
         if (FailDelete) throw new IOException();
         vault.Remove(key);
@@ -69,8 +71,12 @@ internal sealed class Fixture : IDisposable
         return Generation;
     }
 
-    internal Task<Resident> OpenAsync(bool demo = true) => DesktopProgram.ConnectAsync(
-        demo ? Queue : Path.Combine(root.FullName, "regular"), demo, client, Platform, Identify, Platform, Platform);
+    internal Task<Resident> OpenAsync(bool demo = true, InputSessionMarker? marker = null)
+    {
+        var folder = demo ? Queue : Path.Combine(root.FullName, "regular");
+        return DesktopProgram.ConnectAsync(folder, demo, client, Platform, Identify, Platform, Platform,
+            marker ?? new InputSessionMarker(folder));
+    }
 
     public void Dispose() { client.Dispose(); root.Delete(recursive: true); }
 }
