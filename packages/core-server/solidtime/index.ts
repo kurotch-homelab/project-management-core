@@ -131,8 +131,7 @@ async function readCollection<T extends { id: string }>(
   }
 }
 
-/** Resolve the authenticated member first, then return a complete read of the selected organization. */
-export async function readSolidtime({ apiBaseUrl, organizationId: selectedOrganization, token }: SolidtimeConnection) {
+async function loadCatalog({ apiBaseUrl, organizationId: selectedOrganization, token }: SolidtimeConnection) {
   const read = makeReader(apiBaseUrl, token);
   const organizationId = id(selectedOrganization);
   const userId = id(object((await read("users/me")).data).id);
@@ -154,9 +153,22 @@ export async function readSolidtime({ apiBaseUrl, organizationId: selectedOrgani
   const path = `organizations/${organizationId}/`;
   const clients = await readCollection(read, path + "clients", row => publicFields(client(row)));
   const projects = await readCollection(read, path + "projects", row => publicFields(project(row)));
-  const entries = await readCollection(read, path + "time-entries",
-    row => publicFields(entry(row, organizationId, userId, memberId)), memberId);
+  return {
+    catalog: { ...identity, clients, projects },
+    readEntries: () => readCollection(read, path + "time-entries",
+      row => publicFields(entry(row, organizationId, userId, memberId)), memberId),
+  };
+}
+
+export async function readSolidtimeCatalog(connection: SolidtimeConnection) {
+  return (await loadCatalog(connection)).catalog;
+}
+
+/** Resolve the authenticated member first, then return a complete read of the selected organization. */
+export async function readSolidtime(connection: SolidtimeConnection) {
+  const { catalog, readEntries } = await loadCatalog(connection);
+  const entries = await readEntries();
   // Account for every upstream row before selecting intervals for the domain.
   const calculationEntries = entries.filter(({ start, end }) => start !== end);
-  return { ...identity, clients, projects, entries, calculationEntries };
+  return { ...catalog, entries, calculationEntries };
 }

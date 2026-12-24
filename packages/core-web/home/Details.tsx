@@ -46,6 +46,12 @@ function CandidateDetail({ candidate, onBack }: { candidate: Candidate; onBack: 
   );
 }
 
+function rowLabel(row: Breakdown[number], example: boolean) {
+  if (row.projectId === null) return "案件未割当";
+  const client = example ? clientName(row.clientId) : row.clientId ?? "所属履歴不明";
+  return `${client}・${example ? projectName(row.projectId) : row.projectId}`;
+}
+
 function ActualRows({ rows, example }: { rows: Breakdown; example: boolean }) {
   return (
     <table className="home-breakdown">
@@ -54,7 +60,7 @@ function ActualRows({ rows, example }: { rows: Breakdown; example: boolean }) {
       <tbody>{rows.map((row) => (
         <tr key={JSON.stringify([row.date, row.clientId, row.projectId])}>
           <td>{row.date}</td>
-          <td>{example ? clientName(row.clientId) : row.clientId ?? "取引先未割当"}・{example ? projectName(row.projectId) : row.projectId ?? "案件未割当"}</td>
+          <td>{rowLabel(row, example)}</td>
           <td>{duration(row.seconds)}</td>
         </tr>
       ))}</tbody>

@@ -3,20 +3,32 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { checkRemovedClient } from "./project-client-removal.mjs";
+import { checkProjectConflict, checkProjectScopeRecovery } from "./project-history-conflict.mjs";
+import { checkProjectHistory } from "./project-history.mjs";
 import { checkWorkContracts } from "./work-contracts.mjs";
 import { checkDraftRecovery, checkExampleIsolation, checkUndetermined } from "./work-contract-refresh.mjs";
 import { checkBaselineDescriptions, checkCandidateReturn, checkDashboard } from "./home-dashboard.mjs";
 
-async function newPage(t, browser, origin, width, colorScheme) {
+function unexpectedApiRequests(context, projects) {
+  const unexpected = [];
+  context.on("request", request => {
+    const { pathname } = new URL(request.url());
+    if (!pathname.startsWith("/v1/")) return;
+    if (projects && pathname === "/v1/projects" && ["GET", "PUT"].includes(request.method())
+      && new URL(request.frame().url()).searchParams.get("view") === "projects") return;
+    unexpected.push(`${request.method()} ${pathname}`);
+  });
+  return unexpected;
+}
+
+async function newPage(t, browser, origin, width, colorScheme, { projects = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
   context.setDefaultTimeout(8000);
   t.after(() => context.close());
   const external = [];
-  const summaryRequests = [];
-  context.on("request", request => {
-    if (new URL(request.url()).pathname.startsWith("/v1/")) summaryRequests.push(request.url());
-  });
-  t.after(() => assert.deepEqual(summaryRequests, []));
+  const unexpected = unexpectedApiRequests(context, projects);
+  t.after(() => assert.deepEqual(unexpected, []));
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
@@ -39,6 +51,20 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
+
+  await t.test("the browser-only request check detects unexpected reads and writes", async t => {
+    const context = await browser.newContext();
+    t.after(() => context.close());
+    const unexpected = unexpectedApiRequests(context, false);
+    const page = await context.newPage();
+    await page.goto(origin + "/?demo");
+    await page.route("**/v1/**", route => route.fulfill({ status: 204 }));
+    await page.evaluate(async () => {
+      await fetch("/v1/projects");
+      await fetch("/v1/monthly-contracts", { method: "PUT" });
+    });
+    assert.deepEqual(unexpected, ["GET /v1/projects", "PUT /v1/monthly-contracts"]);
+  });
 
   for (const [width, colorScheme] of [[1280, "light"], [1280, "dark"], [375, "light"], [375, "dark"]]) {
     await t.test(`viewport ${width}px (${colorScheme})`, async (t) => {
@@ -106,5 +132,29 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
         await t.test(name, async (t) => check(await newPage(t, browser, origin, width, colorScheme), origin));
       }
     });
+  }
+});
+
+test("project history in a dedicated single-user fixture", { timeout: 90_000 }, async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  t.after(() => browser.close());
+  for (const [name, check] of [
+    ["affiliation", checkProjectHistory], ["two-tab conflict", checkProjectConflict], ["scope and retry", checkProjectScopeRecovery],
+  ]) {
+    for (const [width, mode] of [[1280, "light"], [375, "dark"]]) {
+      await t.test(`${name} at ${width}px (${mode})`, async t => {
+        const server = spawn(process.execPath, ["apps/server/dist/main.js"], {
+          env: { ...process.env, PORT: "0", PROJECTS_DEMO: "1" }, stdio: ["ignore", "pipe", "inherit"],
+        });
+        t.after(() => server.kill());
+        const { value: origin } = await createInterface({ input: server.stdout })[Symbol.asyncIterator]().next();
+        assert.match(origin ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
+        await check(await newPage(t, browser, origin, width, mode, { projects: true }), origin);
+      });
+    }
+  }
+  for (const [width, mode] of [[1280, "light"], [375, "dark"]]) {
+    await t.test(`removed draft client at ${width}px (${mode})`, async t =>
+      checkRemovedClient(t, origin => newPage(t, browser, origin, width, mode, { projects: true })));
   }
 });

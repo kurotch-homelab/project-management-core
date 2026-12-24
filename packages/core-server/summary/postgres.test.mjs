@@ -5,9 +5,9 @@ import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
 
-async function server(t, ...args) {
+async function server(t, { args = [], projects = false } = {}) {
   const child = spawn(process.execPath, ["apps/server/dist/main.js", ...args], {
-    env: { ...process.env, PORT: "0" }, stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, PORT: "0", PROJECTS_DEMO: projects ? "1" : "0" }, stdio: ["ignore", "pipe", "inherit"],
   });
   const closed = once(child, "exit");
   t.after(async () => { child.kill(); await closed; });
@@ -31,15 +31,28 @@ test("normal startup serves the Web and health without enabling the demo API", a
   const url = await server(t);
   assert.equal(await (await fetch(url("/api/health"))).text(), "ok");
   assert.equal((await fetch(url("/"))).status, 200);
+  const projects = await fetch(url("/v1/projects?demo=1"));
+  assert.equal(projects.status, 503);
+  assert.deepEqual(await projects.json(), { code: "unconnected" });
   for (const path of ["/v1/time-summary?demo", "/v1/monthly-contracts?month=2025-12&demo=1"]) {
     assert.equal((await fetch(url(path))).status, 404);
   }
   assert.equal((await put(url, await example("contracts/update"))).status, 404);
 });
 
+test("the standalone projects demo enables its own API without a database", async t => {
+  const url = await server(t, { projects: true });
+  assert.deepEqual(await get(url, "/v1/projects"), await example("projects/directory"));
+  assert.equal((await fetch(url("/v1/time-summary"))).status, 404);
+  assert.equal((await fetch(url("/v1/monthly-contracts?month=2025-12"))).status, 404);
+});
+
 test("two demo servers share versioned contracts in the disposable database", async t => {
   const args = ["--demo", process.env.PGHOST];
-  const url = await server(t, ...args);
+  const url = await server(t, { args });
+  const projects = await fetch(url("/v1/projects"));
+  assert.equal(projects.status, 503);
+  assert.deepEqual(await projects.json(), { code: "unconnected" });
   const summary = "/v1/time-summary";
   const december = "/v1/monthly-contracts?month=2025-12";
   const november = "/v1/monthly-contracts?month=2025-11";
@@ -58,7 +71,8 @@ test("two demo servers share versioned contracts in the disposable database", as
   assert.equal(save.status, 200);
   assert.deepEqual(await save.json(), await example("contracts/saved"));
   // Starting another process also checks that startup never overwrites the saved version.
-  const peer = await server(t, ...args);
+  const peer = await server(t, { args, projects: true });
+  assert.deepEqual(await get(peer, "/v1/projects"), await example("projects/directory"));
   const after = await get(peer, december);
   assert.deepEqual(after.clients[0], {
     ...before.clients[0], contract: { ...update, version: 2 }, neededToMinimumSeconds: 9 * 3600,
