@@ -5,10 +5,11 @@ import type { ContractStore, SummarySources } from "../summary/service.ts";
 
 const context: SummarySources["context"] = { asOf: "2024-02-29T15:00:00Z", timeZone: "Asia/Tokyo",
   weekStartsOn: "monday", connectionId: "fixture", organizationId: "org", memberId: "owner" };
+const limits = new Map([["a", 4], ["b", 3], ["c", 0]]);
 const contracts: ContractStore = {
   async read(_, key) {
     assert.equal(key.month, "2024-02");
-    const limit = { a: 4, b: 3, c: 0 }[key.clientId];
+    const limit = limits.get(key.clientId);
     return limit === undefined ? null : { ...key, minimumSeconds: limit, maximumSeconds: limit, version: 1 };
   },
   async save() { throw new Error("Read only"); },
@@ -52,4 +53,20 @@ test("completed month uses attributed actuals and excludes other people, breaks 
   const week = await composeSummary("weekly", { ...source, async readDeviceActivity() { return {status: "unconnected"}; } }, contracts);
   assert.ok(week.text.includes("未登録の候補時間　未接続"));
   assert.doesNotMatch(week.text, /取引先|社/);
+});
+
+test("monthly utilization rounds at the same decimal boundary as the Web", async () => {
+  const source: SummarySources = {
+    context: { ...context, asOf: "2024-05-01T00:00:00+09:00" },
+    clients: [],
+    async readRecords() {
+      return { projects: [], entries: [{ id: "april", memberId: "owner", projectId: null,
+        kind: "work", billable: true, start: "2024-04-01T00:00:00Z", end: "2024-04-01T00:24:18Z" }] };
+    },
+    async readDeviceActivity() { return { status: "available", intervals: [] }; },
+  };
+  const { text } = await composeSummary("monthly", source, contracts);
+  assert.match(text, /登録済みの請求可能時間　24分18秒/);
+  assert.match(text, /未登録の候補時間　0秒/);
+  assert.match(text, /稼働率　0\.2%（基準 270時間）/);
 });

@@ -42,7 +42,8 @@ export async function composeSummary(kind: MailKind, sources: SummarySources, co
   const title = kind === "weekly" ? "週次サマリー" : "月次サマリー";
   const end = Temporal.PlainDate.from(bounds.endDateExclusive).subtract({ days: 1 });
   const subject = `${title}（${bounds.startDate} 〜 ${end}）`;
-  const rate = actual.seconds === null ? "取得できません" : Number((100 * actual.seconds / baselineSeconds).toFixed(1)) + "%";
+  const rate = actual.seconds === null ? "取得できません"
+    : (100 * actual.seconds / baselineSeconds).toLocaleString("ja-JP", { maximumFractionDigits: 1 }) + "%";
   const lines = [
     subject, `登録済みの請求可能時間　${duration(actual.seconds)}`,
     "未登録の候補時間　" + (candidates.status === "unconnected" ? "未接続" : duration(candidates.seconds)),
