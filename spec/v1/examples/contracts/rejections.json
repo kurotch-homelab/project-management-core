@@ -48,6 +48,12 @@
     "code": "invalidInput"
   },
   {
+    "case": "次の版を表現できない更新",
+    "request": {"clientId": "a", "month": "2025-12", "minimumSeconds": null, "maximumSeconds": 0, "version": 9007199254740991},
+    "status": 400,
+    "code": "invalidInput"
+  },
+  {
     "case": "更新後に古い版で再送",
     "request": {
       "clientId": "a",
