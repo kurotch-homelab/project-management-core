@@ -17,7 +17,8 @@ test("owner reviews scoped device observations without changing registered work"
   const pool = new Pool({ connectionString: db.href });
   t.after(() => pool.end());
   assert.equal((await pool.query("SELECT 1 FROM sync_devices")).rowCount, 0);
-  const { output } = await serveOwner(t, fixture, { database: db.href, nodeArgs: ["--import", "./tests/owner-summary-clock.mjs"] });
+  const clock = new URL("./owner-summary-clock.mjs", import.meta.url);
+  const { output } = await serveOwner(t, fixture, { database: db.href, nodeArgs: ["--import", clock.href] });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
   const context = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true, serviceWorkers: "block",

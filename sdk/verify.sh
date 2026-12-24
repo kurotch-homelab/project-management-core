@@ -19,10 +19,12 @@ layer=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["layers"][0]["d
 tar -xzf "$scratch/layout/blobs/sha256/${layer#sha256:}" -C "$scratch/app"
 # Stage only the HTTP/browser test driver and its registry dependencies outside the application's tree.
 mkdir "$scratch/driver"
-cp --parents sdk/smoke.mjs tests/owner-server.mjs packages/core-server/test/owner-fixture.ts \
+cp --parents sdk/smoke.mjs tests/owner-server.mjs tests/owner-candidates.test.mjs tests/foreground.mjs \
+  tests/owner-summary-clock.mjs packages/core-server/summary/with-demo-db.sh packages/core-server/test/owner-fixture.ts \
   packages/core-server/test/owner-http.mjs "$scratch/driver"
 mkdir "$scratch/driver/node_modules"
 cp -R node_modules/playwright-core node_modules/jose "$scratch/driver/node_modules/"
+ln -s "$scratch/app/node_modules/pg" "$scratch/driver/node_modules/pg"
 cp sdk/store-consumer.mts "$scratch/app/store-consumer.mts"
 export SDK_REVISION=$(git rev-parse HEAD)
 cd "$scratch/app"
@@ -36,3 +38,5 @@ npm run build
   --target es2023 --types node store-consumer.mts
 node store-consumer.mts
 node --test "$scratch/driver/sdk/smoke.mjs"
+DEMO_MIGRATIONS_DIR="$scratch/app/node_modules/@project-management/core-server" \
+  sh "$scratch/driver/packages/core-server/summary/with-demo-db.sh" node --test "$scratch/driver/tests/owner-candidates.test.mjs"
