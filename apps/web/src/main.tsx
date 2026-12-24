@@ -5,6 +5,8 @@ import "@cloudscape-design/global-styles/index.css";
 import { ServiceStatus } from "@project-management/core-web";
 import { HomeDashboard } from "@project-management/core-web/home";
 import { demoMonth, demoWorkSource, WorkPage } from "@project-management/core-web/work";
+import { Settings } from "@project-management/core-web/settings";
+import Button from "@cloudscape-design/components/button";
 import "./styles.css";
 
 const ProjectDirectory = lazy(() => import("@project-management/core-web/projects")
@@ -18,8 +20,11 @@ updateMode();
 colorScheme.addEventListener("change", updateMode);
 
 const params = new URLSearchParams(location.search);
-const demo = params.has("demo");
-const projects = params.get("view") === "projects";
+const demoMode = document.querySelector<HTMLMetaElement>('meta[name="demo-mode"]')?.content;
+const demo = Boolean(demoMode) || params.has("demo");
+const projectsAvailable = !demo || demoMode === "projects";
+const settings = !demo && params.get("view") === "settings";
+const projects = projectsAvailable && params.get("view") === "projects";
 const work = demo && params.get("view") === "work";
 const stateExample = work && params.get("sample") === "states";
 
@@ -27,13 +32,14 @@ createRoot(document.getElementById("root")!).render(
   <>
     <header className="app-header">案件管理システム</header>
     <main>
-      {projects ? <Suspense fallback={<p role="status">案件を読み込み中</p>}><ProjectDirectory /></Suspense>
+      {settings ? <Settings loginResult={params.get("login")} /> : projects ? <Suspense fallback={<p role="status">案件を読み込み中</p>}><ProjectDirectory /></Suspense>
         : work ? <WorkPage source={demoWorkSource(stateExample)} initialMonth={demoMonth} demo={stateExample ? "states" : "normal"} />
         : <HomeDashboard demo={demo} />}
       <ServiceStatus />
       <nav aria-label="案件メニュー">
-        {projects ? <a href={demo ? "?demo" : "?"}>ホームへ戻る</a>
-          : <a href={demo ? "?demo&view=projects" : "?view=projects"}>案件の所属を開く</a>}
+        {projectsAvailable && (projects ? <a href={demo ? "?demo" : "?"}>ホームへ戻る</a>
+          : <a href={demo ? "?demo&view=projects" : "?view=projects"}>案件の所属を開く</a>)}
+        {!demo && !settings && <Button href="?view=settings">接続設定</Button>}
       </nav>
     </main>
   </>,

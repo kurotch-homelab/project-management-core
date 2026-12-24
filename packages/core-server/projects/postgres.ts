@@ -26,17 +26,21 @@ export function createProjectHistoryStore(pool: Pool): ProjectStore & { close():
         .where(eb => eb.and(key(scope))).execute();
       return rows.map(row => ({ projectId: row.project_id, version: Number(row.version), changes: row.changes }));
     },
-    async confirm(scope, change) {
+    async confirm(scope, change, checkAccess) {
       checkChange(scope, change);
       const { from, clientId, version } = change;
       const projectKey = { ...key(scope), project_id: change.projectId };
       const point = JSON.stringify({ [from]: clientId });
-      const write = version === 0
-        ? db.insertInto("project_history").values({ ...projectKey, version: 1, changes: point })
-          .onConflict(conflict => conflict.doNothing()).returning("version")
-        : db.updateTable("project_history").set({ version: version + 1, changes: sql`changes || ${point}::jsonb` })
-          .where(eb => eb.and(projectKey)).where("version", "=", String(version)).returning("version");
-      if (!await write.executeTakeFirst()) throw new ProjectError("versionConflict");
+      await db.transaction().execute(async transaction => {
+        checkAccess?.();
+        const write = version === 0
+          ? transaction.insertInto("project_history").values({ ...projectKey, version: 1, changes: point })
+            .onConflict(conflict => conflict.doNothing()).returning("version")
+          : transaction.updateTable("project_history").set({ version: version + 1, changes: sql`changes || ${point}::jsonb` })
+            .where(eb => eb.and(projectKey)).where("version", "=", String(version)).returning("version");
+        if (!await write.executeTakeFirst()) throw new ProjectError("versionConflict");
+        checkAccess?.();
+      });
     },
     close: () => db.destroy(),
   };

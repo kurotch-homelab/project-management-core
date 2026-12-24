@@ -78,7 +78,7 @@ export function createMonthlyContractStore(pool: Pool) {
       return row ? toContract(row) : null;
     },
 
-    async save(scope: ContractScope, contract: VersionedContract): Promise<VersionedContract> {
+    async save(scope: ContractScope, contract: VersionedContract, checkAccess?: () => void): Promise<VersionedContract> {
       const key = contractKey(scope, contract);
       const { minimumSeconds, maximumSeconds, version } = contract;
       if (!isNonNegativeInteger(version) || version === Number.MAX_SAFE_INTEGER
@@ -88,14 +88,18 @@ export function createMonthlyContractStore(pool: Pool) {
         throw new ContractStoreError("invalidInput");
       }
       const limits = { minimumSeconds, maximumSeconds };
-      const write = version === 0
-        ? db.insertInto("monthlyContracts").values({ ...key, ...limits, version: 1 })
-          .onConflict(conflict => conflict.doNothing()).returning(fields)
-        : db.updateTable("monthlyContracts").set({ ...limits, version: version + 1 })
-          .where(eb => eb.and(key)).where("version", "=", String(version)).returning(fields);
-      const row = await write.executeTakeFirst();
-      if (!row) throw new ContractStoreError("versionConflict");
-      return toContract(row);
+      return db.transaction().execute(async transaction => {
+        checkAccess?.();
+        const write = version === 0
+          ? transaction.insertInto("monthlyContracts").values({ ...key, ...limits, version: 1 })
+            .onConflict(conflict => conflict.doNothing()).returning(fields)
+          : transaction.updateTable("monthlyContracts").set({ ...limits, version: version + 1 })
+            .where(eb => eb.and(key)).where("version", "=", String(version)).returning(fields);
+        const row = await write.executeTakeFirst();
+        if (!row) throw new ContractStoreError("versionConflict");
+        checkAccess?.();
+        return toContract(row);
+      });
     },
 
     close: () => db.destroy(),

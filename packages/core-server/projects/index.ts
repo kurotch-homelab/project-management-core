@@ -1,5 +1,6 @@
 import { Temporal } from "@js-temporal/polyfill";
-import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { Hono, type Context } from "hono";
 import { readSolidtimeCatalog } from "../solidtime/index.ts";
 import {
   attributeProjectDays, checkChange, ProjectError, sameScope, validDate, validId, validScope, timeline,
@@ -21,6 +22,7 @@ export interface ProjectSession {
   store: ProjectStore;
   asOf: string;
   timeZone: string;
+  access?: { stamp: string; check(): void };
 }
 
 function checkSource({ scope, catalog }: ProjectSession) {
@@ -71,15 +73,21 @@ export async function projectDirectory(session: ProjectSession) {
 export type ProjectDirectory = Awaited<ReturnType<typeof projectDirectory>>;
 
 /** Resolve the trusted session anew for each request. An unconfigured hub can still start. */
-export function createProjectRoutes(resolve?: (request: Request) => Promise<ProjectSession | null>) {
+export function createProjectRoutes(resolve?: (request: Request, context: Context) => Promise<ProjectSession | null>) {
   const app = new Hono();
   app.on(["GET", "PUT"], "/", async c => {
     c.header("Cache-Control", "no-store");
     try {
-      const session = await resolve?.(c.req.raw);
+      const session = await resolve?.(c.req.raw, c);
       if (!session) return c.json({ code: "unconnected" }, 503);
       const directory = await projectDirectory(session);
-      if (c.req.method !== "PUT") return c.json(directory);
+      session.access?.check();
+      if (c.req.method !== "PUT") {
+        if (session.access) c.header("Project-View-Scope", session.access.stamp);
+        return c.json(directory);
+      }
+      const viewScope = c.req.header("Project-View-Scope");
+      if (viewScope && viewScope !== session.access?.stamp) throw new ProjectError("versionConflict");
       const input: unknown = await c.req.json().catch(() => null);
       checkChange(session.scope, input);
       const project = directory.projects.find(p => p.id === input.projectId);
@@ -91,9 +99,11 @@ export function createProjectRoutes(resolve?: (request: Request) => Promise<Proj
       const before = project.periods.find(p => p.from <= input.from &&
         (p.untilExclusive === null || input.from < p.untilExclusive));
       if ((before?.clientId ?? null) === input.clientId) throw new ProjectError("invalidInput");
-      await session.store.confirm(session.scope, input);
+      session.access?.check();
+      await session.store.confirm(session.scope, input, session.access?.check);
       return c.body(null, 204);
     } catch (error) {
+      if (error instanceof HTTPException) return error.getResponse();
       if (error instanceof ProjectError) return c.json({ code: error.code }, error.code === "invalidInput" ? 400 : 409);
       return c.json({ code: "unavailable" }, 503);
     }

@@ -22,9 +22,11 @@ curl -i http://127.0.0.1:3000/api/health
 
 応答は HTTP 200、本文は `ok` です。Web と API は同じプロセスで動作し、DB・外部サービス・拡張の設定は不要です。ポートは環境変数 `PORT` で変更できます。
 
+本人用の接続を有効にするには、[本人認証と接続設定](packages/core-server/auth/README.md)のサーバー設定を用意してください。
+
 ### 拡張 API のデモ
 
-ビルド後に `npm start -- --extension-example` を実行すると、架空の拡張が A 社の対象月について画面・API・ジョブ向けの結果を端末に出力します。[拡張の登録と呼び出し](packages/extension-api/README.md)
+ビルド後に `npm start -- --extension-example` を実行すると、架空の拡張が A 社の対象月について画面・API・ジョブ向けの結果を端末に出力します。この起動経路では Web とヘルスチェックを配信し、本人用の API や接続設定は読み込みません。[拡張の登録と呼び出し](packages/extension-api/README.md)
 
 ### 集計 API のデモ
 
@@ -62,7 +64,7 @@ sh packages/core-server/summary/with-demo-db.sh node --test packages/core-server
 
 ### 案件の所属を試す
 
-`PROJECTS_DEMO=1 npm start` で起動し、「案件の所属を開く」を選びます。単独利用の架空デモには、取込時点の所属と確認済みの所属が異なる「開発（dev）」があります。適用日と変更先を選び、変更前後を確認して保存すると、画面を再読み込みしても履歴が残ります。このデモはプロセスを終了すると初期状態に戻ります。集計 API のデモは専用の一時 DB と公開例を使います。案件画面のデモと集計 API を両方試すには `PROJECTS_DEMO=1 sh packages/core-server/summary/with-demo-db.sh` で起動します。それぞれのデモは独立した架空データを使います。通常起動では読み取り元が未設定なら「未接続」と表示します。[本体での履歴の保存](packages/core-server/projects/README.md)
+`PROJECTS_DEMO=1 npm start` で起動し、「案件の所属を開く」を選びます。単独利用の架空デモには、取込時点の所属と確認済みの所属が異なる「開発（dev）」があります。適用日と変更先を選び、変更前後を確認して保存すると、画面を再読み込みしても履歴が残ります。このデモはプロセスを終了すると初期状態に戻ります。集計 API のデモは専用の一時 DB と公開例を使います。案件画面のデモと集計 API を両方試すには `PROJECTS_DEMO=1 sh packages/core-server/summary/with-demo-db.sh` で起動します。それぞれのデモは独立した架空データを使います。通常起動の案件 API は本人セッションを確認し、選択した組織とサーバーの DB を使います。デモプロセスでは本人用の接続設定を提供しません。[本体での履歴の保存](packages/core-server/projects/README.md)
 
 ## 開発に参加する
 

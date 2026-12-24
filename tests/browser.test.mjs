@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
+import { checkSettings } from "./settings.mjs";
 import { chromium } from "playwright-core";
 import { checkRemovedClient } from "./project-client-removal.mjs";
 import { checkProjectConflict, checkProjectScopeRecovery } from "./project-history-conflict.mjs";
@@ -106,6 +107,7 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
   }
 });
 
+test("owner settings on the built server", { timeout: 90_000 }, checkSettings);
 test("project history in a dedicated single-user fixture", { timeout: 90_000 }, async t => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());

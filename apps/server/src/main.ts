@@ -1,19 +1,28 @@
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { ExtensionHost } from "@project-management/extension-api";
-import { createApp } from "@project-management/core-server";
+import { createApp, publicApp } from "@project-management/core-server";
 import { createProjectDemo, createProjectRoutes } from "@project-management/core-server/projects";
 
-const app = createApp();
-const extensions = new ExtensionHost();
-if (process.argv[2] === "--extension-example") {
+const extensionExample = process.argv[2] === "--extension-example";
+const summaryDemo = process.argv[2] === "--demo";
+const projectsDemo = !extensionExample && process.env.PROJECTS_DEMO === "1";
+const demo = summaryDemo || projectsDemo;
+const app = demo || extensionExample ? publicApp() : createApp(process.env);
+if (extensionExample) {
   const { runExtensionExample } = await import("./extension-example.js");
-  await runExtensionExample(extensions);
+  await runExtensionExample(new ExtensionHost());
 }
-const projects = process.env.PROJECTS_DEMO === "1" ? createProjectDemo() : null;
-app.route("/v1/projects", createProjectRoutes(async () => projects));
-if (process.argv[2] === "--demo") {
+if (demo) {
+  const projects = projectsDemo ? createProjectDemo() : null;
+  app.route("/v1/projects", createProjectRoutes(async () => projects));
+  const html = await readFile(new URL("../../web/dist/index.html", import.meta.url), "utf8");
+  const mode = projectsDemo ? "projects" : "summary";
+  app.get("/", c => c.html(html.replace("<head>", `<head><meta name="demo-mode" content="${mode}">`)));
+}
+if (summaryDemo) {
   const { createDemoRoutes } = await import("@project-management/core-server/summary/demo");
   const examples = new URL("../../../spec/v1/examples/", import.meta.url);
   app.route("/v1", await createDemoRoutes(examples, process.argv[3] ?? ""));

@@ -8,6 +8,8 @@
 | `GET /v1/monthly-contracts?month=2025-12` | [2 社の記録・契約・デモ予測](examples/contracts/input.json) | [12 月のクライアント別判定](examples/contracts/response.json) |
 | `PUT /v1/monthly-contracts` | [A 社の 12 月の下限を 37h にする要求](examples/contracts/update.json) | [保存した条件と新しい版](examples/contracts/saved.json) |
 
+月別契約を編集するときは、対象月の GET 応答ヘッダー `Contract-Edit-Scope` を下書きと一緒に保持し、PUT の同名ヘッダーにその値を送る。新規作成（版 0）も同じ手順を使う。編集を始めた時点の値がないとき、または本人・組織・接続・月・設定版が変わったときは 409 を返す。保存先はサーバーの認証・接続設定から決定する。
+
 ## 案件の所属
 
 `GET /v1/projects` は、認証済みの範囲で読み取った案件・クライアントと、本体で確認済みの案件別の所属期間を返す。新しい案件にも ID があり、初回確認までは版 0、期間は空。取込時点の `observedClientId` は確認済みの期間を補完しない。[架空の応答](examples/projects/directory.json)

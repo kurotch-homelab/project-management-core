@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:https";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+
+export const organization = "00000000-0000-4000-8000-000000000001";
+export const otherOrganization = "00000000-0000-4000-8000-000000000007";
+export const projectId = "00000000-0000-4000-8000-000000000006";
+export const clientId = "00000000-0000-4000-8000-000000000004";
+const user = "00000000-0000-4000-8000-000000000002";
+const member = "00000000-0000-4000-8000-000000000003";
+
+// All origins, TLS trust and identities belong to this test process.
+export async function ownerFixture(t: TestContext, organizations = [organization]) {
+  const dir = await mkdtemp(join(tmpdir(), "owner-session-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const certFile = join(dir, "cert.pem");
+  const keyFile = join(dir, "key.pem");
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+    "-keyout", keyFile, "-out", certFile], { stdio: "ignore" });
+  const cert = await readFile(certFile, "utf8");
+  const oldTrust = getCACertificates();
+  setDefaultCACertificates([cert]);
+  t.after(() => setDefaultCACertificates(oldTrust));
+  const tls = { cert, key: await readFile(keyFile) };
+  async function listen(server: Server) {
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => {
+      server.closeAllConnections();
+      return new Promise<void>(resolve => server.close(() => resolve()));
+    });
+    return "https://127.0.0.1:" + (server.address() as AddressInfo).port;
+  }
+  const web = createServer(tls);
+  const origin = await listen(web);
+  const provider = createServer(tls);
+  const issuer = await listen(provider);
+  const keys = await generateKeyPair("RS256");
+  const untrustedKeys = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(keys.publicKey), kid: "fixture-key", alg: "RS256" };
+  const codes = new Map<string, URLSearchParams>();
+  const env = {
+    APP_ORIGIN: origin, OIDC_ISSUER: issuer, OIDC_CLIENT_ID: "example-app",
+    OIDC_CLIENT_SECRET: "fixture-client-secret", OIDC_OWNER_SUBJECT: "example-owner",
+    SOLIDTIME_TOKEN: "fixture-read-token", SOLIDTIME_USER_ID: user,
+    SOLIDTIME_API_BASE_URL: issuer + "/api/", SOLIDTIME_ORGANIZATION_IDS: organizations.join(","),
+    SOLIDTIME_SELECTION_FILE: join(dir, "selection.json"),
+  };
+  const upstream = { tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
+    reads: [] as string[], wrongKey: false, wrongNonce: false, fail: false };
+  let nextMembershipRead: (() => Promise<void>) | undefined;
+  function holdMembership() {
+    let markReached!: () => void;
+    let release!: () => void;
+    const reached = new Promise<void>(resolve => { markReached = resolve; });
+    const resume = new Promise<void>(resolve => { release = resolve; });
+    nextMembershipRead = () => {
+      markReached();
+      return resume;
+    };
+    return { reached, release };
+  }
+  const json = (res: ServerResponse, data: unknown) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(data));
+  };
+  async function respond(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url!, issuer);
+    if (url.pathname === "/.well-known/openid-configuration") return json(res, {
+      issuer, authorization_endpoint: issuer + "/authorize", token_endpoint: issuer + "/token",
+      jwks_uri: issuer + "/keys", response_types_supported: ["code"], subject_types_supported: ["public"],
+      id_token_signing_alg_values_supported: ["RS256"], code_challenge_methods_supported: ["S256"],
+    });
+    if (url.pathname === "/keys") return json(res, { keys: [jwk] });
+    if (url.pathname === "/authorize") {
+      assert.equal(url.searchParams.get("redirect_uri"), origin + "/auth/callback");
+      assert.equal(url.searchParams.get("client_id"), env.OIDC_CLIENT_ID);
+      assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+      const code = randomBytes(24).toString("hex");
+      codes.set(code, url.searchParams);
+      const callback = new URL("/auth/callback", origin);
+      callback.searchParams.set("code", code);
+      callback.searchParams.set("state", url.searchParams.get("state")!);
+      return res.writeHead(302, { Location: callback.href }).end();
+    }
+    if (url.pathname === "/token") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const params = new URLSearchParams(body);
+      const code = params.get("code")!;
+      const request = codes.get(code);
+      codes.delete(code);
+      assert.ok(request);
+      assert.equal(params.get("client_secret"), env.OIDC_CLIENT_SECRET);
+      assert.equal(params.get("redirect_uri"), request.get("redirect_uri"));
+      assert.equal(createHash("sha256").update(params.get("code_verifier")!).digest("base64url"), request.get("code_challenge"));
+      const token = await new SignJWT({ nonce: upstream.wrongNonce ? "different" : request.get("nonce") })
+        .setProtectedHeader({ alg: "RS256", kid: jwk.kid }).setIssuer(upstream.tokenIssuer)
+        .setSubject(upstream.subject).setAudience(env.OIDC_CLIENT_ID).setIssuedAt()
+        .setExpirationTime(Math.floor(Date.now() / 1000) + upstream.ttl).sign(upstream.wrongKey ? untrustedKeys.privateKey : keys.privateKey);
+      return json(res, { token_type: "Bearer", access_token: "fixture-access-token", id_token: token });
+    }
+    if (url.pathname.startsWith("/api/")) {
+      assert.equal(req.method, "GET");
+      assert.equal(req.headers.authorization, "Bearer " + env.SOLIDTIME_TOKEN);
+      upstream.reads.push(url.pathname);
+      if (upstream.fail) return res.writeHead(503).end(env.SOLIDTIME_TOKEN);
+      if (url.pathname === "/api/users/me") return json(res, { data: { id: upstream.user } });
+      if (url.pathname === "/api/users/me/memberships") {
+        const hold = nextMembershipRead;
+        nextMembershipRead = undefined;
+        await hold?.();
+        return json(res, { data: organizations.map(id => ({ organization: { id }, id: upstream.member })) });
+      }
+      const selected = organizations.find(id => url.pathname.startsWith("/api/organizations/" + id + "/"));
+      if (url.pathname === "/api/organizations/" + selected + "/time-entries") {
+        assert.equal(url.searchParams.get("member_id"), member);
+        return json(res, { data: [{
+          id: "00000000-0000-4000-8000-000000000005", organization_id: selected, user_id: user,
+          project_id: projectId, type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
+        }], meta: { total: 1 } });
+      }
+      if (url.pathname === "/api/organizations/" + selected + "/clients") {
+        return json(res, { data: [{ id: clientId, name: "Example client", is_archived: false }],
+          meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
+      }
+      if (url.pathname === "/api/organizations/" + selected + "/projects") {
+        return json(res, { data: [{ id: projectId, name: selected === otherOrganization ? "Example project B" : "Example project A", is_archived: false, is_billable: true, client_id: null }],
+          meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
+      }
+    }
+    return res.writeHead(404).end();
+  }
+  provider.on("request", (req, res) => {
+    void respond(req, res).catch(() => res.writeHead(500).end("Fixture request failed"));
+  });
+  return { web, origin, issuer, env, upstream, certFile, holdMembership };
+}
