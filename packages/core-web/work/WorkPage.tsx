@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
-import Button from "@cloudscape-design/components/button";
+import Button, { type ButtonProps } from "@cloudscape-design/components/button";
 import Checkbox from "@cloudscape-design/components/checkbox";
 import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
@@ -46,17 +46,26 @@ function Metrics({ client }: { client: ClientWork }) {
   );
 }
 
-function ClientDetails({ client, source, readFailed, onBack, onRefresh, onSave }: {
-  client: ClientWork; source: WorkSource; readFailed: boolean; onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
+export function ClientDetails({ client, source, readFailed, refreshing, onBack, onRefresh, onSave }: {
+  client: ClientWork; source: WorkSource; readFailed: boolean; refreshing: boolean;
+  onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
 }) {
   const [editing, setEditing] = useState<ClientWork | null>(null);
+  const backButton = useRef<ButtonProps.Ref>(null);
+  const returnAfterSave = useRef(false);
+  useLayoutEffect(() => {
+    if (editing) return;
+    // Saving disables the editor's trigger. A successful retry can also remove its focused button.
+    if (returnAfterSave.current || document.activeElement === document.body) backButton.current?.focus();
+    returnAfterSave.current = false;
+  }, [editing, refreshing, readFailed]);
   const projectInputId = useId();
   const [project, setProject] = useState("all");
   const rows = client.actual.breakdown;
   const projects = [...new Set(rows?.map((row) => row.projectId))];
   const filtered = rows?.filter((row) => project === "all" || JSON.stringify(row.projectId) === project);
   return (
-    <DetailPanel title={`${client.clientName} · ${client.contract.month} の内訳`} onBack={onBack}>
+    <DetailPanel title={`${client.clientName} · ${client.contract.month} の内訳`} onBack={onBack} backButtonRef={backButton}>
       {readFailed && <Alert type="error" action={<Button onClick={onRefresh}>再試行</Button>}>
         最新の内訳を取得できません。前回取得した内容を表示しています。
       </Alert>}
@@ -65,7 +74,8 @@ function ClientDetails({ client, source, readFailed, onBack, onRefresh, onSave }
         {!readFailed && isUndetermined(client) && <Button onClick={onRefresh}>再試行</Button>}
       </div>
       <Metrics client={client} />
-      <Button onClick={() => setEditing(client)}>月別契約を編集</Button>
+      {refreshing && <p role="status">月別契約を再取得中</p>}
+      <Button disabled={refreshing || readFailed} onClick={() => setEditing(client)}>月別契約を編集</Button>
       <h3>案件・日別の請求実績</h3>
       {rows === null ? <Alert type="error">
         {client.clientName}の請求実績を取得できません。
@@ -84,17 +94,34 @@ function ClientDetails({ client, source, readFailed, onBack, onRefresh, onSave }
         </table>
       </>}
       {editing && <ContractEditor client={editing} source={source} readFailed={readFailed} onBack={() => setEditing(null)}
-        onRefresh={onRefresh} onSaved={() => { setEditing(null); onSave(); }} />}
+        onRefresh={onRefresh} onSaved={() => { returnAfterSave.current = true; setEditing(null); onSave(); }} />}
     </DetailPanel>
   );
 }
 
 function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: boolean; source: WorkSource }) {
-  const { data, failed, refresh } = useMonthlyWork(source, month);
+  const { data, failed, refreshing, refresh } = useMonthlyWork(source, month);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const trigger = useRef<HTMLElement | null>(null);
+  const rowButtons = useRef(new Map<string, HTMLButtonElement>());
+  const returnToClient = useRef<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Native dialog dismissal restores the trigger. A later read can remove that focused row.
+  const restoreFocusOnRemoval = useCallback((node: HTMLButtonElement | null) => {
+    if (!node) return;
+    const id = node.value;
+    rowButtons.current.set(id, node);
+    return () => {
+      rowButtons.current.delete(id);
+      if (node === document.activeElement) heading.current?.focus();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const id = returnToClient.current;
+    if (selected !== null || id === null) return;
+    returnToClient.current = null;
+    if (document.activeElement === document.body) (rowButtons.current.get(id) ?? heading.current)?.focus();
+  }, [selected]);
   const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
   const visible = filtered?.visible ?? data?.clients;
   const client = data?.clients.find((item) => item.contract.clientId === selected);
@@ -113,8 +140,8 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
         : <ul className="home-list">{visible.map((item) => (
           <li key={item.contract.clientId} className="work-row">
             <div className="work-row-head">
-              <button type="button" className="work-client" aria-label={`${item.clientName}の内訳`}
-                onClick={(event) => { trigger.current = event.currentTarget; setSelected(item.contract.clientId); }}>
+              <button ref={restoreFocusOnRemoval} value={item.contract.clientId} type="button" className="work-client" aria-label={`${item.clientName}の内訳`}
+                onClick={() => setSelected(item.contract.clientId)}>
                 {item.clientName}
               </button>
               <Assessment forecast={item.forecast} />
@@ -122,32 +149,44 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
             <Metrics client={item} />
           </li>
         ))}</ul>}
-      {client && <ClientDetails client={client} source={source} readFailed={failed} onRefresh={refresh}
+      {client && <ClientDetails client={client} source={source} readFailed={failed} refreshing={refreshing} onRefresh={refresh}
         onSave={() => { setNotice(`${client.clientName} · ${month} の契約を保存しました。`); refresh(); }}
         onBack={() => {
+          returnToClient.current = selected;
           setSelected(null);
-          if (!trigger.current?.isConnected) requestAnimationFrame(() => heading.current?.focus());
         }} />}
     </Container>
   );
 }
 
-export function WorkPage({ source, initialMonth, demo }: {
-  source: WorkSource; initialMonth: string; demo?: "normal" | "states";
+export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo }: {
+  source: WorkSource; initialMonth: string; initialAdjustOnly?: boolean; demo?: "normal" | "states" | "http";
 }) {
   const [month, setMonth] = useState(initialMonth);
-  const [adjustOnly, setAdjustOnly] = useState(false);
+  const [adjustOnly, setAdjustOnly] = useState(initialAdjustOnly);
+  function updateFilter(nextMonth: string, nextAdjustOnly: boolean) {
+    setMonth(nextMonth);
+    setAdjustOnly(nextAdjustOnly);
+    if (demo === "http") {
+      const url = new URL(location.href);
+      url.searchParams.set("month", nextMonth);
+      if (nextAdjustOnly) url.searchParams.set("filter", "adjust");
+      else url.searchParams.delete("filter");
+      history.replaceState(null, "", url);
+    }
+  }
+
   return (
     <section className="home-dashboard work-dashboard">
-      <Header variant="h1" description={demo && "デモ · 架空の実績と見込みを表示します。契約の変更はこのブラウザーに保存します。"}
-        actions={<Button href={demo ? "?demo" : "/"}>ホームに戻る</Button>}>稼働一覧</Header>
+      <Header variant="h1" description={demo === "http" ? "デモ · 契約の変更は一時データベースに保存します。" : demo && "デモ · 架空の実績と見込みを表示します。契約の変更はこのブラウザーに保存します。"}
+        actions={<Button href={demo === "http" ? "/demo" : demo ? "?demo" : "/"}>ホームに戻る</Button>}>稼働一覧</Header>
       <div className="work-toolbar">
         <label className="work-control">対象月<input type="month" required value={month}
-          onChange={(event) => { if (event.target.validity.valid) setMonth(event.target.value); }} /></label>
-        <Checkbox checked={adjustOnly} onChange={({ detail }) => setAdjustOnly(detail.checked)}>要調整</Checkbox>
+          onChange={(event) => { if (event.target.validity.valid) updateFilter(event.target.value, adjustOnly); }} /></label>
+        <Checkbox checked={adjustOnly} onChange={({ detail }) => updateFilter(month, detail.checked)}>要調整</Checkbox>
       </div>
       <MonthList key={month} month={month} adjustOnly={adjustOnly} source={source} />
-      {demo && <div><Button href={demo === "states" ? "?demo&view=work" : "?demo&view=work&sample=states"}>
+      {(demo === "states" || demo === "normal") && <div><Button href={demo === "states" ? "?demo&view=work" : "?demo&view=work&sample=states"}>
         {demo === "states" ? "通常のデモに戻る" : "予測準備中・取得失敗のデモを見る"}
       </Button></div>}
     </section>

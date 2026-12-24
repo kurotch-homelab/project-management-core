@@ -8,6 +8,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@cloudscape-design/components": "3.0.1442",
     "@cloudscape-design/global-styles": "1.0.73",
     "@project-management/core-web": "0.1.0",
     "react": "19.3.1",

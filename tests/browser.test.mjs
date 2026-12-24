@@ -11,11 +11,25 @@ import { checkWorkContracts } from "./work-contracts.mjs";
 import { checkDraftRecovery, checkExampleIsolation, checkUndetermined } from "./work-contract-refresh.mjs";
 import { checkBaselineDescriptions, checkCandidateReturn, checkDashboard } from "./home-dashboard.mjs";
 
-async function newPage(t, browser, origin, width, colorScheme) {
+function unexpectedApiRequests(context, projects) {
+  const unexpected = [];
+  context.on("request", request => {
+    const { pathname } = new URL(request.url());
+    if (!pathname.startsWith("/v1/")) return;
+    if (projects && pathname === "/v1/projects" && ["GET", "PUT"].includes(request.method())
+      && new URL(request.frame().url()).searchParams.get("view") === "projects") return;
+    unexpected.push(`${request.method()} ${pathname}`);
+  });
+  return unexpected;
+}
+
+async function newPage(t, browser, origin, width, colorScheme, { projects = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
   context.setDefaultTimeout(8000);
   t.after(() => context.close());
   const external = [];
+  const unexpected = unexpectedApiRequests(context, projects);
+  t.after(() => assert.deepEqual(unexpected, []));
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
@@ -39,11 +53,26 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
 
+  await t.test("the browser-only request check detects unexpected reads and writes", async t => {
+    const context = await browser.newContext();
+    t.after(() => context.close());
+    const unexpected = unexpectedApiRequests(context, false);
+    const page = await context.newPage();
+    await page.goto(origin + "/?demo");
+    await page.route("**/v1/**", route => route.fulfill({ status: 204 }));
+    await page.evaluate(async () => {
+      await fetch("/v1/projects");
+      await fetch("/v1/monthly-contracts", { method: "PUT" });
+    });
+    assert.deepEqual(unexpected, ["GET /v1/projects", "PUT /v1/monthly-contracts"]);
+  });
+
   for (const [width, colorScheme] of [[1280, "light"], [1280, "dark"], [375, "light"], [375, "dark"]]) {
     await t.test(`viewport ${width}px (${colorScheme})`, async (t) => {
       const page = await newPage(t, browser, origin, width, colorScheme);
       await page.clock.install();
 
+      assert.equal((await page.request.get(origin + "/demo?view=work&month=2025-12")).status(), 404);
       await page.goto(origin);
       const table = page.getByRole("table", { name: "サービスの状態" });
       const row = table.getByRole("row", { name: /本体 API/ });
@@ -140,7 +169,15 @@ test("extension example home and direct links stay within its available routes",
         }
       }
       await page.getByRole("link", { name: "稼働デモを開く" }).press("Enter");
-      await page.getByRole("button", { name: "今月の実績 120h", exact: true }).waitFor();
+      const actual = page.getByRole("button", { name: "今月の実績 120h", exact: true });
+      await actual.waitFor();
+      await page.getByRole("link", { name: "稼働一覧を開く" }).press("Enter");
+      await page.getByRole("button", { name: "A社の内訳" }).press("Enter");
+      await page.getByRole("dialog", { name: "A社 · 2025-12 の内訳" }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
+      await actual.waitFor();
+      assert.equal((await page.request.get(origin + "/demo")).status(), 404);
       assert.deepEqual(privateRequests, []);
     });
   }
@@ -161,12 +198,12 @@ test("project history in a dedicated single-user fixture", { timeout: 90_000 }, 
         t.after(() => server.kill());
         const { value: origin } = await createInterface({ input: server.stdout })[Symbol.asyncIterator]().next();
         assert.match(origin ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
-        await check(await newPage(t, browser, origin, width, mode), origin);
+        await check(await newPage(t, browser, origin, width, mode, { projects: true }), origin);
       });
     }
   }
   for (const [width, mode] of [[1280, "light"], [375, "dark"]]) {
     await t.test(`removed draft client at ${width}px (${mode})`, async t =>
-      checkRemovedClient(t, origin => newPage(t, browser, origin, width, mode)));
+      checkRemovedClient(t, origin => newPage(t, browser, origin, width, mode, { projects: true })));
   }
 });

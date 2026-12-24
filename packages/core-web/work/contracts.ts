@@ -13,6 +13,7 @@ export interface WorkRow {
 
 export type ClientWork = ReturnType<typeof evaluateMonthlyContract> & {
   clientName: string;
+  editScope?: string;
   contract: Contract;
   actual: { status: "available"; seconds: number; breakdown: WorkRow[] }
     | { status: "unavailable"; seconds: null; breakdown: null };
@@ -25,7 +26,7 @@ export interface MonthlyWork {
 
 export interface WorkSource {
   readMonth(month: string): Promise<MonthlyWork>;
-  saveContract(change: Contract): Promise<Contract>;
+  saveContract(change: Contract, editScope?: string): Promise<Contract>;
   projectName(id: string | null): string;
 }
 
