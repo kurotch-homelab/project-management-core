@@ -46,11 +46,13 @@ jobs:
       - name: Check device protocol examples and generated types
         run: sh packages/protocol/verify.sh
 
-      - name: Check device menu contracts with .NET 10
+      - name: Check device menu and sync with .NET 10
         run: |
           dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
           dotnet build apps/agent/Contracts/tests/MenuChecks.csproj -c Release --warnaserror
           dotnet run --project apps/agent/Contracts/tests/MenuChecks.csproj -c Release --no-build
+          dotnet build apps/agent/Sync/tests/SyncChecks.csproj -c Release --warnaserror
+          dotnet run --project apps/agent/Sync/tests/SyncChecks.csproj -c Release --no-build
 
       - name: Test contracts, project membership and summary HTTP with disposable PostgreSQL
         run: |
