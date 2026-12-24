@@ -115,10 +115,16 @@ test("a newer revision of the same assignment cannot confirm the earlier review"
   f.restart(true);
   await f.login();
   const reviewed = await f.review();
-  f.fixture.afterReceive = () => f.assign(clientId, 1);
+  f.fixture.afterReceive = async () => {
+    await f.assign(f.companyB, 1);
+    await f.assign(clientId, 2);
+  };
   const receipt = await f.post(reviewed);
   assert.equal(receipt.status, 202);
   assert.deepEqual(await receipt.json(), { state: "pending" });
+  const project = (await f.get("/v1/projects")).projects.find(row => row.id === projectId);
+  assert.equal(project.version, 3);
+  assert.deepEqual(project.periods, [{ from: "2025-12-01", untilExclusive: null, clientId }]);
   assert.deepEqual(await f.rows(), [{ project_id: projectId, client_id: clientId, state: "pending" }]);
   assert.equal((await f.post(reviewed)).status, 409);
   assert.equal(f.calls.length, 1);
