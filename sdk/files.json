@@ -17,6 +17,8 @@
     "src/DetailPanel.tsx",
     "src/ServiceStatus.tsx",
     "src/duration.ts",
+    "candidates/Candidates.tsx",
+    "candidates/report.ts",
     "home/Details.tsx",
     "home/HomeDashboard.tsx",
     "home/demo.ts",
@@ -73,7 +75,9 @@
     "summary/owner-source",
     "summary/routes",
     "summary/service",
+    "sync/activity",
     "sync/batch",
+    "sync/candidates",
     "sync/postgres",
     "sync/routes"
   ],
@@ -85,7 +89,8 @@
     "projects/001_project_history.sql",
     "reports/001_report_drafts.sql",
     "reports/002_report_revisions.sql",
-    "sync/001_device_events.sql"
+    "sync/001_device_events.sql",
+    "sync/002_candidate_scope.sql"
   ],
   "domain": [
     "time/index",

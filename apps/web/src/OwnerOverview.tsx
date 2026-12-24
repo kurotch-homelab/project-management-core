@@ -4,10 +4,11 @@ import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
 import { Dashboard, type HomeSummary } from "@project-management/core-web/home";
+import type { CandidateReport } from "@project-management/core-web/candidates";
 import { WorkPage, type WorkSource } from "@project-management/core-web/work";
 import { httpSource, HttpError, request, type ReportScope } from "./reportApi";
 
-type Summary = HomeSummary & { context: ReportScope };
+type Summary = HomeSummary & { context: ReportScope; candidateReport?: CandidateReport | null };
 type Directory = { scope: ReportScope; clients: Named[]; projects: Named[] };
 type Named = { id: string; name: string };
 type Panel = { kind: "ready"; key: string; summary: Summary; source: WorkSource }
@@ -27,6 +28,7 @@ async function selection() {
 export function OwnerOverview({ params }: { params: URLSearchParams }) {
   const [panel, setPanel] = useState<Panel>({ kind: "loading" });
   const [checking, setChecking] = useState(true);
+  const home = params.get("view") !== "work";
   const latest = useRef(0);
   const refresh = useCallback(async () => {
     const version = ++latest.current;
@@ -36,7 +38,7 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
       const selected = await selection();
       if (!current()) return;
       if (!selected.organization) { setPanel({ kind: "unconnected" }); return; }
-      const { data: summary } = await request<Summary>("/v1/time-summary");
+      const { data: summary } = await request<Summary>(home ? "/v1/time-summary?include=candidates" : "/v1/time-summary");
       if (!current()) return;
       // The summary also works without project storage. IDs identify rows if the catalog is unavailable.
       const directory = await request<Directory>("/v1/projects").catch(error => {
@@ -97,7 +99,7 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
     } finally {
       if (current()) setChecking(false);
     }
-  }, []);
+  }, [home]);
 
   useEffect(() => {
     void refresh();
@@ -138,7 +140,7 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
           {panel.summary.periods.month.actual.seconds === null && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
             請求実績を取得できません。
           </Alert>}
-          <Dashboard key={currentMonth} summary={panel.summary} source={panel.source} owner />
+          <Dashboard key={currentMonth} summary={panel.summary} source={panel.source} owner candidateReport={panel.summary.candidateReport} retryCandidates={refresh} />
           <Button href="?demo">稼働デモを開く</Button>
         </>}
     </div>

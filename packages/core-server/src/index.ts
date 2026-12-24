@@ -15,6 +15,7 @@ import { extensionRoutes } from "../extensions/routes.ts";
 import { extensionStore } from "../extensions/postgres.ts";
 import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { ownerAccess } from "../auth/owner.ts";
+import { candidateReport } from "../sync/candidates.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
 export type { ExtensionDirectory } from "../extensions/routes.ts";
@@ -135,7 +136,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     access.check();
     return { ...projectSession(catalog), access };
   }));
-  app.route("/v1", summaryRoutes(async c => {
+  async function reportSources(c: Context) {
     const access = requestScope(c);
     const connection = await settings.selectedConnection();
     access.check();
@@ -143,9 +144,22 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       if (c.req.method === "PUT") throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
       throw new Error("Connection unavailable");
     }
-    const source = await ownerSummarySource(connection, historyStore, { catalogOnly: c.req.method === "PUT" });
+    const source = await ownerSummarySource(connection, historyStore, { pool, owner: { issuer: issuer!, subject: subject! },
+      catalogOnly: c.req.method === "PUT" });
     access.check();
     return { ...source, editIdentity: [source.userId, access.stamp], checkAccess: access.check };
-  }, store));
+  }
+  app.get("/v1/candidates", async c => {
+    try {
+      const source = await reportSources(c);
+      const activity = await source.readDeviceActivity();
+      const report = candidateReport(source.context, activity, source.entries!);
+      source.checkAccess();
+      return c.json(report);
+    } catch (error) {
+      return error instanceof HTTPException ? error.getResponse() : c.body(null, 503);
+    }
+  });
+  app.route("/v1", summaryRoutes(reportSources, store));
   return app;
 }

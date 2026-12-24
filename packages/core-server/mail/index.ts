@@ -20,7 +20,7 @@ export async function deliverOwnerSummary(env: NodeJS.ProcessEnv, pool: Pool, ki
   const settings = connectionSettings(env);
   const connection = await settings.selectedConnection();
   if (!connection) return "unconnected";
-  const sources = await ownerSummarySource(connection, createProjectHistoryStore(pool), { asOf });
+  const sources = await ownerSummarySource(connection, createProjectHistoryStore(pool), { pool, owner: recipient, asOf });
   const summary = await composeSummary(kind, sources, createMonthlyContractStore(pool));
   const claim = await store.reserve(kind, summary.startDate);
   if (claim !== "reserved") return claim;

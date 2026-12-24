@@ -70,6 +70,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   const ids = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
   assert.deepEqual(await Promise.all([submit(day, ids[0]), peerSubmit(ids[0], day), submit(month, ids[1]), peerSubmit(ids[2], day)]
     .map(async res => (await res).status)), [202,202,202,202]);
+  assert.equal((await peerSubmit(ids[0], month)).status, 409);
   const [daily, monthly, again] = await Promise.all([result(day, ids[0]), result(month, ids[1]), result(day, ids[2])]);
   assert.deepEqual([daily.original.version, again.original.version].sort(), [1,2]);
   const accepted = ["日報の作業", "月初の作業", "月末の作業"];
@@ -111,6 +112,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   assert.equal((await disable).status, 204);
   assert.equal((await request(target + "/" + day, "GET", undefined, a)).status, 403);
   assert.equal((await toggle(true, 2, a)).status, 204);
+  assert.equal((await submit(day, ids[0], 3)).status, 409);
   reports.read = read;
   assert.equal((await result(day, queued)).state, "denied");
   assert.equal(inputs.length, beforeDisable + 1);

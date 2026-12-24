@@ -12,6 +12,7 @@ test("the explicit demo home keeps keyboard navigation inside the synthetic demo
   });
   t.after(() => server.kill());
   const [origin] = await once(createInterface({ input: server.stdout }), "line");
+  assert.equal((await fetch(origin + "/v1/candidates")).status, 404);
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
   for (const width of [375, 1280]) {
@@ -20,7 +21,7 @@ test("the explicit demo home keeps keyboard navigation inside the synthetic demo
     const ownerRequests = [];
     page.on("request", req => {
       const path = new URL(req.url()).pathname;
-      if (path === "/v1/settings" || path.startsWith("/v1/extensions")) ownerRequests.push(path);
+      if (path === "/v1/candidates" || path === "/v1/settings" || path.startsWith("/v1/extensions")) ownerRequests.push(path);
     });
     for (const path of ["/", "/?view=settings", "/demo?view=extensions"]) {
       await page.goto(origin + path);
