@@ -4,8 +4,23 @@ const { join } = require("node:path");
 const Ajv = require("ajv/dist/2020").default;
 const addFormats = require("ajv-formats");
 
+const integerFields = new Set(["protocolVersion", "position", "receivedThrough"]);
+
+function readWireInteger(key, value, {source}) {
+  if (typeof value !== "number" || !integerFields.has(key)) return value;
+
+  // Shifting the decimal point leaves an integer only if all digits to its right are zero.
+  const [coefficient, exponent = "0"] = source.split(/[eE]/);
+  const [whole, fraction = ""] = coefficient.split(".");
+  const fractionalPlaces = fraction.length - Number(exponent);
+  const hasFraction = fractionalPlaces > 0 && /[1-9]/.test((whole + fraction).slice(-fractionalPlaces));
+
+  // Ajv gets a Number only for an exact safe integer. Preserve rejected tokens for diagnostics.
+  return Number.isSafeInteger(value) && !hasFraction ? value : JSON.rawJSON(source);
+}
+
 function read(file) {
-  return JSON.parse(readFileSync(join(__dirname, file), "utf8"));
+  return JSON.parse(readFileSync(join(__dirname, file), "utf8"), readWireInteger);
 }
 
 const ajv = new Ajv();
@@ -133,6 +148,18 @@ for (const changed of [
 assert.deepEqual(receive(rejected, request, "demo-other"), expired.response);
 assert.equal(rejected.size, 0);
 
+const batches = read("examples/batch-validation.json");
+for (const batch of batches.invalid) {
+  assert.equal(validBatch(batch), false, JSON.stringify(batch));
+  assert.deepEqual(receive(rejected, batch, device), invalid.response);
+  assert.equal(rejected.size, 0);
+}
+const boundaries = new Map();
+assert.deepEqual(receive(boundaries, example(batches.valid), device), {
+  protocolVersion: 1, deviceId: device, receivedThrough: 1,
+});
+assert.deepEqual([...boundaries.get(device).keys()], [1, Number.MAX_SAFE_INTEGER]);
+
 const original = example(conflict.original);
 receive(rejected, original, device);
 assert.deepEqual(receive(rejected, example(conflict.request), device), example(conflict.response, 409));
@@ -162,7 +189,9 @@ for (const response of replies.invalid) {
   for (const schema of Object.values(responseSchemas)) {
     assert.equal(ajv.validate("sync#/$defs/" + schema, response), false, JSON.stringify(response));
   }
-  assert.equal(acknowledge(local, partial, response), partial);
+  const position = acknowledge(local, partial, response);
+  assert.equal(position, partial);
+  assert.deepEqual(counts(stored, request, position), {stored: 3, pending: 2});
 }
 for (const response of [expired.response, old.response, invalid.response, conflict.response]) {
   assert.equal(acknowledge(local, partial, response), partial);

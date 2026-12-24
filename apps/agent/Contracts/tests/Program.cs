@@ -82,17 +82,10 @@ receiver.Reply(replies.GetProperty("partial"), syncTime);
 var partial = new SyncSnapshot(SyncPhase.Running, 2, syncTime);
 Check(receiver.Snapshot == partial, "First receipt advances to position 1");
 
-// These fractions round to integers in binary64 and decimal. Keep their original JSON for the exact check.
-var almostTwo = JsonSerializer.Deserialize<JsonElement>(
-    """{"protocolVersion":1,"deviceId":"demo-device","receivedThrough":2.00000000000000000000000000000001}""");
-var almostV1 = JsonSerializer.Deserialize<JsonElement>(
-    """{"protocolVersion":0.99999999999999999999999999999999,"code":"credentialExpired"}""");
 var ignored = replies.GetProperty("ignoredReceipts").EnumerateArray()
     .Concat(replies.GetProperty("invalid").EnumerateArray())
     .Append(Example("invalid").GetProperty("response"))
-    .Append(Example("conflict").GetProperty("response"))
-    .Append(almostTwo)
-    .Append(almostV1);
+    .Append(Example("conflict").GetProperty("response"));
 foreach (var reply in ignored)
 {
     receiver.Reply(reply, later);

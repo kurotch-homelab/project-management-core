@@ -5,12 +5,21 @@
     {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 3.0}
   ],
   "ignoredReceipts": [
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 90071992547409910e-1},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": -0.000e-400},
     {"protocolVersion": 1, "deviceId": "demo-other", "receivedThrough": 3},
     {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 4},
     {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 1},
     {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 0}
   ],
   "invalid": [
+    {"protocolVersion":1,"deviceId":"demo-device","receivedThrough":2.00000000000000000000000000000001},
+    {"protocolVersion":0.99999999999999999999999999999999,"code":"credentialExpired"},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 1e-400},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": -1e-400},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 9007199254740991.1},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 299999999999999999999999999999999e-32},
+    {"protocolVersion": 1.00000000000000000001, "code": "unsupportedVersion"},
     null,
     [],
     {},

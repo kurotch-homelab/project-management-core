@@ -47,3 +47,5 @@ dotnet run --project apps/agent/Contracts/tests/MenuChecks.csproj -c Release --n
 ```
 
 最初のコマンドは公開の検証用依存を一時ディレクトリに取得し、JSON のスキーマ検証、メモリー上の送受信例、OpenAPI から生成した型との一致を確かめる。C# の試験は同じ JSON を読み、画面や OS 実装を起動せずに操作と表示の遷移を確認する。
+
+[要求の数値例](examples/batch-validation.json)と[両言語共通の応答例](examples/reply-validation.json)では、元の JSON 数値が整数に等しいかを確認する。`3.0` と `1e0` は整数として扱い、整数に丸まる長い端数やゼロに丸まる `1e-400` は拒否する。
