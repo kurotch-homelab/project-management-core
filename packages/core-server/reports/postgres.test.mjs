@@ -6,7 +6,7 @@ import { getRequestListener, serve } from "@hono/node-server";
 import { clientId, organization, otherOrganization, ownerFixture } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
 import { month, secondClient } from "../test/extension-fixture.mjs";
-import { day, extensionId, other, reportFixture, target } from "../test/report-fixture.mjs";
+import { day, extensionId, other, reportFixture, target, withDeadline } from "../test/report-fixture.mjs";
 
 test("owner HTTP creates scoped, versioned report originals in an empty database", { timeout: 60_000 }, async t => {
   const { pool, url, config, reports, inputs, clients, history } = await reportFixture(t);
@@ -89,12 +89,17 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   const held = crypto.randomUUID();
   const queued = crypto.randomUUID();
   const beforeDisable = inputs.length;
-  assert.equal((await submit(day, held)).status, 202);
-  await denied.promise;
-  assert.equal((await submit(day, queued)).status, 202);
-  const disable = toggle(false, 1, a);
-  // Wait for the writer to request the setting lock before releasing the active job.
+  t.signal.addEventListener("abort", () => release.resolve(), { once: true });
+  const receipt = await withDeadline(submit(day, held), "No response to the report request");
+  assert.equal(receipt.status, 202);
+  let disable;
   try {
+    await withDeadline(denied.promise, "Report source was not reached");
+    // The ordinary HTTP client must receive the complete receipt before generation is released.
+    assert.deepEqual(await withDeadline(receipt.json(), "Report receipt did not finish"), { id: held });
+    assert.equal((await submit(day, queued)).status, 202);
+    disable = toggle(false, 1, a);
+    // Wait for the writer to request the setting lock before releasing the active job.
     let waiting = false;
     for (let i = 0; i < 100 && !waiting; i++) {
       waiting = (await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%client_extensions%FOR UPDATE%'")).rowCount > 0;

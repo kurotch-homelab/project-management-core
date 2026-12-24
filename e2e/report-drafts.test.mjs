@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
 import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
-import { day, reportFixture } from "../packages/core-server/test/report-fixture.mjs";
+import { day, reportFixture, target, withDeadline } from "../packages/core-server/test/report-fixture.mjs";
 
 test("the server saves an original after the requesting browser closes", { timeout: 60_000 }, async t => {
   const { pool, url, config, reports, history, clients, inputs } = await reportFixture(t);
@@ -17,34 +17,47 @@ test("the server saves an original after the requesting browser closes", { timeo
   await page.getByRole("switch", { name: "作業報告", exact: true }).press("Space");
   await page.getByLabel("報告の種類").selectOption("day");
   await page.getByLabel("報告の対象日").fill(day);
+
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();
+  t.signal.addEventListener("abort", () => release.resolve(), { once: true });
   const generate = reports.generate;
   reports.generate = async input => {
     entered.resolve();
     await release.promise;
     return generate(input);
   };
-  const receipt = page.waitForResponse(r => r.url().includes("/v1/reports/") && r.request().method() === "POST");
+  const endpoint = fixture.origin + target + "/" + day;
   let id;
   try {
-    await page.getByRole("button", { name: "下書きを作成", exact: true, disabled: false }).press("Enter");
-    const accepted = await receipt;
+    const [accepted] = await Promise.all([
+      page.waitForResponse(r => r.url() === endpoint && r.request().method() === "POST"),
+      page.getByRole("button", { name: "下書きを作成", exact: true, disabled: false }).press("Enter"),
+    ]);
     assert.equal(accepted.status(), 202);
-    id = (await accepted.json()).id;
-    await entered.promise;
-    await owner.context.close();
-    assert.equal((await pool.query("SELECT count(*)::int AS n FROM report_originals")).rows[0].n, 0);
+    id = accepted.request().postDataJSON().id;
+    assert.match(id, /^[a-f0-9-]{36}$/i);
+    await withDeadline(entered.promise, "Generator did not receive the accepted request");
+    await withDeadline(owner.context.close(), "Requesting browser context did not close");
+    const { rows } = await pool.query(`SELECT j.state, count(o.job_id)::int AS originals
+      FROM report_jobs j LEFT JOIN report_originals o ON o.job_id=j.id
+      WHERE j.id=$1 AND j.client_id=$2 AND j.period=$3 GROUP BY j.state`, [id, clientId, day]);
+    assert.deepEqual(rows, [{ state: "pending", originals: 0 }]);
   } finally { release.resolve(); }
-  // Verify the committed job and original before opening another browser or polling any product API.
-  // The generator was reached with this row locked. Wait for its transaction to finish,
-  // then take a fresh snapshot for the original so a slow commit cannot hide it.
-  const { rows: [job] } = await pool.query(`SELECT state,client_id,period FROM report_jobs WHERE id=$1 FOR UPDATE`, [id]);
-  assert.deepEqual(job, { state: "completed", client_id: clientId, period: day });
-  const { rows: [row] } = await pool.query(
+
+  // The generator held the job lock. Wait for its commit before taking a fresh snapshot of the original.
+  const db = await pool.connect();
+  try {
+    await db.query("SET statement_timeout='10s'");
+    const { rows: [job] } = await db.query("SELECT state,client_id,period FROM report_jobs WHERE id=$1 FOR UPDATE", [id]);
+    assert.deepEqual(job, { state: "completed", client_id: clientId, period: day });
+  } finally { db.release(true); }
+  const { rows: originals } = await pool.query(
     "SELECT version,body,included,excluded FROM report_originals WHERE job_id=$1 AND client_id=$2 AND period=$3",
     [id, clientId, day]);
-  assert.deepEqual(row, { version: 1, body: "日報の作業", included: 1, excluded: 16 });
+  assert.deepEqual(originals, [{ version: 1, body: "日報の作業", included: 1, excluded: 16 }]);
+  const [row] = originals;
   assert.equal(inputs.length, 1);
   assert.deepEqual(inputs[0].materials.map(m => m.text), [row.body]);
 
