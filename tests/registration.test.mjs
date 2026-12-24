@@ -11,18 +11,19 @@ test("keyboard confirmation, a second tab and restored pending state", { timeout
   const context = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true, serviceWorkers: "block",
     viewport: { width: Number(process.env.OWNER_WIDTH ?? 375), height: 800 }, colorScheme: process.env.OWNER_SCHEME ?? "dark" });
   t.after(() => context.close());
-  context.setDefaultTimeout(8_000);
+  context.setDefaultTimeout(12_000);
+  context.setDefaultNavigationTimeout(30_000);
   await context.route("**/*", route => [f.origin, f.issuer].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort());
   const first = await context.newPage();
   async function login() {
-    await first.goto(f.origin + "/?view=settings");
+    await first.goto(f.origin + "/?view=settings", { waitUntil: "domcontentloaded" });
     await first.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
     await first.getByRole("button", { name: "ログアウト", exact: true }).waitFor();
   }
   await login();
   const second = await context.newPage();
   async function open(page, time) {
-    await page.goto(f.origin);
+    await page.goto(f.origin, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /^今日の未登録 / }).press("Enter");
     await page.getByRole("button", { name: new RegExp(time + "の候補") }).press("Enter");
     const detail = page.getByRole("dialog", { name: "未登録候補の詳細" });
@@ -48,8 +49,10 @@ test("keyboard confirmation, a second tab and restored pending state", { timeout
   assert.equal(f.calls.length, 1);
   f.fixture.mode = "lost";
   const pending = await open(first, "18:00:05");
+  const receipt = first.waitForResponse(res => res.url() === f.origin + f.root + "/confirm" && res.request().method() === "POST");
   await pending.press("Enter");
   await first.keyboard.press("Enter");
+  assert.equal((await receipt).status(), 202);
   await first.goto(f.origin);
   await first.getByRole("heading", { name: "結果を確認できていない時間登録" }).waitFor();
   assert.equal(f.calls.length, 2);

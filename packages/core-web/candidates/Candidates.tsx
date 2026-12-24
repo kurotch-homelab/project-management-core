@@ -61,7 +61,7 @@ function CandidateDetail({ row, report, period, status, refresh, onBack }: {
       <dt>時間帯</dt><dd>{timeZone}</dd>
     </dl> : <p>この候補は更新されました。</p>}
     {outcome && <p role="status">{outcome}</p>}
-    {row && (status?.enabled ? <Registration period={period} row={row} report={report} status={status}
+    {row && !outcome && (status?.enabled ? <Registration period={period} row={row} report={report} status={status}
       refresh={refresh} settled={message => { setOutcome(message); refresh(); }} />
       : <p>{status === null ? "時間登録の状態を取得できません。" : status ? "時間登録は無効です。" : "登録設定を確認中"}</p>)}
   </DetailPanel>;

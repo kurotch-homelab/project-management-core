@@ -96,6 +96,7 @@ paths:
                 sample: { externalValue: ./examples/registration/status.json }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 接続の選択が変わったか、未接続 }
         '503': { description: 取得または保存に失敗 }
   /v1/registration/review:
     get:

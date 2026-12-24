@@ -65,7 +65,7 @@ export function Registration({ period, row, report, status, refresh, settled }: 
     submitted.current = true;
     setMessage("登録結果を確認中");
     try {
-      const response = await fetch(base + "/confirm", { method: "POST", redirect: "error",
+      const response = await fetch(base + "/confirm", { method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ period, start, end, confirmation: choice }) });
       if (response.status === 409) { setMessage("候補または所属が更新されました。最新の状態を確認してください。"); return; }
       if (!response.ok) throw new Error();
