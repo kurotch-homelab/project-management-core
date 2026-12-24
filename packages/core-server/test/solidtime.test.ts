@@ -4,6 +4,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
 import { readSolidtime } from "../solidtime/index.ts";
+import { findUnregisteredTime } from "../../domain/candidates/index.ts";
 
 const uuid = (n: number) => `abcd0000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const organizationId = uuid(1);
@@ -18,11 +19,16 @@ const memberships = [
 ];
 
 function timeEntry(n: number) {
+  // Rows 99 and 100 have the same start on opposite sides of the page boundary.
+  const minutesAgo = n === 100 ? 99 : n;
+  const startMs = Date.UTC(2025, 11, 1, 12) - minutesAgo * 60_000;
+  const durationMs = n === 99 ? 0 : 60_000;
+  const timestamp = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
   return {
-    id: uuid(1000 + n), organization_id: organizationId, user_id: userId,
-    project_id: n === 2 ? null : uuid(21), type: n === 1 ? "break" : "work",
-    start: "2025-12-01T09:00:00Z", end: n === 2 ? null : "2025-12-01T10:00:00Z",
-    description: "Example note", billable: n === 0,
+    id: uuid(n === 0 ? 1101 : 999 + n), organization_id: organizationId, user_id: userId,
+    project_id: n === 1 || n === 2 ? null : uuid(21), type: n === 1 ? "break" : "work",
+    start: timestamp(startMs), end: n === 0 ? null : timestamp(startMs + durationMs),
+    description: "Example note", billable: n === 0 || n === 99,
   };
 }
 
@@ -92,15 +98,57 @@ test("reads the selected membership and every page, including archived and runni
   assert.deepEqual(result.projects.map(p => [p.id, p.clientId, p.archived, p.defaultBillable]), [
     [uuid(21), uuid(11), false, false], [uuid(22), null, true, false],
   ]);
-  assert.deepEqual(result.entries.map(e => e.id), Array.from({ length: 102 }, (_, i) => uuid(1000 + i)));
+  assert.deepEqual(result.entries.map(e => e.id), [uuid(1101), ...Array.from({ length: 101 }, (_, i) => uuid(1000 + i))]);
   assert.ok(result.entries.every(e => e.memberId === memberId));
   assert.deepEqual(result.entries.slice(0, 4).map(e => [e.kind, e.billable]), [
     ["work", true], ["break", false], ["work", null], ["work", null],
   ]);
-  assert.deepEqual(result.entries[2], {
-    id: uuid(1002), memberId, projectId: null, kind: "work", start: "2025-12-01T09:00:00Z", end: null, billable: null,
+  assert.equal(result.entries[0].end, null);
+  assert.equal(result.entries[1].projectId, null);
+  assert.deepEqual(result.entries.slice(98).map(e => [e.id, e.start]), [
+    [uuid(1097), "2025-12-01T10:22:00Z"], [uuid(1098), "2025-12-01T10:21:00Z"],
+    [uuid(1099), "2025-12-01T10:21:00Z"], [uuid(1100), "2025-12-01T10:19:00Z"],
+  ]);
+  assert.deepEqual(result.entries[99], {
+    id: uuid(1098), memberId, projectId: uuid(21), kind: "work",
+    start: "2025-12-01T10:21:00Z", end: "2025-12-01T10:21:00Z", billable: true,
   });
   assert.doesNotMatch(JSON.stringify(result), /example-read-token|sample@example\.test|Example note/);
+});
+
+test("a completed zero-second entry leaves candidates and billable seconds unchanged", async t => {
+  const at = (time: string) => `2025-12-01T${time}:00Z`;
+  const asOf = at("10:00");
+  const activity = [{ start: at("09:00"), end: asOf }];
+  const running = { ...timeEntry(0), start: at("09:50"), end: null };
+  const nonbillable = { ...timeEntry(3), start: at("09:35"), end: at("09:40") };
+  const rest = { ...timeEntry(1), start: at("09:25"), end: at("09:30") };
+  const empty = { ...timeEntry(99), start: at("09:18"), end: at("09:18") };
+  const work = { ...timeEntry(4), start: at("09:00"), end: at("09:10"), billable: true };
+
+  async function read(data: ReturnType<typeof timeEntry>[]) {
+    const { config } = await mockApi(t, url => url.pathname === org + "time-entries"
+      ? { data, meta: { total: data.length } } : example(url));
+    return readSolidtime(config);
+  }
+  const baseline = await read([running, nonbillable, rest, work]);
+  const withEmpty = await read([running, nonbillable, rest, empty, work]);
+  assert.deepEqual(withEmpty.entries.map(e => e.id), [running.id, nonbillable.id, rest.id, empty.id, work.id]);
+  assert.deepEqual(withEmpty.calculationEntries, baseline.entries);
+
+  for (const { memberId, calculationEntries } of [baseline, withEmpty]) {
+    assert.deepEqual(findUnregisteredTime({ memberId, asOf }, activity, calculationEntries), {
+      intervals: [
+        { start: at("09:10"), end: at("09:25") },
+        { start: at("09:30"), end: at("09:35") },
+        { start: at("09:40"), end: at("09:50") },
+      ],
+      seconds: 1800,
+    });
+    const billableSeconds = calculationEntries.filter(e => e.kind === "work" && e.billable === true)
+      .reduce((sum, e) => sum + (Date.parse(e.end ?? asOf) - Date.parse(e.start)) / 1000, 0);
+    assert.equal(billableSeconds, 1200);
+  }
 });
 
 test("empty collections are a completed read", async t => {
@@ -110,7 +158,9 @@ test("empty collections are a completed read", async t => {
     }
     return example(url);
   });
-  assert.deepEqual(await readSolidtime(config), { organizationId, userId, memberId, clients: [], projects: [], entries: [] });
+  assert.deepEqual(await readSolidtime(config), {
+    organizationId, userId, memberId, clients: [], projects: [], entries: [], calculationEntries: [],
+  });
   assert.equal(calls.length, 5);
 });
 
@@ -142,6 +192,7 @@ test("rejects missing, repeated or inconsistent pages without returning a partia
     ["time-entries", { data: [], meta: { total: 102 } }],
     ["time-entries", { data: [secondEntries[0]], meta: { total: 101 } }],
     ["time-entries", { data: [timeEntry(0), secondEntries[1]], meta: { total: 102 } }],
+    ["time-entries", { data: [timeEntry(99), secondEntries[1]], meta: { total: 102 } }],
     ["time-entries", { data: secondEntries }],
   ];
   for (const [kind, body] of invalid) {
@@ -157,6 +208,7 @@ test("rejects rows outside the authenticated scope and malformed entries", async
   for (const change of [
     { user_id: uuid(8) }, { user_id: undefined }, { organization_id: uuid(5) },
     { billable: "false" }, { type: undefined }, { start: "2025-02-30T09:00:00Z" }, { end: undefined },
+    { end: "2025-12-01T11:59:59Z" },
   ]) {
     const { config } = await mockApi(t, url => url.pathname.endsWith("/time-entries")
       ? { data: [{ ...timeEntry(0), ...change }], meta: { total: 1 } } : example(url));

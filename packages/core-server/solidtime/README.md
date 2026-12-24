@@ -4,6 +4,21 @@
 
 成功時は `organizationId`、認証済みの `userId`、組織内の `memberId`、閲覧可能な `clients`、`projects` と本人の `entries` を返す。案件の `clientId` と `defaultBillable` は読み取った時点の値。記録には案件、実働・休憩の種別、開始・終了と記録自身の請求フラグを保持する。進行中なら `end` は `null`、請求フラグの省略・`null` は `billable: null` になる。
 
+## 読み取った記録を計算に渡す
+
+`entries` は上流の開始時刻降順・同時刻は ID 昇順で全記録を保持する。solidtime では開始と終了が同時刻の完了記録も有効で、この行もページの件数と ID の重複検査に含める。[上流の終了時刻の規則](https://github.com/solidtime-io/solidtime/blob/c7afc0c22bed7559b2078ad5e484cf38d946ae18/app/Http/Requests/V1/TimeEntry/TimeEntryStoreRequest.php#L76-L85)・[上流の一覧の並び順](https://github.com/solidtime-io/solidtime/blob/c7afc0c22bed7559b2078ad5e484cf38d946ae18/app/Http/Controllers/Api/V1/TimeEntryController.php#L193-L208)
+
+実績の集計入力と未登録候補の計算には、同じ読み取り結果の `calculationEntries` を渡す。全ページの検査後、完了した 0 秒の行だけを除いた配列で、残った行の順序と全フィールドを保持する。候補から登録済みの区間を引く際には、進行中・休憩・非請求の区間も使用する。次の例の `asOf` は集計時点、`activity` は本人の端末から得た活動区間を表す。[候補計算の実装](../../domain/candidates/index.ts)
+
+```ts
+const snapshot = await readSolidtime(connection);
+const candidates = findUnregisteredTime(
+  { memberId: snapshot.memberId, asOf },
+  activity,
+  snapshot.calculationEntries,
+);
+```
+
 ## 確認した API
 
 solidtime v0.25.0 の公開実装を参照した。以下のパスは `/api/v1/` からの相対パス。[ルート定義](https://github.com/solidtime-io/solidtime/blob/c7afc0c22bed7559b2078ad5e484cf38d946ae18/routes/api.php)

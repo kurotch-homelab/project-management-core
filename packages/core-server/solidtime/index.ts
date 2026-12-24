@@ -156,5 +156,7 @@ export async function readSolidtime({ apiBaseUrl, organizationId: selectedOrgani
   const projects = await readCollection(read, path + "projects", row => publicFields(project(row)));
   const entries = await readCollection(read, path + "time-entries",
     row => publicFields(entry(row, organizationId, userId, memberId)), memberId);
-  return { ...identity, clients, projects, entries };
+  // Account for every upstream row before selecting intervals for the domain.
+  const calculationEntries = entries.filter(({ start, end }) => start !== end);
+  return { ...identity, clients, projects, entries, calculationEntries };
 }
