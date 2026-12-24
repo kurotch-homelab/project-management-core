@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
 import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
@@ -14,6 +13,7 @@ test("the server saves an original after the requesting browser closes", { timeo
   await history((await (await owner.get("/v1/projects")).json()).scope);
   const page = owner.settings;
   await page.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
+  await page.getByLabel("対象クライアント").selectOption(clientId);
   await page.getByRole("switch", { name: "作業報告", exact: true }).press("Space");
   await page.getByLabel("報告の種類").selectOption("day");
   await page.getByLabel("報告の対象日").fill(day);
@@ -26,22 +26,25 @@ test("the server saves an original after the requesting browser closes", { timeo
     return generate(input);
   };
   const receipt = page.waitForResponse(r => r.url().includes("/v1/reports/") && r.request().method() === "POST");
+  let id;
   try {
     await page.getByRole("button", { name: "下書きを作成", exact: true, disabled: false }).press("Enter");
-    assert.equal((await receipt).status(), 202);
+    const accepted = await receipt;
+    assert.equal(accepted.status(), 202);
+    id = (await accepted.json()).id;
     await entered.promise;
     await owner.context.close();
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM report_originals")).rows[0].n, 0);
   } finally { release.resolve(); }
   // Verify the committed job and original before opening another browser or polling any product API.
-  let row;
-  for (let i = 0; i < 100; i++) {
-    [row] = (await pool.query(`SELECT state,version,body,included,excluded FROM report_jobs j
-      JOIN report_originals o ON o.job_id=j.id WHERE j.client_id=$1`, [clientId])).rows;
-    if (row) break;
-    await delay(20);
-  }
-  assert.deepEqual(row, { state: "completed", version: 1, body: "日報の作業", included: 1, excluded: 16 });
+  // The generator was reached with this row locked. Wait for its transaction to finish,
+  // then take a fresh snapshot for the original so a slow commit cannot hide it.
+  const { rows: [job] } = await pool.query(`SELECT state,client_id,period FROM report_jobs WHERE id=$1 FOR UPDATE`, [id]);
+  assert.deepEqual(job, { state: "completed", client_id: clientId, period: day });
+  const { rows: [row] } = await pool.query(
+    "SELECT version,body,included,excluded FROM report_originals WHERE job_id=$1 AND client_id=$2 AND period=$3",
+    [id, clientId, day]);
+  assert.deepEqual(row, { version: 1, body: "日報の作業", included: 1, excluded: 16 });
   assert.equal(inputs.length, 1);
   assert.deepEqual(inputs[0].materials.map(m => m.text), [row.body]);
 
@@ -49,6 +52,7 @@ test("the server saves an original after the requesting browser closes", { timeo
   t.after(() => later.context.close());
   const again = later.settings;
   await again.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
+  await again.getByLabel("対象クライアント").selectOption(clientId);
   await again.getByLabel("報告の種類").selectOption("day");
   await again.getByLabel("報告の対象日").fill(day);
   await again.getByText(row.body, { exact: true }).waitFor();
