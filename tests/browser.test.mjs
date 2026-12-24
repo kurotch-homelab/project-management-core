@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { checkWorkContracts } from "./work-contracts.mjs";
 import { checkBaselineDescriptions, checkCandidateReturn, checkDashboard } from "./home-dashboard.mjs";
 
 test("the built Web supports dashboard navigation and API recovery", { timeout: 90_000 }, async (t) => {
@@ -20,12 +21,13 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
 
   for (const [width, colorScheme] of [[1280, "light"], [1280, "dark"], [375, "light"], [375, "dark"]]) {
     await t.test(`viewport ${width}px (${colorScheme})`, async (t) => {
-      const page = await browser.newPage({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
-      t.after(() => page.close());
+      const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
+      t.after(() => context.close());
+      const page = await context.newPage();
       page.setDefaultTimeout(8000);
       await page.clock.install();
       const external = [];
-      await page.route("**/*", (route) => {
+      await context.route("**/*", (route) => {
         const url = new URL(route.request().url());
         if (url.origin === origin) return route.continue();
         external.push(url.href);
@@ -83,6 +85,7 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
       await page.goto(`${origin}/?demo`);
       await t.test("focused actual buttons expose their baseline hours", () => checkBaselineDescriptions(page));
       await t.test("keyboard dismissal restores each candidate dialog in order", () => checkCandidateReturn(page));
+      await t.test("monthly work and versioned contracts", () => checkWorkContracts(page, origin, width));
       assert.deepEqual(external, []);
     });
   }

@@ -4,9 +4,14 @@ import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
 import Icon from "@cloudscape-design/components/icon";
 import { CandidateRows, Details, type Selection } from "./Details";
-import { candidatesIn, contracts, duration, periods, summary, type Client, type Period } from "./demo";
+import { candidatesIn, duration, periods, summary, type Client, type Period } from "./demo";
+import { demoMonth, demoWorkSource } from "../work/demo";
+import type { WorkSource } from "../work/contracts";
+import { useMonthlyWork } from "../work/useMonthlyWork";
+import { assessmentLabel } from "../work/assessment";
 import "./home.css";
 
+const defaultSource = demoWorkSource();
 const updatedAt = new Intl.DateTimeFormat("ja-JP", {
   timeZone: summary.context.timeZone, dateStyle: "medium", timeStyle: "short",
 }).format(new Date(summary.context.asOf));
@@ -43,11 +48,11 @@ function ClientRow({ client, onSelect }: { client: Client; onSelect: () => void 
   const infoId = useId();
   const { contract, actual, forecast, remainingToMaximumSeconds, neededToMinimumSeconds } = client;
   const maximum = contract.maximumSeconds;
-  const scale = Math.max(actual.seconds, forecast.seconds, maximum ?? 0, 1);
-  const below = forecast.status === "belowMinimum";
+  const scale = Math.max(actual.seconds ?? 0, forecast.seconds ?? 0, maximum ?? 0, 1);
+
   const bar = {
-    "--actual": `${100 * actual.seconds / scale}%`,
-    "--forecast": `${100 * forecast.seconds / scale}%`,
+    "--actual": `${100 * (actual.seconds ?? 0) / scale}%`,
+    "--forecast": `${100 * (forecast.seconds ?? 0) / scale}%`,
     "--limit": `${100 * (maximum ?? 0) / scale}%`,
   } as CSSProperties;
 
@@ -58,8 +63,8 @@ function ClientRow({ client, onSelect }: { client: Client; onSelect: () => void 
         aria-describedby={`${infoId}-forecast ${infoId}-values ${infoId}-remaining`}>
         <span className="home-client-title">
           <strong>{client.clientName}</strong>
-          <span id={`${infoId}-forecast`} className={below ? "home-under" : "home-over"}>
-            {duration(forecast.differenceSeconds)}{below ? "不足" : "超過"}見込み
+          <span id={`${infoId}-forecast`} className={forecast.status === "belowMinimum" ? "home-under" : forecast.status === "aboveMaximum" ? "home-over" : undefined}>
+            {assessmentLabel(forecast)}
           </span>
           <Icon name="angle-right" />
         </span>
@@ -67,8 +72,8 @@ function ClientRow({ client, onSelect }: { client: Client; onSelect: () => void 
           {maximum !== null && <i />}
         </span>
         <span id={`${infoId}-values`} className="home-client-values">
-          <span>実績 <b>{duration(actual.seconds)}</b></span>
-          <span>見込み <b>{duration(forecast.seconds)}</b></span>
+          <span>実績 <b>{actual.seconds === null ? "取得できません" : duration(actual.seconds)}</b></span>
+          <span>見込み <b>{forecast.seconds === null ? assessmentLabel(forecast) : duration(forecast.seconds)}</b></span>
           <span>{maximum === null ? "上限なし" : <>上限 <b>{duration(maximum)}</b></>}</span>
         </span>
         <span id={`${infoId}-remaining`} className="home-client-remaining">
@@ -80,8 +85,9 @@ function ClientRow({ client, onSelect }: { client: Client; onSelect: () => void 
   );
 }
 
-export function HomeDashboard({ demo }: { demo: boolean }) {
+export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean; source?: WorkSource }) {
   const [selection, setSelection] = useState<Selection | null>(null);
+  const { data, failed, refresh } = useMonthlyWork(demo ? source : null, demoMonth);
   if (!demo) return (
     <section className="home-dashboard">
       <Container header={<Header variant="h1">稼働の概要</Header>}>
@@ -108,19 +114,23 @@ export function HomeDashboard({ demo }: { demo: boolean }) {
         </div>
       </Container>
       <div className="home-lower">
-        <Container header={<Header variant="h2" description={`${contracts.month} · 契約のデモ例`}>クライアント別の稼働上限</Header>}>
-          <ul className="home-list">
-            {contracts.clients.map((client) => (
-              <ClientRow key={client.contract.clientId} client={client}
-                onSelect={() => setSelection({ kind: "client", client })} />
-            ))}
-          </ul>
+        <Container header={<Header variant="h2" description={`${demoMonth} · 契約のデモ例`}>クライアント別の稼働上限</Header>}>
+          {failed ? <p>月別契約を取得できません。<Button onClick={refresh}>再試行</Button></p>
+            : !data ? <p role="status">月別契約を読み込み中</p> : (
+              <ul className="home-list">
+                {data.clients.map((client) => (
+                  <ClientRow key={client.contract.clientId} client={client}
+                    onSelect={() => setSelection({ kind: "client", client })} />
+                ))}
+              </ul>
+            )}
         </Container>
         <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
           <CandidateRows items={monthCandidates.slice(0, 3)}
             onSelect={(candidate) => setSelection({ kind: "candidate", candidate })} />
         </Container>
       </div>
+      <div><Button href="?demo&view=work">稼働一覧を開く</Button></div>
       {selection && <Details selection={selection} onBack={() => setSelection(null)} />}
     </div>
   );

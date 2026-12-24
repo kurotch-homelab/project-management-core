@@ -1,0 +1,145 @@
+import { useId, useRef, useState } from "react";
+import Alert from "@cloudscape-design/components/alert";
+import Button from "@cloudscape-design/components/button";
+import Checkbox from "@cloudscape-design/components/checkbox";
+import Container from "@cloudscape-design/components/container";
+import Header from "@cloudscape-design/components/header";
+import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import { DetailPanel } from "../src/DetailPanel";
+import { duration } from "../src/duration";
+import { useMonthlyWork } from "./useMonthlyWork";
+import { assessmentLabel } from "./assessment";
+import { ContractEditor } from "./ContractEditor";
+import type { ClientWork, Contract, WorkSource } from "./contracts";
+import "../home/home.css";
+import "./work.css";
+
+function limits({ minimumSeconds, maximumSeconds, version }: Contract) {
+  if (version === 0) return "契約未設定";
+  if (minimumSeconds === null && maximumSeconds === null) return "上下限なし";
+  return [minimumSeconds === null ? null : `下限 ${duration(minimumSeconds)}`,
+    maximumSeconds === null ? null : `上限 ${duration(maximumSeconds)}`].filter(Boolean).join(" · ");
+}
+
+const indicators = {
+  belowMinimum: "warning", aboveMaximum: "error", within: "success", noLimits: "stopped",
+  preparing: "pending", unavailable: "error", pastMonth: "stopped",
+} as const;
+
+function Assessment({ forecast }: Pick<ClientWork, "forecast">) {
+  return <StatusIndicator type={indicators[forecast.status]}>{assessmentLabel(forecast)}</StatusIndicator>;
+}
+
+function Metrics({ client }: { client: ClientWork }) {
+  const { actual, forecast, contract, neededToMinimumSeconds, remainingToMaximumSeconds } = client;
+  return (
+    <dl className="work-metrics">
+      <div><dt>請求実績</dt><dd>{actual.seconds === null ? "取得できません" : duration(actual.seconds)}
+        {neededToMinimumSeconds !== null && <small>下限まで {duration(neededToMinimumSeconds)}</small>}
+        {remainingToMaximumSeconds !== null && <small>上限まで {duration(remainingToMaximumSeconds)}</small>}
+      </dd></div>
+      {forecast.status !== "pastMonth" && <div><dt>月末見込み</dt><dd>
+        {forecast.seconds === null ? assessmentLabel(forecast) : duration(forecast.seconds)}
+      </dd></div>}
+      <div><dt>月別契約</dt><dd>{limits(contract)}</dd></div>
+    </dl>
+  );
+}
+
+function ClientDetails({ client, source, onBack, onRefresh, onSave }: {
+  client: ClientWork; source: WorkSource; onBack(): void; onRefresh(): void; onSave(): void;
+}) {
+  const [editing, setEditing] = useState<ClientWork | null>(null);
+  const projectInputId = useId();
+  const [project, setProject] = useState("all");
+  const rows = client.actual.breakdown;
+  const projects = [...new Set(rows?.map((row) => row.projectId))];
+  const filtered = rows?.filter((row) => project === "all" || JSON.stringify(row.projectId) === project);
+  return (
+    <DetailPanel title={`${client.clientName} · ${client.contract.month} の内訳`} onBack={onBack}>
+      <Assessment forecast={client.forecast} />
+      <Metrics client={client} />
+      <Button onClick={() => setEditing(client)}>月別契約を編集</Button>
+      <h3>案件・日別の請求実績</h3>
+      {rows === null ? <Alert type="error" action={<Button onClick={onRefresh}>再試行</Button>}>
+        {client.clientName}の請求実績を取得できません。
+      </Alert> : rows.length === 0 ? <p>登録済みの請求実績はありません。</p> : <>
+        <div className="work-control"><label htmlFor={projectInputId}>案件</label>
+          <select id={projectInputId} value={project} onChange={(event) => setProject(event.target.value)}>
+            <option value="all">すべての案件</option>
+            {projects.map((id) => <option key={JSON.stringify(id)} value={JSON.stringify(id)}>{source.projectName(id)}</option>)}
+          </select>
+        </div>
+        <table className="home-breakdown" aria-label="案件・日別の請求実績">
+          <thead><tr><th>日付</th><th>案件</th><th>請求実績</th></tr></thead>
+          <tbody>{filtered?.map((row) => <tr key={JSON.stringify([row.date, row.projectId])}>
+            <td>{row.date}</td><td>{source.projectName(row.projectId)}</td><td>{duration(row.seconds)}</td>
+          </tr>)}</tbody>
+        </table>
+      </>}
+      {editing && <ContractEditor client={editing} source={source} onBack={() => setEditing(null)}
+        onReload={() => { setEditing(null); onRefresh(); }} onSaved={() => { setEditing(null); onSave(); }} />}
+    </DetailPanel>
+  );
+}
+
+function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: boolean; source: WorkSource }) {
+  const { data, failed, refresh } = useMonthlyWork(source, month);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const trigger = useRef<HTMLElement | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const visible = data?.clients.filter(({ forecast }) => !adjustOnly
+    || forecast.status === "belowMinimum" || forecast.status === "aboveMaximum");
+  const client = data?.clients.find((item) => item.contract.clientId === selected);
+  return (
+    <Container header={<h2 className="work-heading" ref={heading} tabIndex={-1}>クライアント別の稼働</h2>}>
+      {notice && <p role="status">{notice}</p>}
+      {failed ? <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
+        {month}の稼働一覧を取得できません。
+      </Alert> : !data ? <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
+        : !data.clients.length ? <p>この月のデータはありません。</p>
+        : !visible?.length ? <p>要調整のクライアントはありません。</p>
+        : <ul className="home-list">{visible.map((item) => (
+          <li key={item.contract.clientId} className="work-row">
+            <div className="work-row-head">
+              <button type="button" className="work-client" aria-label={`${item.clientName}の内訳`}
+                onClick={(event) => { trigger.current = event.currentTarget; setSelected(item.contract.clientId); }}>
+                {item.clientName}
+              </button>
+              <Assessment forecast={item.forecast} />
+            </div>
+            <Metrics client={item} />
+          </li>
+        ))}</ul>}
+      {client && <ClientDetails client={client} source={source} onRefresh={refresh}
+        onSave={() => { setNotice(`${client.clientName} · ${month} の契約を保存しました。`); refresh(); }}
+        onBack={() => {
+          setSelected(null);
+          if (!trigger.current?.isConnected) requestAnimationFrame(() => heading.current?.focus());
+        }} />}
+    </Container>
+  );
+}
+
+export function WorkPage({ source, initialMonth, demo }: {
+  source: WorkSource; initialMonth: string; demo?: "normal" | "states";
+}) {
+  const [month, setMonth] = useState(initialMonth);
+  const [adjustOnly, setAdjustOnly] = useState(false);
+  return (
+    <section className="home-dashboard work-dashboard">
+      <Header variant="h1" description={demo && "デモ · 架空の実績と見込みを表示します。契約の変更はこのブラウザーに保存します。"}
+        actions={<Button href={demo ? "?demo" : "/"}>ホームに戻る</Button>}>稼働一覧</Header>
+      <div className="work-toolbar">
+        <label className="work-control">対象月<input type="month" required value={month}
+          onChange={(event) => { if (event.target.validity.valid) setMonth(event.target.value); }} /></label>
+        <Checkbox checked={adjustOnly} onChange={({ detail }) => setAdjustOnly(detail.checked)}>要調整</Checkbox>
+      </div>
+      <MonthList key={month} month={month} adjustOnly={adjustOnly} source={source} />
+      {demo && <div><Button href={demo === "states" ? "?demo&view=work" : "?demo&view=work&sample=states"}>
+        {demo === "states" ? "通常のデモに戻る" : "予測準備中・取得失敗のデモを見る"}
+      </Button></div>}
+    </section>
+  );
+}
