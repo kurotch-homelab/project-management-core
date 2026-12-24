@@ -33,6 +33,7 @@ export function Settings({ loginResult }: { loginResult: string | null }) {
             <Button formAction="submit" variant="primary" disabled={busy || panel.choice === (panel.data.organizationId ?? "")}>保存</Button>
           </SpaceBetween>
         </form> : <p>サーバーで接続先を設定してください。</p>}
+        <Button href="?view=extensions">クライアント別の拡張機能</Button>
       </>}
       {(panel.kind === "ready" || panel.kind === "error") && <>
         <Button disabled={busy} onClick={() => void change("logout")}>ログアウト</Button>

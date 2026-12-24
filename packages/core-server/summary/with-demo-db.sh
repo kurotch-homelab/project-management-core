@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run from the repository root, after npm run build. All data and sockets are temporary.
 set -eu
+if ! command -v initdb >/dev/null; then PATH="$(pg_config --bindir):$PATH"; export PATH; fi
 demo_dir=$(mktemp -d /tmp/summary-demo-XXXXXXXX)
 started=false
 pg_tool() {
@@ -23,6 +24,8 @@ pg_tool createdb summary_demo
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/contracts/001_monthly_contracts.sql >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/projects/001_project_history.sql >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/sync/001_device_events.sql >/dev/null
+pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/extensions/001_client_extensions.sql >/dev/null
+pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/extensions/002_running_jobs.sql >/dev/null
 if [ "$#" -eq 0 ]; then
   node apps/server/dist/main.js --demo "$demo_dir"
 else

@@ -7,8 +7,13 @@ import { summaryRoutes, type ContractStore } from "../summary/routes.ts";
 import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
 import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
 import { readSolidtime } from "../solidtime/index.ts";
+import { extensionRoutes } from "../extensions/routes.ts";
+import { extensionStore } from "../extensions/postgres.ts";
+import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { ownerAccess } from "../auth/owner.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
+
+export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 
 // Shared by the ordinary server and the explicitly selected, synthetic demo process.
 export function publicApp() {
@@ -17,9 +22,10 @@ export function publicApp() {
   return app;
 }
 
-export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore) {
+export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration) {
   const app = publicApp();
   const owner = ownerAccess(env);
+  const { OIDC_ISSUER: issuer, OIDC_OWNER_SUBJECT: subject } = env;
   const settings = connectionSettings(env);
   const pool = env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
   if (!store && pool) store = createMonthlyContractStore(pool);
@@ -81,6 +87,16 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore) {
       },
     };
   }
+  app.route("/v1/extensions", extensionRoutes(extensions, pool && extensionStore(pool), async c => {
+    const access = requestScope(c);
+    const connection = await settings.selectedConnection();
+    access.check();
+    if (!connection) throw new HTTPException(503);
+    const { clients, connectionId, organizationId, userId, memberId } = await readProjectCatalog(connection);
+    access.check();
+    return { ...access, clients: clients.filter(client => !client.archived), scope: { connectionId, organizationId, userId, memberId,
+      issuer: issuer!, subject: subject! } };
+  }));
   app.route("/v1/projects", createProjectRoutes(async (_request, c) => {
     const access = requestScope(c);
     const connection = await settings.selectedConnection();

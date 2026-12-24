@@ -58,7 +58,8 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
     t.after(() => context.close());
     const unexpected = unexpectedApiRequests(context, false);
     const page = await context.newPage();
-    await page.goto(origin + "/?demo");
+    await page.goto(origin + "/?demo&view=extensions");
+    await page.getByRole("button", { name: "今月の実績 120h", exact: true }).waitFor();
     await page.route("**/v1/**", route => route.fulfill({ status: 204 }));
     await page.evaluate(async () => {
       await fetch("/v1/projects");
@@ -160,7 +161,7 @@ test("extension example home and direct links stay within its available routes",
         const { pathname } = new URL(request.url());
         if (pathname.startsWith("/v1/") || pathname.startsWith("/auth/")) privateRequests.push(pathname);
       });
-      for (const path of ["/", "/?view=settings", "/?view=projects"]) {
+      for (const path of ["/", "/?view=settings", "/?view=projects", "/?view=extensions"]) {
         await page.goto(origin + path);
         await page.getByRole("row", { name: /本体 API/ }).getByText("稼働中").waitFor();
         assert.ok(await page.getByRole("link", { name: "稼働デモを開く" }).isVisible());

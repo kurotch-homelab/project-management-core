@@ -51,7 +51,7 @@ test("only a verified owner can configure and read the selected solidtime member
     }, body: JSON.stringify(value) });
   }
   async function rejected(session = "") {
-    for (const path of ["/v1/settings", "/v1/projects", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
+    for (const path of ["/v1/settings", "/v1/extensions", "/v1/projects", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
       const res = await request(path, { headers: { Cookie: session, "X-User": env.OIDC_OWNER_SUBJECT } });
       assert.equal(res.status, 401);
       assert.equal(res.headers.get("cache-control"), "no-store");

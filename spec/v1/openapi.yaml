@@ -228,13 +228,108 @@ paths:
             application/json:
               schema: { $ref: './error.schema.json' }
         '503': { $ref: '#/components/responses/ProjectsUnavailable' }
+  /v1/extensions:
+    get:
+      operationId: getClientExtensions
+      summary: 導入済み拡張と選択したクライアントの設定・直近50件の利用履歴を読む
+      parameters:
+        - { name: clientId, in: query, schema: { type: string }, description: 省略時は一覧の先頭 }
+      responses:
+        '200':
+          description: 登録が0件なら空の一覧。個別に画面の許可が取得できない場合は、その拡張のみ screenGrantsUnavailable が true で screenMonths は空。保存済み設定と履歴を返す。
+          headers:
+            Extension-View-Scope:
+              description: 対象クライアントがあるとき、同じ本人・接続・クライアントの次の操作に渡す値
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExtensionDirectory' }
+              examples:
+                installed: { externalValue: ./examples/extensions/directory.json }
+                empty: { externalValue: ./examples/extensions/empty.json }
+        '400': { description: クライアントの指定が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 対象が見つからない }
+        '409': { description: 読み取り中に範囲が変わった }
+        '503': { description: 読み取り元か保存先を利用できない }
+  /v1/extensions/{clientId}/{extensionId}:
+    put:
+      operationId: putClientExtension
+      summary: 読み取った版に対して有効・無効を保存する
+      parameters:
+        - { $ref: '#/components/parameters/ExtensionClient' }
+        - { $ref: '#/components/parameters/ExtensionId' }
+        - { $ref: '#/components/parameters/ExtensionView' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExtensionUpdate' }
+            example: { enabled: true, version: 0 }
+      responses:
+        '204': { description: 保存済み }
+        '413': { description: リクエストの上限を超過 }
+        '415': { description: JSON 以外のリクエスト }
+        '400': { description: 入力が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: オリジンまたは拡張の利用を許可していない }
+        '404': { description: 対象が見つからない }
+        '409': { description: 設定の範囲・版またはジョブの状態が変わった }
+        '503': { description: 取得・保存・実行に失敗した }
+  /v1/extensions/{clientId}/{extensionId}/{month}/{surface}:
+    post:
+      operationId: invokeClientExtension
+      summary: 表示・APIのテキストを取得するか、ジョブを予約する
+      parameters:
+        - { $ref: '#/components/parameters/ExtensionClient' }
+        - { $ref: '#/components/parameters/ExtensionId' }
+        - { $ref: '#/components/parameters/ExtensionView' }
+        - { name: month, in: path, required: true, schema: { $ref: './common.schema.json#/$defs/Month' } }
+        - { name: surface, in: path, required: true, schema: { type: string, enum: [screen, api, job] } }
+        - name: Extension-Setting-Version
+          in: header
+          description: 画面は表示した拡張の設定版を送る。指定時に版が異なれば 409 となり、読み取り・実行・予約を開始しない。
+          schema: { type: integer, minimum: 0, maximum: 2147483647 }
+          example: 1
+      responses:
+        '200': { $ref: '#/components/responses/ExtensionResult' }
+        '400': { description: 入力が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: オリジンまたは拡張の利用を許可していない }
+        '404': { description: 対象が見つからない }
+        '409': { description: 設定の範囲・版またはジョブの状態が変わった }
+        '503': { description: 取得・保存・実行に失敗した }
+  /v1/extensions/{clientId}/{extensionId}/jobs/{jobId}/start:
+    post:
+      operationId: startClientExtensionJob
+      summary: 未開始の予約を確保し、会社・設定版・月の許可を再確認してジョブを実行する
+      parameters:
+        - { $ref: '#/components/parameters/ExtensionClient' }
+        - { $ref: '#/components/parameters/ExtensionId' }
+        - { $ref: '#/components/parameters/ExtensionView' }
+        - { name: jobId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { $ref: '#/components/responses/ExtensionResult' }
+        '400': { description: 入力が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: オリジンまたは拡張の利用を許可していない }
+        '404': { description: 対象が見つからない }
+        '409': { description: 設定の範囲・版またはジョブの状態が変わった }
+        '503': { description: 取得・保存・実行に失敗した }
 components:
+  parameters:
+    ExtensionClient: { name: clientId, in: path, required: true, schema: { type: string } }
+    ExtensionId: { name: extensionId, in: path, required: true, schema: { type: string } }
+    ExtensionView: { name: Extension-View-Scope, in: header, required: true, schema: { type: string } }
   securitySchemes:
     ownerSession:
       type: apiKey
       in: cookie
       name: __Host-owner
   schemas:
+    ExtensionDirectory: { $ref: './extension-directory.schema.json' }
+    ExtensionUpdate: { $ref: './extension-update.schema.json' }
+    ExtensionResult: { $ref: './extension-result.schema.json' }
     ContractEditScope:
       type: string
       pattern: '^[0-9a-f]{64}$'
@@ -254,6 +349,14 @@ components:
     MonthlyContract:
       $ref: './contract.schema.json'
   responses:
+    ExtensionResult:
+      description: 履歴IDと処理結果。予約時の text は null
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ExtensionResult' }
+          examples:
+            screen: { externalValue: ./examples/extensions/result.json }
+            job: { externalValue: ./examples/extensions/queued.json }
     Unauthorized:
       description: 有効な本人セッションが必要
     Forbidden:

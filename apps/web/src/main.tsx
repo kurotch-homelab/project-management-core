@@ -10,6 +10,8 @@ import Button from "@cloudscape-design/components/button";
 import { HttpDemo } from "./HttpDemo";
 import "./styles.css";
 
+const ClientExtensions = lazy(() => import("@project-management/core-web/extensions")
+  .then(({ ClientExtensions }) => ({ default: ClientExtensions })));
 const ProjectDirectory = lazy(() => import("@project-management/core-web/projects")
   .then(({ ProjectDirectory }) => ({ default: ProjectDirectory })));
 
@@ -27,6 +29,7 @@ const ownerAvailable = !demoMode && !demo;
 const httpDemo = location.pathname === "/demo" && (demoMode === "summary" || demoMode === "projects");
 const projectsAvailable = ownerAvailable || httpDemo || demoMode === "projects";
 const settings = ownerAvailable && params.get("view") === "settings";
+const extensions = ownerAvailable && params.get("view") === "extensions";
 const projects = projectsAvailable && params.get("view") === "projects";
 const work = demo && params.get("view") === "work";
 const stateExample = work && params.get("sample") === "states";
@@ -35,7 +38,9 @@ createRoot(document.getElementById("root")!).render(
   <>
     <header className="app-header">案件管理システム</header>
     <main>
-      {settings ? <Settings loginResult={params.get("login")} /> : projects ? <Suspense fallback={<p role="status">案件を読み込み中</p>}><ProjectDirectory /></Suspense>
+      {settings ? <Settings loginResult={params.get("login")} />
+        : extensions ? <Suspense fallback={<p role="status">拡張機能を読み込み中</p>}><ClientExtensions /></Suspense>
+        : projects ? <Suspense fallback={<p role="status">案件を読み込み中</p>}><ProjectDirectory /></Suspense>
         : httpDemo ? <HttpDemo params={params} />
         : work ? <WorkPage source={demoWorkSource(stateExample)} initialMonth={demoMonth} demo={stateExample ? "states" : "normal"} />
         : <HomeDashboard demo={demo} />}

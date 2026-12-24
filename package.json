@@ -20,7 +20,7 @@
     "test": "node --test packages/*/test/*.test.ts",
     "build": "tsc -b apps/server packages/domain && npm run build --workspace @project-management/web",
     "start": "node apps/server/dist/main.js",
-    "test:browser": "node --test tests/browser.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs && sh packages/core-server/summary/with-demo-db.sh node --test tests/client-extensions.test.mjs",
     "test:e2e": "sh e2e/run.sh"
   },
   "devDependencies": {

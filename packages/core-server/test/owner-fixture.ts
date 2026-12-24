@@ -56,6 +56,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
     SOLIDTIME_SELECTION_FILE: join(dir, "selection.json"),
   };
   const upstream = { tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
+    clients: [{ id: clientId, name: "Example client", is_archived: false }],
     reads: [] as string[], wrongKey: false, wrongNonce: false, fail: false };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
@@ -75,6 +76,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   };
   async function respond(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url!, issuer);
+    if (url.pathname.startsWith("/secondary/api/")) url.pathname = url.pathname.slice("/secondary".length);
     if (url.pathname === "/.well-known/openid-configuration") return json(res, {
       issuer, authorization_endpoint: issuer + "/authorize", token_endpoint: issuer + "/token",
       jwks_uri: issuer + "/keys", response_types_supported: ["code"], subject_types_supported: ["public"],
@@ -130,8 +132,8 @@ export async function ownerFixture(t: TestContext, organizations = [organization
         }], meta: { total: 1 } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/clients") {
-        return json(res, { data: [{ id: clientId, name: "Example client", is_archived: false }],
-          meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
+        return json(res, { data: upstream.clients,
+          meta: { current_page: 1, last_page: 1, per_page: 50, total: upstream.clients.length } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/projects") {
         return json(res, { data: [{ id: projectId, name: selected === otherOrganization ? "Example project B" : "Example project A", is_archived: false, is_billable: true, client_id: null }],
