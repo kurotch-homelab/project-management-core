@@ -91,20 +91,28 @@ function offsetSegments(firstDate: Temporal.PlainDate, snapshot: Temporal.ZonedD
   return segments;
 }
 
+function periodBounds(startDate: Temporal.PlainDate, days: number) {
+  const endDateExclusive = startDate.add({ days });
+  if (startDate.year < 0 || endDateExclusive.year > 9999) {
+    throw new RangeError("Summary period boundaries must have years between 0000 and 9999");
+  }
+  return { startDate, endDateExclusive, days };
+}
+
 /** Entries are normalized records from one organization and connection. */
 export function summarizeBillableTime(context: TimeContext, entries: readonly TimeEntry[]) {
   validateClockSeconds(context.asOf);
   const asOf = parseInstant(context.asOf).toZonedDateTimeISO(context.timeZone);
   const today = asOf.toPlainDate();
   const daysSinceWeekStart = (today.dayOfWeek - isoWeekday[context.weekStartsOn] + 7) % 7;
-  const weekStart = today.subtract({ days: daysSinceWeekStart });
-  const monthStart = today.with({ day: 1 });
-  const firstDate = Temporal.PlainDate.compare(weekStart, monthStart) < 0 ? weekStart : monthStart;
+  const day = periodBounds(today, 1);
+  const week = periodBounds(today.subtract({ days: daysSinceWeekStart }), 7);
+  const month = periodBounds(today.with({ day: 1 }), today.daysInMonth);
+  const firstDate = Temporal.PlainDate.compare(week.startDate, month.startDate) < 0 ? week.startDate : month.startDate;
   const segments = offsetSegments(firstDate, asOf);
   const intervals = billableIntervals(entries, context.memberId, asOf.epochMilliseconds / 1000);
 
-  function summarizePeriod(startDate: Temporal.PlainDate, days: number) {
-    const endDateExclusive = startDate.add({ days });
+  function summarizePeriod({ startDate, endDateExclusive, days }: ReturnType<typeof periodBounds>) {
     // Encode wall-clock midnights on the same scale, then translate them by each segment's offset.
     const localStart = startDate.toZonedDateTime("UTC").epochMilliseconds / 1000;
     const localEnd = endDateExclusive.toZonedDateTime("UTC").epochMilliseconds / 1000;
@@ -128,8 +136,8 @@ export function summarizeBillableTime(context: TimeContext, entries: readonly Ti
   }
 
   return {
-    today: summarizePeriod(today, 1),
-    week: summarizePeriod(weekStart, 7),
-    month: summarizePeriod(monthStart, today.daysInMonth),
+    today: summarizePeriod(day),
+    week: summarizePeriod(week),
+    month: summarizePeriod(month),
   };
 }

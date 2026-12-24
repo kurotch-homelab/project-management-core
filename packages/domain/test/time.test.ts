@@ -115,6 +115,40 @@ test("February uses its full calendar length, including a leap day", () => {
   }
 });
 
+test("a period boundary outside the four-digit year range rejects the whole summary", () => {
+  for (const [asOf, timeZone, weekStartsOn] of [
+    ["0000-01-01T12:00:00Z", "UTC", "monday"], // Only the start of the week falls in the previous year.
+    ["9999-12-31T12:00:00Z", "UTC", "monday"],
+    ["9999-12-01T00:30:00Z", "UTC", "monday"], // Only the end of the month falls in the next year.
+    ["0000-01-01T00:30:00+01:00", "UTC", "saturday"], // The local day is still in year -1.
+    ["9999-12-31T23:30:00Z", "+01:00", "saturday"], // The local day is already in year 10000.
+  ] as const) {
+    assert.throws(() => summarizeBillableTime({ ...context, asOf, timeZone, weekStartsOn }, []), {
+      name: "RangeError", message: "Summary period boundaries must have years between 0000 and 9999",
+    });
+  }
+});
+
+test("representable periods near both year limits keep their exact local dates and elapsed seconds", () => {
+  for (const [asOf, start, timeZone, weekStartsOn, expected] of [
+    ["0000-01-01T12:00:00Z", "0000-01-01T11:59:59Z", "UTC", "saturday", [
+      ["0000-01-01", "0000-01-02"], ["0000-01-01", "0000-01-08"], ["0000-01-01", "0000-02-01"],
+    ]],
+    ["0000-01-01T00:30:00+01:00", "0000-01-01T00:29:59+01:00", "+01:00", "saturday", [
+      ["0000-01-01", "0000-01-02"], ["0000-01-01", "0000-01-08"], ["0000-01-01", "0000-02-01"],
+    ]],
+    ["9999-12-01T00:30:00Z", "9999-12-01T00:29:59Z", "-01:00", "monday", [
+      ["9999-11-30", "9999-12-01"], ["9999-11-29", "9999-12-06"], ["9999-11-01", "9999-12-01"],
+    ]],
+  ] as const) {
+    const { today, week, month } = summarizeBillableTime({ ...context, asOf, timeZone, weekStartsOn }, [
+      work("last-second", start, asOf),
+    ]);
+    assert.deepEqual([today, week, month].map(p => [p.startDate, p.endDateExclusive]), expected);
+    assert.deepEqual([today.actualSeconds, week.actualSeconds, month.actualSeconds], [1, 1, 1]);
+  }
+});
+
 test("Sunday-start weeks and daylight-saving changes preserve the 9h daily baseline", () => {
   for (const [date, asOf, hours] of [
     ["2024-03-10", "2024-03-10T16:00:00Z", 11],
