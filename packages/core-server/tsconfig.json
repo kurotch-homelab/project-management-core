@@ -12,10 +12,14 @@
     "solidtime/index.ts",
     "auth",
     "projects/*.ts",
+    "extensions/*.ts",
     "summary/*.ts",
     "sync/*.ts"
   ],
   "references": [
+    {
+      "path": "../extension-api"
+    },
     {
       "path": "../domain"
     }

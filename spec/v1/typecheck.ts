@@ -46,6 +46,26 @@ export function selectFirst(settings: Settings): Selection {
   return { organizationId: settings.organizations[0] ?? null };
 }
 
+type ExtensionView = operations["getClientExtensions"]["responses"][200]["content"]["application/json"];
+export function screenGrantWarning(item: ExtensionView["extensions"][number]): true | undefined {
+  return item.screenGrantsUnavailable;
+}
+type Toggle = operations["putClientExtension"]["requestBody"]["content"]["application/json"];
+export function toggle(item: ExtensionView["extensions"][number]): Toggle {
+  return { enabled: !item.enabled, version: item.version };
+}
+
+type ExtensionWriteHeaders = operations["putClientExtension"]["parameters"]["header"];
+// @ts-expect-error Saving requires the view that supplied the version.
+export const missingExtensionView: ExtensionWriteHeaders = {};
+type InvocationHeaders = operations["invokeClientExtension"]["parameters"]["header"];
+export function openHeaders(view: string, item: ExtensionView["extensions"][number]): InvocationHeaders {
+  return { "Extension-View-Scope": view, "Extension-Setting-Version": item.version };
+}
+type ExtensionRun = operations["invokeClientExtension"]["responses"][200]["content"]["application/json"];
+type ExtensionJob = operations["startClientExtensionJob"]["responses"][200]["content"]["application/json"];
+export function resultText(run: ExtensionRun | ExtensionJob): string | null { return run.text; }
+
 type Directory = operations["getProjectDirectory"]["responses"][200]["content"]["application/json"];
 type Change = operations["confirmProjectChange"]["requestBody"]["content"]["application/json"];
 export function endMembership({ scope, projects }: Directory, from: string): Change {

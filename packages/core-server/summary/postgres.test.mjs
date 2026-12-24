@@ -57,15 +57,17 @@ test("only explicit extension startup registers the example and serves no owner 
     const home = await fetch(url("/"));
     assert.equal(home.status, 200);
     assert.match(await home.text(), /<meta name="demo-mode" content="extension">/);
-    for (const path of ["/v1/settings", "/v1/projects", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
+    for (const path of ["/v1/settings", "/v1/extensions", "/v1/projects", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
       assert.equal((await fetch(url(path))).status, 404);
     }
+    assert.equal((await fetch(url("/v1/device-events"), { method: "POST" })).status, 404);
     assert.equal((await fetch(url("/auth/login"), { method: "POST", redirect: "manual" })).status, 404);
   }
 });
 
 test("the standalone projects demo enables its own API without a database", async t => {
   const url = await server(t, { projects: true });
+  assert.equal((await fetch(url("/v1/extensions"))).status, 404);
   assert.deepEqual(await get(url, "/v1/projects"), await example("projects/directory"));
   assert.equal((await fetch(url("/v1/time-summary"))).status, 404);
   assert.equal((await fetch(url("/v1/monthly-contracts?month=2025-12"))).status, 404);
@@ -81,6 +83,7 @@ test("two demo servers share versioned contracts in the disposable database", as
   const december = "/v1/monthly-contracts?month=2025-12";
   const november = "/v1/monthly-contracts?month=2025-11";
   assert.equal((await fetch(url("/v1/settings"))).status, 404);
+  assert.equal((await fetch(url("/v1/extensions"))).status, 404);
   assert.equal((await fetch(url("/auth/login"), { method: "POST" })).status, 404);
   const initial = await get(url, summary);
   const before = await get(url, december);
