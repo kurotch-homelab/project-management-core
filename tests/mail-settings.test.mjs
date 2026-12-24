@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { projectFixture } from "./owner-project-fixture.mjs";
+import { mailDatabase } from "../packages/core-server/test/databases.mjs";
 
 const endpoint = "/v1/settings/mail";
 for (const width of [375, 1280]) for (const scheme of ["light", "dark"]) {
   test(`owner mail settings persist through keyboard edits and login at ${width}px in ${scheme}`, async t => {
-    const fixture = await projectFixture(t);
+    const { url } = await mailDatabase(t);
+    const fixture = await projectFixture(t, undefined, url);
     const owner = await fixture.session(width, scheme);
     t.after(() => owner.context.close());
     const page = owner.settings;

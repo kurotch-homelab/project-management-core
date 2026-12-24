@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getRequestListener } from "@hono/node-server";
-import { Pool } from "pg";
 import { createApp } from "@project-management/core-server";
 import { deliverOwnerSummary } from "@project-management/core-server/mail";
 import { ownerFixture, organization, otherOrganization, clientId, projectId } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
+import { mailDatabase } from "../test/databases.mjs";
 
 const path = "/v1/settings/mail";
 const asOf = "2026-01-01T00:00:00+09:00";
 async function setup(t) {
-  assert.ok(process.env.PGHOST?.startsWith("/"));
-  const url = new URL("postgresql://summary_demo@localhost/summary_demo");
-  url.searchParams.set("host", process.env.PGHOST);
-  const pool = new Pool({ connectionString: url.href });
-  t.after(() => pool.end());
+  const { pool, url } = await mailDatabase(t);
   const fixture = await ownerFixture(t, [organization, otherOrganization]);
   const { origin, env, web } = fixture;
   const app = createApp({ ...env, CONTRACT_DATABASE_URL: url.href });
@@ -87,7 +83,13 @@ test("definite rejection retries, unknown replies stay reserved, and disabling t
   upstream.user = otherOrganization;
   await assert.rejects(deliver("monthly"));
   upstream.user = user;
+  for (const foreign of [{ organization_id: otherOrganization }, { user_id: otherOrganization }]) {
+    upstream.entries.push({ ...upstream.entries[0], id: "00000000-0000-4000-8000-000000000099", ...foreign });
+    await assert.rejects(deliver("monthly"));
+    upstream.entries.pop();
+  }
   assert.equal(mailbox.length, 0);
+  assert.deepEqual(await ledger(), []);
   assert.equal(await deliver("monthly", asOf, async () => "rejected"), "rejected");
   assert.equal(await deliver("monthly"), "accepted");
 
