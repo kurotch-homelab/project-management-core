@@ -1,0 +1,162 @@
+interface SolidtimeConnection {
+  /** Trusted server-side configuration, including the /api/v1 prefix. */
+  apiBaseUrl: string;
+  organizationId: string;
+  token: string;
+}
+
+type Row = Record<string, unknown>;
+type Read = (path: string, query?: Record<string, string>) => Promise<Row>;
+
+function requireResponse(condition: unknown): asserts condition {
+  if (!condition) throw new Error("Incomplete or invalid solidtime response");
+}
+
+function object(value: unknown): Row {
+  requireResponse(value !== null && typeof value === "object" && !Array.isArray(value));
+  return value as Row;
+}
+
+function id(value: unknown): string {
+  requireResponse(typeof value === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value));
+  return value.toLowerCase();
+}
+
+function instant(value: unknown): string {
+  requireResponse(typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value));
+  const date = new Date(value);
+  requireResponse(Number.isFinite(date.getTime()) && date.toISOString() === value.replace("Z", ".000Z"));
+  return value;
+}
+
+function makeReader(apiBaseUrl: string, token: string): Read {
+  let base: URL;
+  try {
+    base = new URL(apiBaseUrl);
+  } catch {
+    throw new Error("Invalid solidtime connection");
+  }
+  const loopback = base.hostname === "127.0.0.1" || base.hostname === "[::1]";
+  if ((base.protocol !== "https:" && !(base.protocol === "http:" && loopback)) ||
+      base.username || base.password || base.search || base.hash ||
+      typeof token !== "string" || !/^[A-Za-z0-9._~+/-]+=*$/.test(token)) {
+    throw new Error("Invalid solidtime connection");
+  }
+  if (!base.pathname.endsWith("/")) base.pathname += "/";
+
+  return async (path, query) => {
+    // Paths are constructed locally. Pagination links and redirects never select a destination.
+    const url = new URL(path, base);
+    url.search = new URLSearchParams(query).toString();
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw new Error();
+      }
+      return object(await response.json());
+    } catch {
+      // Transport and parser exceptions may contain the URL, headers or response text.
+      throw new Error("Unable to read from solidtime");
+    }
+  };
+}
+
+function client(row: Row) {
+  requireResponse(typeof row.name === "string" && row.name.length > 0);
+  requireResponse(typeof row.is_archived === "boolean");
+  return { id: id(row.id), name: row.name, archived: row.is_archived };
+}
+
+function project(row: Row) {
+  requireResponse(typeof row.is_billable === "boolean");
+  return {
+    ...client(row),
+    clientId: row.client_id === null ? null : id(row.client_id),
+    defaultBillable: row.is_billable,
+  };
+}
+
+function entry(row: Row, organizationId: string, userId: string, memberId: string) {
+  requireResponse(id(row.organization_id) === organizationId && id(row.user_id) === userId);
+  requireResponse(row.type === "work" || row.type === "break");
+  const billable = row.billable ?? null;
+  requireResponse(billable === null || typeof billable === "boolean");
+  const start = instant(row.start);
+  const end = row.end === null ? null : instant(row.end);
+  requireResponse(end === null || start <= end);
+  return {
+    id: id(row.id), memberId, projectId: row.project_id === null ? null : id(row.project_id),
+    kind: row.type, start, end, billable,
+  } as const;
+}
+
+async function readCollection<T extends { id: string }>(
+  read: Read, path: string, decode: (row: Row) => T, memberId?: string,
+): Promise<T[]> {
+  const rows = new Map<string, T>();
+  let total: number | undefined;
+  let pageSize: number | undefined;
+  for (let page = 1; ; page++) {
+    const query: Record<string, string> = memberId === undefined
+      ? { page: String(page), archived: "all" }
+      : { offset: String(rows.size), limit: "100", member_id: memberId };
+    const { data, meta: metadata } = await read(path, query);
+    const meta = object(metadata);
+    requireResponse(Array.isArray(data) && typeof meta.total === "number" &&
+      Number.isSafeInteger(meta.total) && meta.total >= 0);
+    total ??= meta.total;
+    requireResponse(meta.total === total);
+    if (memberId === undefined) {
+      requireResponse(typeof meta.per_page === "number" && Number.isSafeInteger(meta.per_page) && meta.per_page > 0);
+      pageSize ??= meta.per_page;
+      requireResponse(meta.current_page === page && meta.per_page === pageSize &&
+        meta.last_page === Math.max(1, Math.ceil(total / pageSize)));
+    } else {
+      pageSize = 100;
+    }
+    requireResponse(data.length === Math.min(pageSize, total - rows.size));
+    for (const item of data) {
+      const row = decode(object(item));
+      requireResponse(!rows.has(row.id));
+      rows.set(row.id, row);
+    }
+    if (rows.size === total) return Array.from(rows.values());
+  }
+}
+
+/** Resolve the authenticated member first, then return a complete read of the selected organization. */
+export async function readSolidtime({ apiBaseUrl, organizationId: selectedOrganization, token }: SolidtimeConnection) {
+  const read = makeReader(apiBaseUrl, token);
+  const organizationId = id(selectedOrganization);
+  const userId = id(object((await read("users/me")).data).id);
+  const { data, links, meta } = await read("users/me/memberships");
+  requireResponse(Array.isArray(data));
+  // This endpoint returns all memberships in one response in v0.25.0.
+  requireResponse(links === undefined || object(links).next == null);
+  requireResponse(meta === undefined || object(meta).total === data.length);
+  const matches = data.map(object).filter(row => id(object(row.organization).id) === organizationId);
+  if (matches.length !== 1) throw new Error("Unable to identify solidtime membership");
+  const memberId = id(matches[0].id);
+
+  // Only projected fields leave the adapter. Reject a credential echoed in one of those fields.
+  function publicFields<T extends Row>(row: T): T {
+    requireResponse(!Object.values(row).some(value => typeof value === "string" && value.includes(token)));
+    return row;
+  }
+  const identity = publicFields({ organizationId, userId, memberId });
+  const path = `organizations/${organizationId}/`;
+  const clients = await readCollection(read, path + "clients", row => publicFields(client(row)));
+  const projects = await readCollection(read, path + "projects", row => publicFields(project(row)));
+  const entries = await readCollection(read, path + "time-entries",
+    row => publicFields(entry(row, organizationId, userId, memberId)), memberId);
+  // Account for every upstream row before selecting intervals for the domain.
+  const calculationEntries = entries.filter(({ start, end }) => start !== end);
+  return { ...identity, clients, projects, entries, calculationEntries };
+}
