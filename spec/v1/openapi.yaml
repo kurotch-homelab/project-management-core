@@ -387,6 +387,60 @@ paths:
         '404': { description: 対象が見つからない }
         '409': { description: 設定の範囲・版またはジョブの状態が変わった }
         '503': { description: 取得・保存・実行に失敗した }
+  /v1/reports/{clientId}/{extensionId}/{period}:
+    parameters:
+      - { $ref: '#/components/parameters/ExtensionClient' }
+      - { $ref: '#/components/parameters/ExtensionId' }
+      - { $ref: '#/components/parameters/ExtensionView' }
+      - name: period
+        in: path
+        required: true
+        schema:
+          oneOf:
+            - { $ref: './common.schema.json#/$defs/Month' }
+            - { $ref: './common.schema.json#/$defs/Date' }
+    post:
+      operationId: createReportDraft
+      summary: 本人の会社別設定と本文の月別許可を照合し、下書き作成を予約する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRequest' }
+            examples: { daily: { externalValue: ./examples/reports/request.json } }
+      responses:
+        '202':
+          description: 永続化した依頼 ID。同じ条件と ID で再送できる。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportReceipt' }
+              examples: { accepted: { externalValue: ./examples/reports/receipt.json } }
+        '400': { description: 期間または依頼が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: オリジンまたは会社・月の利用許可が無効 }
+        '404': { description: 対象会社または報告機能がない }
+        '409': { description: 範囲・設定版または同じ依頼 ID の条件が異なる }
+        '413': { description: リクエストが大きすぎる }
+        '415': { description: JSON が必要 }
+        '503': { description: 読み取り元または保存先を利用できない }
+    get:
+      operationId: getReportDrafts
+      summary: 同じ本人・会社・期間の直近50件の状態と原本の版を取得する
+      parameters:
+        - { name: id, in: query, schema: { type: string, format: uuid }, description: 個別の依頼を取得する }
+      responses:
+        '200':
+          description: 権限確認済みの履歴。対象がなければ空配列。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportHistory' }
+              examples: { completed: { externalValue: ./examples/reports/history.json } }
+        '400': { description: 期間または依頼 ID が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 会社・月の利用許可が無効 }
+        '404': { description: 対象会社または報告機能がない }
+        '409': { description: 表示した範囲が変わった }
+        '503': { description: 読み取り元または保存先を利用できない }
 components:
   parameters:
     ExtensionClient: { name: clientId, in: path, required: true, schema: { type: string } }
@@ -406,6 +460,9 @@ components:
     McpReply: { $ref: './mcp.schema.json#/$defs/Reply' }
     McpSummary: { $ref: './mcp.schema.json#/$defs/Summary' }
     McpForecast: { $ref: './mcp.schema.json#/$defs/Forecast' }
+    ReportRequest: { $ref: './report-request.schema.json' }
+    ReportReceipt: { $ref: './report-receipt.schema.json' }
+    ReportHistory: { $ref: './report-history.schema.json' }
     ExtensionDirectory: { $ref: './extension-directory.schema.json' }
     ExtensionUpdate: { $ref: './extension-update.schema.json' }
     ExtensionResult: { $ref: './extension-result.schema.json' }

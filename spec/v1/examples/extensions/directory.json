@@ -23,9 +23,10 @@
     {
       "id": "report-example",
       "name": "報告書",
-      "enabled": false,
-      "version": 0,
-      "screenMonths": []
+      "enabled": true,
+      "version": 1,
+      "screenMonths": [],
+      "reportMonths": ["2025-12"]
     },
     {
       "id": "calendar-example",

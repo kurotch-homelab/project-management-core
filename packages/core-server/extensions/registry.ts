@@ -1,5 +1,7 @@
 import { ExtensionHost, type ExtensionGrant, type ExtensionSurface, type ExtensionV1,
   type ReadMonth } from "@project-management/extension-api";
+import { createHash } from "node:crypto";
+import type { ReportConfiguration } from "../reports/materials.ts";
 import type { ProjectScope } from "../projects/history.ts";
 
 export interface ExtensionScope extends ProjectScope {
@@ -10,9 +12,16 @@ export interface ExtensionScope extends ProjectScope {
 /** Supplied by trusted application code at startup. No discovery or request-time code loading. */
 export interface InstalledExtension {
   name: string;
+  reports?: ReportConfiguration;
   extension: ExtensionV1;
   grants(scope: Readonly<ExtensionScope>): readonly ExtensionGrant[];
 }
+
+const digest = (...fields: string[]) => createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+export function extensionScopeKey({ issuer, subject, connectionId, organizationId, userId, memberId }: ExtensionScope) {
+  return digest(issuer, subject, connectionId, organizationId, userId, memberId);
+}
+export const extensionView = (scope: string, clientId: string, stamp: string) => digest(scope, clientId, stamp);
 
 export interface ExtensionConfiguration {
   installed: readonly InstalledExtension[];

@@ -1,0 +1,14 @@
+{
+  "jobs": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "state": "completed",
+      "original": {
+        "version": 1,
+        "included": 1,
+        "excluded": 3,
+        "body": "2025-12-01 日報\n・設計を確認"
+      }
+    }
+  ]
+}

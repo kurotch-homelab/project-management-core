@@ -260,7 +260,14 @@ assert.deepEqual(unavailable.screenMonths, []);
 for (const invalid of [{enabled: false}, {screenMonths: ["2025-12"]}, {screenGrantsUnavailable: false}]) {
   assert.equal(ajv.validate("extension-directory.schema.json", {...extensionDirectory, extensions: [{...unavailable, ...invalid}]}), false);
 }
+const reportHistory = example("reports", "history", "report-history");
+const original = reportHistory.jobs[0].original;
+assert.equal(ajv.validate("report-history.schema.json", {jobs: [{...reportHistory.jobs[0], state: "failed", original}]}), false);
+assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), materials: []}), false);
 const samples = [
+  ["ReportRequest", example("reports", "request", "report-request")],
+  ["ReportReceipt", example("reports", "receipt", "report-receipt")],
+  ["ReportHistory", reportHistory],
   ["ExtensionDirectory", extensionDirectory],
   ["ExtensionDirectory", example("extensions", "empty", "extension-directory")],
   ["ExtensionUpdate", example("extensions", "update", "extension-update")],

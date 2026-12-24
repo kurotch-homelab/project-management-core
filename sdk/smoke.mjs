@@ -35,7 +35,7 @@ test("installed SDK builds and serves the ordinary home with zero extensions", {
   for (const [path, method, status] of [
     ["/v1/extensions", "GET", 401], ["/v1/settings", "GET", 401], ["/missing", "GET", 404],
     ["/v1/mcp-settings", "GET", 401], ["/mcp", "POST", 401],
-    ["/api/health", "POST", 404], ["/demo", "GET", 404],
+    ["/v1/reports/sample/sample/2030-01", "POST", 401], ["/api/health", "POST", 404], ["/demo", "GET", 404],
   ]) assert.equal((await fetch(origin + path, { method })).status, status, method + " " + path);
 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -82,4 +82,5 @@ test("signed-in SDK consumer sees an empty extension directory", { timeout: 30_0
   assert.equal(directory.status, 200);
   assert.deepEqual(await directory.json(), { clients: [], clientId: null, extensions: [], history: [] });
   assert.equal((await owner.request("/v1/extensions?clientId=sample")).status, 404);
+  assert.equal((await owner.request("/v1/reports/sample/sample/2030-01")).status, 404);
 });
