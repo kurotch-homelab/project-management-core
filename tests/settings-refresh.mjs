@@ -11,11 +11,6 @@ async function openOwner(page, origin) {
   await page.goto(origin + "/?view=settings");
   await login(page).press("Enter");
   await choices(page).waitFor();
-  const reset = await page.request.put(origin + "/v1/settings", {
-    headers: { Origin: origin }, data: { organizationId: null },
-  });
-  assert.equal(reset.status(), 200);
-  await page.reload();
   await unselected(page).waitFor();
 }
 
@@ -47,9 +42,10 @@ async function revalidate(page, event, url) {
 async function holdResponse(page, url, method) {
   const captured = Promise.withResolvers();
   const released = Promise.withResolvers();
+  let capturedFirst = false;
   const handler = async route => {
-    if (route.request().method() !== method) return route.fallback();
-    await page.unroute(url, handler);
+    if (capturedFirst || route.request().method() !== method) return route.fallback();
+    capturedFirst = true;
     const response = await route.fetch();
     captured.resolve(response.status());
     await released.promise;
@@ -62,6 +58,7 @@ async function holdResponse(page, url, method) {
       const received = page.waitForResponse(res => res.url() === url && res.request().method() === method);
       released.resolve();
       await (await received).finished();
+      await page.unroute(url, handler);
       await settle(page);
     },
   };

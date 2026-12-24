@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { request } from "node:http";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
@@ -34,6 +34,7 @@ export async function checkSettings(t) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
   async function newContext(t, width) {
+    await rm(env.SOLIDTIME_SELECTION_FILE, { force: true });
     const context = await browser.newContext({ viewport: { width, height: 800 }, ignoreHTTPSErrors: true });
     t.after(() => context.close());
     context.setDefaultTimeout(8000);
