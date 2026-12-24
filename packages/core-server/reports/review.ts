@@ -1,0 +1,54 @@
+import { HTTPException } from "hono/http-exception";
+import type { PoolClient } from "pg";
+
+export interface ReportRevision { revision: number; body: string; approvedAt: string | null }
+export interface ReportReview { originalVersion: number; current: boolean; revisions: ReportRevision[] }
+export type ReportChange =
+  | { action: "save"; revision: number; approved: boolean; body: string }
+  | { action: "approve"; revision: number };
+
+export function validChange(value: unknown): value is ReportChange {
+  if (!value || typeof value !== "object" || !("revision" in value) || !("action" in value) ||
+      !Number.isInteger(value.revision) || Number(value.revision) < 1 || Number(value.revision) > 2147483647) return false;
+  if (value.action === "approve") return Object.keys(value).length === 2;
+  return value.action === "save" && Object.keys(value).length === 4 && "approved" in value && typeof value.approved === "boolean" &&
+    "body" in value && typeof value.body === "string" && !!value.body.trim() && !value.body.includes("\0") && !/[\uD800-\uDFFF]/u.test(value.body);
+}
+
+const periodKey = "scope=$1 AND client_id=$2 AND extension_id=$3 AND period=$4";
+const revisionKey = periodKey + " AND original_version=$5";
+
+// Revision 1 always reads its body from the immutable original, including originals created before migration.
+export async function readReview(db: PoolClient, period: string[], id: string, history: boolean): Promise<ReportReview> {
+  const { rows: [original] } = await db.query<{ version: number; body: string; current: boolean }>(
+    `SELECT version,body,version=(SELECT max(version) FROM public.report_originals WHERE ${periodKey}) AS current
+     FROM public.report_originals WHERE ${periodKey} AND job_id=$5`, [...period, id]);
+  if (!original) throw new HTTPException(404);
+  const { rows } = await db.query<{ revision: number; body: string | null; approved_at: Date | null }>(
+    `SELECT revision,body,approved_at FROM public.report_revisions WHERE ${revisionKey}
+     ORDER BY revision ${history ? "ASC" : "DESC LIMIT 1"}`, [...period, original.version]);
+  const revisions = rows.map(row => ({ revision: row.revision, body: row.body ?? original.body, approvedAt: row.approved_at?.toISOString() ?? null }));
+  if (!rows.length || (history && rows[0].revision !== 1)) revisions.unshift({ revision: 1, body: original.body, approvedAt: null });
+  return { originalVersion: original.version, current: original.current, revisions };
+}
+
+export async function updateReview(db: PoolClient, period: string[], review: ReportReview, change: ReportChange) {
+  const latest = review.revisions.at(-1)!;
+  if (!review.current || latest.revision !== change.revision) throw new HTTPException(409);
+  const key = [...period, review.originalVersion, change.revision];
+  const columns = "scope,client_id,extension_id,period,original_version,revision";
+  if (change.action === "approve") {
+    if (!latest.approvedAt) {
+      if (latest.revision === 1) {
+        await db.query(`INSERT INTO public.report_revisions (${columns},approved_at) VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp())`, key);
+      } else {
+        await db.query(`UPDATE public.report_revisions SET approved_at=clock_timestamp() WHERE ${revisionKey} AND revision=$6`, key);
+      }
+    }
+    return;
+  }
+  if (change.approved !== (latest.approvedAt !== null)) throw new HTTPException(409);
+  if (change.body !== latest.body) {
+    await db.query(`INSERT INTO public.report_revisions (${columns},body) VALUES ($1,$2,$3,$4,$5,$6::integer+1,$7)`, [...key, change.body]);
+  }
+}

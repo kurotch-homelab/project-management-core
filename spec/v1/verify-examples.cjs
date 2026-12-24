@@ -289,7 +289,16 @@ const reportHistory = example("reports", "history", "report-history");
 const original = reportHistory.jobs[0].original;
 assert.equal(ajv.validate("report-history.schema.json", {jobs: [{...reportHistory.jobs[0], state: "failed", original}]}), false);
 assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), materials: []}), false);
+const save = example("reports", "save", "report-change");
+const approve = example("reports", "approve", "report-change");
+const review = example("reports", "review", "report-review");
+assert.equal(review.revisions.at(-1).revision, approve.revision);
+assert.equal(review.revisions.at(-1).body, save.body);
+for (const invalid of [{ ...approve, body: save.body }, { ...save, revision: 0 }, { ...save, body: "  " }]) {
+  assert.equal(ajv.validate("report-change.schema.json", invalid), false);
+}
 const samples = [
+  ["ReportChange", save], ["ReportChange", approve], ["ReportReview", review],
   ["TimeSummary", combined],
   ...reports.map(report => ["CandidateReport", report]),
   ["ReportRequest", example("reports", "request", "report-request")],

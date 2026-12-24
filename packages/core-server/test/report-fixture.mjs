@@ -10,11 +10,13 @@ export const extensionId = "report-example";
 export const target = "/v1/reports/" + clientId + "/" + extensionId;
 export const other = "/v1/reports/" + secondClient + "/" + extensionId;
 
-export async function reportFixture(t) {
+export async function reportFixture(t, { migrateReview = true } = {}) {
   const { pool, url } = await extensionDatabase(t);
   for (const migration of ["projects/001_project_history.sql", "reports/001_report_drafts.sql"]) {
     await pool.query(await readFile(new URL("../" + migration, import.meta.url), "utf8"));
   }
+  const upgrade = async () => pool.query(await readFile(new URL("../reports/002_report_revisions.sql", import.meta.url), "utf8"));
+  if (migrateReview) await upgrade();
   const { config } = exampleExtensions();
   const inputs = [];
   const reports = {
@@ -54,5 +56,5 @@ export async function reportFixture(t) {
     [scope.connectionId, scope.organizationId, scope.memberId, scope.userId, projectId,
       JSON.stringify({ "2025-12-01": clientId, "2025-12-16": secondClient, "2025-12-31": clientId })]);
   }
-  return { pool, url, config, inputs, reports, clients, history };
+  return { upgrade, pool, url, config, inputs, reports, clients, history };
 }

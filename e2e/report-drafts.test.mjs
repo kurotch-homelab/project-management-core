@@ -1,3 +1,4 @@
+import "./report-review.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
