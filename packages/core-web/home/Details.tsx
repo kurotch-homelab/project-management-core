@@ -3,9 +3,10 @@ import { DetailPanel } from "../src/DetailPanel";
 import Header from "@cloudscape-design/components/header";
 import Icon from "@cloudscape-design/components/icon";
 import {
-  candidatesIn, clientName, duration, periods, projectName, summary, timeRange,
-  type Breakdown, type Candidate, type Client, type Period,
+  candidatesIn, clientName, duration, projectName, timeRange,
+  type Breakdown, type Candidate, type Client,
 } from "./demo";
+import { periods, type Period, type HomeSummary } from "./summary";
 
 export type Selection =
   | { kind: "actual" | "candidates"; period: Period }
@@ -45,7 +46,7 @@ function CandidateDetail({ candidate, onBack }: { candidate: Candidate; onBack: 
   );
 }
 
-function ActualRows({ rows }: { rows: Breakdown }) {
+function ActualRows({ rows, example }: { rows: Breakdown; example: boolean }) {
   return (
     <table className="home-breakdown">
       <caption>日別・案件別の請求実績</caption>
@@ -53,7 +54,7 @@ function ActualRows({ rows }: { rows: Breakdown }) {
       <tbody>{rows.map((row) => (
         <tr key={JSON.stringify([row.date, row.clientId, row.projectId])}>
           <td>{row.date}</td>
-          <td>{clientName(row.clientId)}・{projectName(row.projectId)}</td>
+          <td>{example ? clientName(row.clientId) : row.clientId ?? "取引先未割当"}・{example ? projectName(row.projectId) : row.projectId ?? "案件未割当"}</td>
           <td>{duration(row.seconds)}</td>
         </tr>
       ))}</tbody>
@@ -61,7 +62,9 @@ function ActualRows({ rows }: { rows: Breakdown }) {
   );
 }
 
-export function Details({ selection, onBack }: { selection: Selection; onBack: () => void }) {
+export function Details({ selection, summary, example, onBack }: {
+  selection: Selection; summary: HomeSummary; example: boolean; onBack: () => void;
+}) {
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   if (selection.kind === "candidate") return <CandidateDetail candidate={selection.candidate} onBack={onBack} />;
   if (selection.kind === "client") {
@@ -69,17 +72,18 @@ export function Details({ selection, onBack }: { selection: Selection; onBack: (
     return (
       <DetailPanel title={`${clientName}の案件内訳`} onBack={onBack}>
         <Header variant="h3">{contract.month} · 実績 {actual.seconds === null ? "取得できません" : duration(actual.seconds)}</Header>
-        {actual.breakdown && <ActualRows rows={actual.breakdown} />}
+        {actual.breakdown && <ActualRows rows={actual.breakdown} example={example} />}
       </DetailPanel>
     );
   }
 
   const period = summary.periods[selection.period];
   const isActual = selection.kind === "actual";
+  const seconds = isActual ? period.actual.seconds : period.candidates.seconds;
   return (
     <DetailPanel title={`${periods[selection.period]}の${isActual ? "実績内訳" : "未登録候補"}`} onBack={onBack}>
-      <p>合計 <strong>{duration(isActual ? period.actual.seconds : period.candidates.seconds)}</strong></p>
-      {isActual ? <ActualRows rows={period.actual.breakdown} /> : (
+      <p>合計 <strong>{seconds === null ? "取得できません" : duration(seconds)}</strong></p>
+      {isActual ? period.actual.breakdown && <ActualRows rows={period.actual.breakdown} example={example} /> : (
         <CandidateRows items={candidatesIn(selection.period)} onSelect={setCandidate} />
       )}
       {candidate && <CandidateDetail candidate={candidate} onBack={() => setCandidate(null)} />}

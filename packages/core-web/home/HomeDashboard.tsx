@@ -4,42 +4,48 @@ import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
 import Icon from "@cloudscape-design/components/icon";
 import { CandidateRows, Details, type Selection } from "./Details";
-import { candidatesIn, duration, periods, summary, type Client, type Period } from "./demo";
-import { demoMonth, demoWorkSource } from "../work/demo";
+import { candidatesIn, duration, summary as exampleSummary, type Client } from "./demo";
+import { ClientDetails } from "../work/WorkPage";
+import { periods, type HomeSummary, type Period, type PeriodSummary } from "./summary";
+import { demoWorkSource } from "../work/demo";
 import type { WorkSource } from "../work/contracts";
 import { useMonthlyWork } from "../work/useMonthlyWork";
 import { assessmentLabel } from "../work/assessment";
 import "./home.css";
 
-const defaultSource = demoWorkSource();
-const updatedAt = new Intl.DateTimeFormat("ja-JP", {
-  timeZone: summary.context.timeZone, dateStyle: "medium", timeStyle: "short",
-}).format(new Date(summary.context.asOf));
+export type { HomeSummary } from "./summary";
 
-function PeriodCard({ period, onSelect }: { period: Period; onSelect: (selection: Selection) => void }) {
+const defaultSource = demoWorkSource();
+
+function PeriodCard({ period, values, example, onSelect }: {
+  period: Period; values: PeriodSummary; example: boolean; onSelect: (selection: Selection) => void;
+}) {
   const baselineId = useId();
-  const { actual, baselineSeconds, candidates } = summary.periods[period];
+  const { actual, baselineSeconds, candidates } = values;
   const label = periods[period];
-  const percent = 100 * actual.seconds / baselineSeconds;
+  const percent = actual.seconds === null ? null : 100 * actual.seconds / baselineSeconds;
+  const actualLabel = actual.seconds === null ? "取得できません" : duration(actual.seconds);
+  const candidateLabel = candidates.seconds !== null ? duration(candidates.seconds)
+    : candidates.status === "unconnected" ? "未接続" : "取得できません";
   return (
     <section className="home-period" aria-label={label}>
       <h3>{label}</h3>
       <div className="home-metrics">
-        <button type="button" className="home-actual" aria-label={`${label}の実績 ${duration(actual.seconds)}`}
+        <button type="button" className="home-actual" aria-label={`${label}の実績 ${actualLabel}`}
           aria-describedby={baselineId}
           onClick={() => onSelect({ kind: "actual", period })}>
           <span>請求実績</span>
-          <strong>{duration(actual.seconds)}</strong>
+          <strong>{actualLabel}</strong>
           <span id={baselineId}>基準 {duration(baselineSeconds)}</span>
         </button>
-        <div className="home-rate" style={{ "--rate": `${Math.min(100, percent)}%` } as CSSProperties}>
+        {percent === null ? <span>稼働率 取得できません</span> : <div className="home-rate" style={{ "--rate": `${Math.min(100, percent)}%` } as CSSProperties}>
           <span>稼働率<strong>{percent.toLocaleString("ja-JP", { maximumFractionDigits: 1 })}%</strong></span>
-        </div>
+        </div>}
       </div>
-      <button type="button" className="home-row home-pending" aria-label={`${label}の未登録 ${duration(candidates.seconds)}`}
+      {example ? <button type="button" className="home-row home-pending" aria-label={`${label}の未登録 ${candidateLabel}`}
         onClick={() => onSelect({ kind: "candidates", period })}>
-        未登録 <strong>{duration(candidates.seconds)}</strong><Icon name="angle-right" />
-      </button>
+        未登録 <strong>{candidateLabel}</strong><Icon name="angle-right" />
+      </button> : <div className="home-pending home-candidate-total">未登録 <strong>{candidateLabel}</strong></div>}
     </section>
   );
 }
@@ -86,8 +92,6 @@ function ClientRow({ client, onSelect }: { client: Client; onSelect: () => void 
 }
 
 export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean; source?: WorkSource }) {
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const { data, failed, refresh } = useMonthlyWork(demo ? source : null, demoMonth);
   if (!demo) return (
     <section className="home-dashboard">
       <Container header={<Header variant="h1">稼働の概要</Header>}>
@@ -96,12 +100,28 @@ export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean;
       </Container>
     </section>
   );
-  const monthCandidates = candidatesIn("month");
+  return <Dashboard summary={exampleSummary} source={source} example />;
+}
+
+export function Dashboard({ summary, source, example = false }: {
+  summary: HomeSummary; source: WorkSource; example?: boolean;
+}) {
+  const month = summary.periods.month.startDate.slice(0, 7);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const { data, failed, refresh } = useMonthlyWork(source, month);
+  const selectedClient = selection?.kind === "client" && data?.clients.find(
+    row => row.contract.clientId === selection.client.contract.clientId);
+  const monthCandidates = example ? candidatesIn("month") : [];
+  const workUrl = example ? "?demo&view=work" : `/demo?view=work&month=${encodeURIComponent(month)}`;
+  const title = example ? "ブラウザー内デモ" : "一時 DB のデモ";
+  const updatedAt = new Intl.DateTimeFormat("ja-JP", {
+    timeZone: summary.context.timeZone, dateStyle: "medium", timeStyle: "short",
+  }).format(new Date(summary.context.asOf));
 
   return (
     <div className="home-dashboard">
-      <Header variant="h1" description={`デモ · 更新 ${updatedAt}（日本時間）`}
-        actions={<button type="button" className="home-review" onClick={() => setSelection({ kind: "candidates", period: "month" })}>
+      <Header variant="h1" description={`${title} · 更新 ${updatedAt}（${summary.context.timeZone === "Asia/Tokyo" ? "日本時間" : summary.context.timeZone}）`}
+        actions={example && <button type="button" className="home-review" onClick={() => setSelection({ kind: "candidates", period: "month" })}>
           未登録を確認（{monthCandidates.length}件）<Icon name="arrow-right" />
         </button>}>
         稼働の概要
@@ -109,14 +129,15 @@ export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean;
       <Container header={<Header variant="h2">稼働時間</Header>}>
         <div className="home-periods">
           {(["today", "week", "month"] as const).map((period) => (
-            <PeriodCard key={period} period={period} onSelect={setSelection} />
+            <PeriodCard key={period} period={period} values={summary.periods[period]} example={example} onSelect={setSelection} />
           ))}
         </div>
       </Container>
-      <div className="home-lower">
-        <Container header={<Header variant="h2" description={`${demoMonth} · 契約のデモ例`}>クライアント別の稼働上限</Header>}>
-          {failed ? <p>月別契約を取得できません。<Button onClick={refresh}>再試行</Button></p>
-            : !data ? <p role="status">月別契約を読み込み中</p> : (
+      <div className={example ? "home-lower" : undefined}>
+        <Container header={<Header variant="h2" description={`${month} · 契約のデモ例`}>クライアント別の稼働上限</Header>}>
+          {failed && <p role="alert">月別契約を取得できません。{data && "前回取得した内容を表示しています。"}
+            <Button onClick={refresh}>再試行</Button></p>}
+          {!data ? !failed && <p role="status">月別契約を読み込み中</p> : (
               <ul className="home-list">
                 {data.clients.map((client) => (
                   <ClientRow key={client.contract.clientId} client={client}
@@ -125,13 +146,17 @@ export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean;
               </ul>
             )}
         </Container>
-        <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
+        {example && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
           <CandidateRows items={monthCandidates.slice(0, 3)}
             onSelect={(candidate) => setSelection({ kind: "candidate", candidate })} />
-        </Container>
+        </Container>}
       </div>
-      <div><Button href="?demo&view=work">稼働一覧を開く</Button></div>
-      {selection && <Details selection={selection} onBack={() => setSelection(null)} />}
+      <div><Button href={workUrl}>稼働一覧を開く</Button>{" "}
+        {!example && <Button href={workUrl + "&filter=adjust"}>要調整を開く</Button>}
+      </div>
+      {!example && selectedClient ? <ClientDetails client={selectedClient} source={source} readFailed={failed}
+        onBack={() => setSelection(null)} onRefresh={refresh} onSave={refresh} />
+        : selection && <Details selection={selection} summary={summary} example={example} onBack={() => setSelection(null)} />}
     </div>
   );
 }

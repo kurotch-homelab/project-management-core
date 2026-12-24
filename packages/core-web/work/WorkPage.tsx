@@ -46,7 +46,7 @@ function Metrics({ client }: { client: ClientWork }) {
   );
 }
 
-function ClientDetails({ client, source, readFailed, onBack, onRefresh, onSave }: {
+export function ClientDetails({ client, source, readFailed, onBack, onRefresh, onSave }: {
   client: ClientWork; source: WorkSource; readFailed: boolean; onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
 }) {
   const [editing, setEditing] = useState<ClientWork | null>(null);
@@ -132,22 +132,34 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
   );
 }
 
-export function WorkPage({ source, initialMonth, demo }: {
-  source: WorkSource; initialMonth: string; demo?: "normal" | "states";
+export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo }: {
+  source: WorkSource; initialMonth: string; initialAdjustOnly?: boolean; demo?: "normal" | "states" | "http";
 }) {
   const [month, setMonth] = useState(initialMonth);
-  const [adjustOnly, setAdjustOnly] = useState(false);
+  const [adjustOnly, setAdjustOnly] = useState(initialAdjustOnly);
+  function updateFilter(nextMonth: string, nextAdjustOnly: boolean) {
+    setMonth(nextMonth);
+    setAdjustOnly(nextAdjustOnly);
+    if (demo === "http") {
+      const url = new URL(location.href);
+      url.searchParams.set("month", nextMonth);
+      if (nextAdjustOnly) url.searchParams.set("filter", "adjust");
+      else url.searchParams.delete("filter");
+      history.replaceState(null, "", url);
+    }
+  }
+
   return (
     <section className="home-dashboard work-dashboard">
-      <Header variant="h1" description={demo && "デモ · 架空の実績と見込みを表示します。契約の変更はこのブラウザーに保存します。"}
-        actions={<Button href={demo ? "?demo" : "/"}>ホームに戻る</Button>}>稼働一覧</Header>
+      <Header variant="h1" description={demo === "http" ? "デモ · 契約の変更は一時データベースに保存します。" : demo && "デモ · 架空の実績と見込みを表示します。契約の変更はこのブラウザーに保存します。"}
+        actions={<Button href={demo === "http" ? "/demo" : demo ? "?demo" : "/"}>ホームに戻る</Button>}>稼働一覧</Header>
       <div className="work-toolbar">
         <label className="work-control">対象月<input type="month" required value={month}
-          onChange={(event) => { if (event.target.validity.valid) setMonth(event.target.value); }} /></label>
-        <Checkbox checked={adjustOnly} onChange={({ detail }) => setAdjustOnly(detail.checked)}>要調整</Checkbox>
+          onChange={(event) => { if (event.target.validity.valid) updateFilter(event.target.value, adjustOnly); }} /></label>
+        <Checkbox checked={adjustOnly} onChange={({ detail }) => updateFilter(month, detail.checked)}>要調整</Checkbox>
       </div>
       <MonthList key={month} month={month} adjustOnly={adjustOnly} source={source} />
-      {demo && <div><Button href={demo === "states" ? "?demo&view=work" : "?demo&view=work&sample=states"}>
+      {(demo === "states" || demo === "normal") && <div><Button href={demo === "states" ? "?demo&view=work" : "?demo&view=work&sample=states"}>
         {demo === "states" ? "通常のデモに戻る" : "予測準備中・取得失敗のデモを見る"}
       </Button></div>}
     </section>

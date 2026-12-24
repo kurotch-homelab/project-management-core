@@ -12,6 +12,11 @@ async function newPage(t, browser, origin, width, colorScheme) {
   context.setDefaultTimeout(8000);
   t.after(() => context.close());
   const external = [];
+  const summaryRequests = [];
+  context.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/v1/")) summaryRequests.push(request.url());
+  });
+  t.after(() => assert.deepEqual(summaryRequests, []));
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
@@ -40,6 +45,7 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
       const page = await newPage(t, browser, origin, width, colorScheme);
       await page.clock.install();
 
+      assert.equal((await page.request.get(origin + "/demo?view=work&month=2025-12")).status(), 404);
       await page.goto(origin);
       const table = page.getByRole("table", { name: "サービスの状態" });
       const row = table.getByRole("row", { name: /本体 API/ });

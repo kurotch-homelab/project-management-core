@@ -4,6 +4,7 @@ import "@cloudscape-design/global-styles/index.css";
 import { ServiceStatus } from "@project-management/core-web";
 import { HomeDashboard } from "@project-management/core-web/home";
 import { demoMonth, demoWorkSource, WorkPage } from "@project-management/core-web/work";
+import { HttpDemo } from "./HttpDemo";
 import "./styles.css";
 
 const colorScheme = matchMedia("(prefers-color-scheme: dark)");
@@ -18,12 +19,18 @@ const demo = params.has("demo");
 const work = demo && params.get("view") === "work";
 const stateExample = work && params.get("sample") === "states";
 
+function Content() {
+  if (location.pathname === "/demo") return <HttpDemo params={params} />;
+  if (work) return <WorkPage source={demoWorkSource(stateExample)} initialMonth={demoMonth}
+    demo={stateExample ? "states" : "normal"} />;
+  return <HomeDashboard demo={demo} />;
+}
+
 createRoot(document.getElementById("root")!).render(
   <>
     <header className="app-header">案件管理システム</header>
     <main>
-      {work ? <WorkPage source={demoWorkSource(stateExample)} initialMonth={demoMonth} demo={stateExample ? "states" : "normal"} />
-        : <HomeDashboard demo={demo} />}
+      <Content />
       <ServiceStatus />
     </main>
   </>,
