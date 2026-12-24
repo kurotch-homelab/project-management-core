@@ -82,6 +82,74 @@ paths:
           description: JSON 以外のリクエスト
         '503':
           description: 本人の所属確認または保存に失敗
+  /v1/mcp-settings:
+    get:
+      operationId: getMcpSettings
+      responses:
+        '200':
+          description: 本人の現在の接続先・組織・所属に保存された許可一覧
+          headers:
+            ETag: { required: true, schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: 接続設定が変更された }
+        '503': { description: 接続か保存先を確認できない }
+    put:
+      operationId: changeMcpPermissions
+      parameters:
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpChange' }
+      responses:
+        '201':
+          description: 新しい接続。トークンはこの応答だけで表示する
+          headers:
+            ETag: { required: true, schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpToken' }
+        '204': { description: 設定を変更した }
+        '400': { description: 入力または許可範囲が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 接続または設定の版を再確認する }
+        '413': { description: 入力が大きすぎる }
+        '415': { description: JSON が必要 }
+        '503': { description: 接続か保存先を確認できない }
+  /mcp:
+    post:
+      operationId: readMcp
+      summary: Streamable HTTP による読み取り専用 MCP
+      security: [{ mcpToken: [] }]
+      parameters:
+        - name: MCP-Protocol-Version
+          in: header
+          description: 初期化後の要求で必須
+          schema: { const: '2025-06-18' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpRequest' }
+      responses:
+        '200':
+          description: 初期化、ツール一覧、集計結果または JSON-RPC エラー
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpReply' }
+        '202': { description: 通知を受理 }
+        '400': { description: 要求形式またはプロトコル版が不正 }
+        '401': { description: 有効な接続トークンが必要 }
+        '403': { description: オリジンまたは現在の許可範囲が一致しない }
+        '406': { description: JSON とイベントストリームの受理指定が必要 }
+        '413': { description: 入力が大きすぎる }
+        '415': { description: JSON が必要 }
+        '503': { description: 接続か保存先を確認できない }
   /v1/candidates:
     get:
       operationId: getOwnerCandidates
@@ -147,9 +215,10 @@ paths:
       operationId: getTimeSummary
       summary: 同じ集計時点の今日・今週・今月を読む
       parameters:
+        - { name: clientId, in: query, required: false, description: 取引先で絞る。同名のパラメーターを繰り返して複数指定できる, schema: { type: array, items: { type: string } } }
         - name: include
           in: query
-          description: candidates を指定すると、同じ登録済み記録と端末受領分による本人用の候補詳細を返す。取得できない場合の candidateReport は null。
+          description: candidates を指定すると、同じ登録済み記録と端末受領分による本人用の候補詳細を返す。取引先を絞った応答では候補詳細を省略する。取得できない場合の candidateReport は null。
           schema: { type: string, enum: [candidates] }
       responses:
         '409': { description: 読み取り中に接続設定が変わったため再取得が必要 }
@@ -173,6 +242,7 @@ paths:
       operationId: getMonthlyContracts
       summary: 対象月のクライアント別実績、契約条件、月末見込みを読む
       parameters:
+        - { name: clientId, in: query, required: false, description: 取引先で絞る。同名のパラメーターを繰り返して複数指定できる, schema: { type: array, items: { type: string } } }
         - name: month
           in: query
           required: true
@@ -443,11 +513,19 @@ components:
     ExtensionId: { name: extensionId, in: path, required: true, schema: { type: string } }
     ExtensionView: { name: Extension-View-Scope, in: header, required: true, schema: { type: string } }
   securitySchemes:
+    mcpToken: { type: http, scheme: bearer }
     ownerSession:
       type: apiKey
       in: cookie
       name: __Host-owner
   schemas:
+    McpSettings: { $ref: './mcp.schema.json#/$defs/Settings' }
+    McpChange: { $ref: './mcp.schema.json#/$defs/Change' }
+    McpToken: { $ref: './mcp.schema.json#/$defs/Token' }
+    McpRequest: { $ref: './mcp.schema.json#/$defs/Request' }
+    McpReply: { $ref: './mcp.schema.json#/$defs/Reply' }
+    McpSummary: { $ref: './mcp.schema.json#/$defs/Summary' }
+    McpForecast: { $ref: './mcp.schema.json#/$defs/Forecast' }
     CandidateReport:
       $ref: ./candidate-report.schema.json
     MailPreferences: { $ref: ./mail-preferences.schema.json }

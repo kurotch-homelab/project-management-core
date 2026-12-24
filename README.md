@@ -34,6 +34,8 @@ curl -i http://127.0.0.1:3000/api/health
 
 通常起動では本人の「接続設定」からクライアント別の拡張設定を確認できます。導入時の DB と許可範囲、合成データによる検証方法は[クライアント別の拡張機能](packages/core-server/extensions/README.md)を参照してください。
 
+「接続設定」→「MCP連携」から、アプリごとに閲覧できる取引先と別名を設定できます。[初期設定・利用手順・検証方法](packages/core-server/mcp/README.md)を参照してください。
+
 「接続設定」→「メール」で前週・前月のサマリーを個別に切り替えられます。[メール設定と模擬配送の検証](packages/core-server/mail/README.md)
 
 ### 拡張 API のデモ

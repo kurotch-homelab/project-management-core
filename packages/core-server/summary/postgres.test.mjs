@@ -36,8 +36,14 @@ async function get(url, path, init) {
   return res.json();
 }
 
+async function checkMcpBoundary(url, status) {
+  assert.equal((await fetch(url("/v1/mcp-settings"))).status, status);
+  assert.equal((await fetch(url("/mcp"), { method: "POST" })).status, status);
+}
+
 test("normal startup serves the Web and health without enabling the demo API", async t => {
   const url = await server(t);
+  await checkMcpBoundary(url, 401);
   assert.equal(await (await fetch(url("/api/health"))).text(), "ok");
   assert.equal((await fetch(url("/"))).status, 200);
   const projects = await fetch(url("/v1/projects?demo=1"));
@@ -53,6 +59,7 @@ test("only explicit extension startup registers the example and serves no owner 
     'api {"actualSeconds":100800}', "job a 2025-12 の確認完了"];
   for (const projects of [false, true]) {
     const url = await server(t, { args: ["--extension-example"], projects, startupLines });
+    await checkMcpBoundary(url, 404);
     assert.equal(await (await fetch(url("/api/health"))).text(), "ok");
     const home = await fetch(url("/"));
     assert.equal(home.status, 200);
@@ -67,6 +74,7 @@ test("only explicit extension startup registers the example and serves no owner 
 
 test("the standalone projects demo enables its own API without a database", async t => {
   const url = await server(t, { projects: true });
+  await checkMcpBoundary(url, 404);
   assert.equal((await fetch(url("/v1/extensions"))).status, 404);
   assert.deepEqual(await get(url, "/v1/projects"), await example("projects/directory"));
   assert.equal((await fetch(url("/v1/time-summary"))).status, 404);
@@ -76,6 +84,7 @@ test("the standalone projects demo enables its own API without a database", asyn
 test("two demo servers share versioned contracts in the disposable database", async t => {
   const args = ["--demo", process.env.PGHOST];
   const url = await server(t, { args });
+  await checkMcpBoundary(url, 404);
   const projects = await fetch(url("/v1/projects"));
   assert.equal(projects.status, 503);
   assert.deepEqual(await projects.json(), { code: "unconnected" });

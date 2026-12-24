@@ -36,40 +36,7 @@
           "actual": {"$ref": "./common.schema.json#/$defs/Actual"},
           "neededToMinimumSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]},
           "remainingToMaximumSeconds": {"type": ["integer", "null"]},
-          "forecast": {
-            "oneOf": [
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["status", "seconds", "differenceSeconds"],
-                "properties": {
-                  "status": {"type": "string", "enum": ["belowMinimum", "aboveMaximum"]},
-                  "seconds": {"$ref": "./common.schema.json#/$defs/Seconds"},
-                  "differenceSeconds": {"type": "integer", "minimum": 1}
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["status", "seconds", "differenceSeconds"],
-                "properties": {
-                  "status": {"type": "string", "enum": ["within", "noLimits"]},
-                  "seconds": {"$ref": "./common.schema.json#/$defs/Seconds"},
-                  "differenceSeconds": {"const": 0}
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["status", "seconds", "differenceSeconds"],
-                "properties": {
-                  "status": {"type": "string", "enum": ["preparing", "unavailable", "pastMonth"]},
-                  "seconds": {"type": "null"},
-                  "differenceSeconds": {"type": "null"}
-                }
-              }
-            ]
-          }
+          "forecast": {"$ref": "./common.schema.json#/$defs/ForecastAssessment"}
         }
       }
     }

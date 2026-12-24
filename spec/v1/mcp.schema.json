@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Alias": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]+$"},
+    "AllowedClient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientId", "alias"],
+      "properties": {"clientId": {"$ref": "./common.schema.json#/$defs/Id"}, "alias": {"$ref": "#/$defs/Alias"}}
+    },
+    "Connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "clients"],
+      "properties": {
+        "id": {"type": "string", "format": "uuid"},
+        "name": {"$ref": "#/$defs/Alias"},
+        "clients": {"type": "array", "items": {"$ref": "#/$defs/AllowedClient"}, "minItems": 1, "maxItems": 100}
+      }
+    },
+    "Settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "clients", "connections"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "clients": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name"],
+            "properties": {"id": {"$ref": "./common.schema.json#/$defs/Id"}, "name": {"type": "string"}}
+          }
+        },
+        "connections": {"type": "array", "items": {"$ref": "#/$defs/Connection"}}
+      }
+    },
+    "Change": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {"enabled": {"type": "boolean"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["revoke"],
+          "properties": {"revoke": {"type": "string", "format": "uuid"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "clients"],
+          "properties": {
+            "id": {"type": "string", "format": "uuid"},
+            "name": {"$ref": "#/$defs/Alias"},
+            "clients": {"type": "array", "items": {"$ref": "#/$defs/AllowedClient"}, "minItems": 1, "maxItems": 100}
+          }
+        }
+      ]
+    },
+    "Token": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token"],
+      "properties": {"token": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}}
+    },
+    "Summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "aliases",
+        "asOf",
+        "period",
+        "startDate",
+        "endDateExclusive",
+        "actualSeconds",
+        "candidates",
+        "baselineSeconds",
+        "utilizationPercent"
+      ],
+      "properties": {
+        "aliases": {"type": "array", "items": {"$ref": "#/$defs/Alias"}, "minItems": 1},
+        "asOf": {"$ref": "./common.schema.json#/$defs/Instant"},
+        "period": {"enum": ["today", "week", "month"]},
+        "startDate": {"$ref": "./common.schema.json#/$defs/Date"},
+        "endDateExclusive": {"$ref": "./common.schema.json#/$defs/Date"},
+        "actualSeconds": {"type": ["integer", "null"], "minimum": 0},
+        "candidates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds"],
+          "properties": {"status": {"enum": ["unconnected", "unavailable", "unattributed"]}, "seconds": {"type": "null"}}
+        },
+        "baselineSeconds": {"type": "integer", "minimum": 1},
+        "utilizationPercent": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "Forecast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alias",
+        "asOf",
+        "month",
+        "actualSeconds",
+        "minimumSeconds",
+        "maximumSeconds",
+        "neededToMinimumSeconds",
+        "remainingToMaximumSeconds",
+        "forecast"
+      ],
+      "properties": {
+        "alias": {"$ref": "#/$defs/Alias"},
+        "asOf": {"$ref": "./common.schema.json#/$defs/Instant"},
+        "month": {"$ref": "./common.schema.json#/$defs/Month"},
+        "actualSeconds": {"type": ["integer", "null"], "minimum": 0},
+        "minimumSeconds": {"type": ["integer", "null"], "minimum": 0},
+        "maximumSeconds": {"type": ["integer", "null"], "minimum": 0},
+        "neededToMinimumSeconds": {"type": ["integer", "null"], "minimum": 0},
+        "remainingToMaximumSeconds": {"type": ["integer", "null"]},
+        "forecast": {"$ref": "./common.schema.json#/$defs/ForecastAssessment"}
+      }
+    },
+    "Call": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "arguments"],
+          "properties": {
+            "name": {"const": "get_work_summary"},
+            "arguments": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["period"],
+              "properties": {"period": {"enum": ["today", "week", "month"]}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "arguments"],
+          "properties": {
+            "name": {"const": "get_client_forecast"},
+            "arguments": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["alias"],
+              "properties": {"alias": {"$ref": "#/$defs/Alias"}}
+            }
+          }
+        }
+      ]
+    },
+    "Request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["jsonrpc", "id", "method", "params"],
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"anyOf": [{"type": "string"},{"type": "integer"}]},
+            "method": {"const": "initialize"},
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["protocolVersion", "capabilities", "clientInfo"],
+              "properties": {
+                "protocolVersion": {"type": "string"},
+                "capabilities": {"type": "object"},
+                "clientInfo": {"type": "object"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["jsonrpc", "method"],
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "method": {"const": "notifications/initialized"},
+            "params": {"type": "object"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["jsonrpc", "id", "method"],
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"anyOf": [{"type": "string"},{"type": "integer"}]},
+            "method": {"enum": ["ping", "tools/list"]},
+            "params": {"type": "object"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["jsonrpc", "id", "method", "params"],
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"anyOf": [{"type": "string"},{"type": "integer"}]},
+            "method": {"const": "tools/call"},
+            "params": {"$ref": "#/$defs/Call"}
+          }
+        }
+      ]
+    },
+    "Result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "structuredContent"],
+      "properties": {
+        "content": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "text"],
+            "properties": {"type": {"const": "text"}, "text": {"type": "string"}}
+          }
+        },
+        "structuredContent": {"oneOf": [{"$ref": "#/$defs/Summary"},{"$ref": "#/$defs/Forecast"}]}
+      }
+    },
+    "Reply": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["jsonrpc", "id", "error"],
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"anyOf": [{"type": "string"},{"type": "integer"}]},
+            "error": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "message"],
+              "properties": {"code": {"type": "integer"}, "message": {"type": "string"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["jsonrpc", "id", "result"],
+          "properties": {
+            "jsonrpc": {"const": "2.0"},
+            "id": {"anyOf": [{"type": "string"},{"type": "integer"}]},
+            "result": {
+              "oneOf": [
+                {"$ref": "#/$defs/Result"},
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["tools"],
+                  "properties": {"tools": {"type": "array", "items": {"type": "object"}}}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["protocolVersion", "capabilities", "serverInfo"],
+                  "properties": {
+                    "protocolVersion": {"type": "string"},
+                    "capabilities": {"type": "object"},
+                    "serverInfo": {"type": "object"}
+                  }
+                },
+                {"type": "object", "additionalProperties": false, "properties": {}}
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

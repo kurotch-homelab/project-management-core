@@ -31,9 +31,20 @@ export async function projectFixture(t, extensions, database = new URL("postgres
     await settings.goto(origin + "/?view=settings");
     await settings.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
     await settings.getByRole("combobox").waitFor();
-    const put = (path, data, headers = {}) => context.request.put(origin + path, { data, headers: { Origin: origin, ...headers } });
+    // API setup can include several membership reads and a database write.
+    // Keep its deadline independent of the browser's interaction timeout.
+    async function request(method, path, options = {}) {
+      try {
+        return await context.request.fetch(origin + path, { method, timeout: 20_000, ...options });
+      } catch (error) {
+        // Playwright request errors contain the authenticated request headers.
+        const reason = error.name === "TimeoutError" ? "timed out" : "failed";
+        throw new Error(method + " " + new URL(path, origin).pathname + " " + reason);
+      }
+    }
+    const put = (path, data, headers = {}) => request("PUT", path, { data, headers: { Origin: origin, ...headers } });
     const select = async organizationId => assert.equal((await put("/v1/settings", { organizationId })).status(), 200);
-    const get = path => context.request.get(origin + path);
+    const get = path => request("GET", path);
     return { context, settings, select, put, get };
   }
   return { ...fixture, session, restart, database };
