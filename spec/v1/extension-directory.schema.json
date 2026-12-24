@@ -45,7 +45,7 @@
           "extensionId": { "$ref": "./common.schema.json#/$defs/Id" },
           "month": { "$ref": "./common.schema.json#/$defs/Month" },
           "surface": { "type": "string", "enum": ["screen", "api", "job"] },
-          "state": { "type": "string", "enum": ["queued", "completed", "denied", "failed"] }
+          "state": { "type": "string", "enum": ["queued", "running", "completed", "denied", "failed"] }
         }
       }
     }

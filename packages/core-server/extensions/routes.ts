@@ -68,8 +68,8 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
   });
 
   async function target(c: Context) {
-    if (!configuration?.installed.length) throw new HTTPException(404);
     const extensionId = c.req.param("extensionId")!;
+    if (!configuration?.installed.some(({ extension }) => extension.id === extensionId)) throw new HTTPException(404);
     const client = await clientSession(c, c.req.param("clientId"));
     const extension = client?.registry.entries.get(extensionId);
     if (!client || !extension) throw new HTTPException(404);
@@ -90,7 +90,7 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
   async function run(c: Context, operation: ExtensionOperation) {
     const client = await target(c);
     const result = await client.store.run(client.key, operation, client.check, client.extension.permits,
-      (month, surface) => client.registry.invoke(client.key.extensionId, surface, month, client.check));
+      (month, surface, authorize) => client.registry.invoke(client.key.extensionId, surface, month, authorize));
     client.check();
     return result.status === 200 ? c.json(result.body) : c.body(null, result.status);
   }
@@ -102,7 +102,11 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
   app.post(`${path}/:month/:surface` as const, c => {
     const { month, surface } = c.req.param();
     if (!isContractMonth(month) || (surface !== "screen" && surface !== "api" && surface !== "job")) return c.body(null, 400);
-    return run(c, { month, surface });
+    const version = c.req.header("Extension-Setting-Version");
+    if (version !== undefined && (!/^(0|[1-9][0-9]{0,9})$/.test(version) || Number(version) > 2147483647)) {
+      return c.body(null, 400);
+    }
+    return run(c, { month, surface, version: version === undefined ? undefined : Number(version) });
   });
   return app;
 }

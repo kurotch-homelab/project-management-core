@@ -100,8 +100,22 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
     }
   }
   assert.equal((await request(base + "?clientId=unknown")).status, 404);
-  assert.equal((await toggle(true, 0, a, item(clientId, "absent"))).status, 404);
-  assert.equal((await operation("api", a, item(clientId, "absent"))).status, 404);
+  await t.test("an uninstalled ID is rejected before catalog, monthly data and handler access", async () => {
+    const absent = item(clientId, "absent");
+    const counts = () => [upstream.reads.length, reads.length, calls.length];
+    const before = counts();
+    const missingJob = "00000000-0000-4000-8000-000000000010";
+    assert.equal((await operation("api", { ...a, Cookie: "" }, absent)).status, 401);
+    assert.equal((await operation("api", { ...a, Origin: "https://elsewhere.example" }, absent)).status, 403);
+    for (const offline of [false, true]) {
+      upstream.fail = offline;
+      assert.equal((await toggle(true, 0, a, absent)).status, 404);
+      for (const surface of ["screen", "api", "job"]) assert.equal((await operation(surface, a, absent)).status, 404);
+      assert.equal((await start(missingJob, a, absent)).status, 404);
+      assert.deepEqual(counts(), before);
+    }
+    upstream.fail = false;
+  });
   assert.equal((await toggle(true, 0, a, item(secondClient))).status, 409);
   assert.equal((await request(item(), "PUT", { enabled: true, version: 0, name: "inject" }, a)).status, 400);
   for (const surface of ["screen", "api", "job"]) assert.equal((await operation(surface, a)).status, 403);
@@ -112,8 +126,15 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   assert.equal((await operation("api", a, item(), "2026-01")).status, 403);
   assert.deepEqual([reads, calls], [[], []]);
   assert.equal((await directory()).extensions[1].enabled, false);
+  for (const invalid of ["", "-1", "1.5", "01", "2147483648"]) {
+    assert.equal((await operation("screen", { ...a, "Extension-Setting-Version": invalid })).status, 400);
+  }
+  const beforeConflict = (await directory()).history;
+  assert.equal((await operation("screen", { ...a, "Extension-Setting-Version": "0" })).status, 409);
+  assert.deepEqual((await directory()).history, beforeConflict);
+  assert.deepEqual([reads, calls], [[], []]);
   for (const surface of ["screen", "api"]) {
-    const response = await operation(surface, a);
+    const response = await operation(surface, { ...a, "Extension-Setting-Version": "1" });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).text, "実績 60 秒");
   }
@@ -155,6 +176,76 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   assert.equal(calls.length, 3);
   await select(organization);
   config.readMonth = original;
+  await t.test("job dispatch rechecks access after awaiting its monthly data", async () => {
+    const view = await directory();
+    const { id } = await (await operation("job", view.headers)).json();
+    const before = calls.length;
+    const reading = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    config.readMonth = async (...args) => { reading.resolve(); await release.promise; return original(...args); };
+    const pending = start(id, view.headers);
+    try {
+      await reading.promise;
+      await select(otherOrganization);
+    } finally {
+      release.resolve();
+      config.readMonth = original;
+    }
+    assert.equal((await pending).status, 409);
+    assert.equal(calls.length, before);
+    assert.deepEqual((await directory()).history, []);
+    await select(organization);
+    const current = await directory();
+    assert.equal(current.history.find(entry => entry.id === id).state, "denied");
+    assert.equal((await start(id, current.headers)).status, 409);
+  });
+
+  const handlers = config.installed[0].extension.handlers;
+  const jobHandler = handlers.job;
+  for (const change of ["save organization", "switch organization", "logout", "handler failure"]) {
+    await t.test(`job claim survives ${change} while the handler is active`, async () => {
+      const view = await directory();
+      const { id } = await (await operation("job", view.headers)).json();
+      const before = calls.length;
+      const entered = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      handlers.job = async context => {
+        const result = jobHandler(context);
+        entered.resolve();
+        await release.promise;
+        if (change === "handler failure") throw new Error("Example job failed");
+        return result;
+      };
+      const pending = start(id, view.headers);
+      try {
+        await entered.promise;
+        assert.equal((await directory()).history.find(entry => entry.id === id).state, "running");
+        assert.equal((await start(id, view.headers)).status, 409);
+        if (change === "logout") {
+          assert.equal((await request("/auth/logout", "POST")).status, 204);
+        } else if (change !== "handler failure") {
+          await select(change === "switch organization" ? otherOrganization : organization);
+        }
+      } finally {
+        release.resolve();
+        handlers.job = jobHandler;
+      }
+      const response = await pending;
+      assert.equal(response.status, change === "logout" ? 401 : change === "handler failure" ? 503 : 409);
+      assert.doesNotMatch(await response.text(), /実績|60 秒/);
+      if (change === "logout") {
+        assert.equal((await request(base)).status, 401);
+        await login();
+      } else if (change === "switch organization") {
+        assert.deepEqual((await directory()).history, []);
+        await select(organization);
+      }
+      const current = await directory();
+      assert.equal(current.history.find(entry => entry.id === id).state, change === "handler failure" ? "failed" : "completed");
+      assert.equal((await start(id, current.headers)).status, 409);
+      assert.equal(calls.length, before + 1);
+    });
+  }
   const survivingJob = await (await operation("job", (await directory()).headers)).json();
   const retained = await directory();
   assert.ok(retained.history.some(entry => entry.state === "failed"));

@@ -12,7 +12,7 @@ type View = ExtensionDirectory & { stamp: string | null };
 type Item = View["extensions"][number];
 type Detail = { id: string; month: string; text: string; stamp: string; version: number };
 const endpoint = "/v1/extensions";
-const states = { queued: "予約済み", completed: "完了", denied: "拒否", failed: "失敗" };
+const states = { queued: "予約済み", running: "開始済み", completed: "完了", denied: "拒否", failed: "失敗" };
 const surfaces = { screen: "画面", api: "API", job: "ジョブ" };
 
 export function ClientExtensions() {
@@ -63,8 +63,12 @@ export function ClientExtensions() {
       ready.current = true;
       setView({ ...data, stamp });
       setMessage(note);
-      if (result && result.stamp === stamp && data.extensions.some(item => item.id === result.id &&
-        item.enabled && item.version === result.version && item.screenMonths.includes(result.month))) setDetail(result);
+      if (result && result.stamp === stamp) {
+        const current = data.extensions.some(item => item.id === result.id && item.enabled &&
+          item.version === result.version && item.screenMonths.includes(result.month));
+        if (current) setDetail(result);
+        else setMessage("操作は完了しました。設定が変わったため、結果を表示できません。");
+      }
     } catch {
       if (!controller.signal.aborted) setMessage("拡張機能の設定を取得できません。");
     } finally {
@@ -109,7 +113,8 @@ export function ClientExtensions() {
     try {
       const headers = { "Extension-View-Scope": stamp, "Content-Type": "application/json" };
       const response = month
-        ? await fetch(url + "/" + month + "/screen", { method: "POST", headers, signal: controller.signal })
+        ? await fetch(url + "/" + month + "/screen", { method: "POST", signal: controller.signal,
+            headers: { ...headers, "Extension-Setting-Version": String(item.version) } })
         : await fetch(url, { method: "PUT", headers, signal: controller.signal,
           body: JSON.stringify({ enabled: !item.enabled, version: item.version }) });
       if (controller.signal.aborted) return;

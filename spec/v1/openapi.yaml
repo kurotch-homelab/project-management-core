@@ -286,6 +286,11 @@ paths:
         - { $ref: '#/components/parameters/ExtensionView' }
         - { name: month, in: path, required: true, schema: { $ref: './common.schema.json#/$defs/Month' } }
         - { name: surface, in: path, required: true, schema: { type: string, enum: [screen, api, job] } }
+        - name: Extension-Setting-Version
+          in: header
+          description: 画面は表示した拡張の設定版を送る。指定時に版が異なれば 409 となり、読み取り・実行・予約を開始しない。
+          schema: { type: integer, minimum: 0, maximum: 2147483647 }
+          example: 1
       responses:
         '200': { $ref: '#/components/responses/ExtensionResult' }
         '400': { description: 入力が不正 }
@@ -297,7 +302,7 @@ paths:
   /v1/extensions/{clientId}/{extensionId}/jobs/{jobId}/start:
     post:
       operationId: startClientExtensionJob
-      summary: 予約の会社・版・月の許可を再確認してジョブを一度だけ開始する
+      summary: 未開始の予約を確保し、会社・設定版・月の許可を再確認してジョブを実行する
       parameters:
         - { $ref: '#/components/parameters/ExtensionClient' }
         - { $ref: '#/components/parameters/ExtensionId' }

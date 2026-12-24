@@ -6,7 +6,7 @@ import { clientId, organization, otherOrganization } from "../packages/core-serv
 import { exampleExtensions, month, secondClient } from "../packages/core-server/test/extension-fixture.mjs";
 
 test("client extension settings work by keyboard in the owner app", async t => {
-  const { config } = exampleExtensions();
+  const { config, reads, calls } = exampleExtensions();
   const fixture = await projectFixture(t, config);
   fixture.upstream.clients.push({ id: secondClient, name: "Example B", is_archived: false });
   const endpoint = "/v1/extensions";
@@ -75,9 +75,34 @@ test("client extension settings work by keyboard in the owner app", async t => {
       await client.selectOption(clientId);
       await open.waitFor();
       const view = await owner.get(endpoint + "?clientId=" + clientId);
-      const row = (await view.json()).extensions[0];
-      assert.equal((await owner.put(endpoint + "/" + clientId + "/" + row.id, { enabled: false, version: row.version },
-        { "Extension-View-Scope": view.headers()["extension-view-scope"] })).status(), 204);
+      const snapshot = await view.json();
+      const row = snapshot.extensions[0];
+      const itemPath = endpoint + "/" + clientId + "/" + row.id;
+      const headers = { "Extension-View-Scope": view.headers()["extension-view-scope"] };
+      const change = (enabled, version) => owner.put(itemPath, { enabled, version }, headers);
+      assert.equal((await change(false, row.version)).status(), 204);
+      assert.equal((await change(true, row.version + 1)).status(), 204);
+      const before = [reads.length, calls.length];
+      const stale = page.waitForResponse(r => r.url().endsWith("/" + month + "/screen"));
+      await open.press("Enter");
+      assert.equal((await stale).status(), 409);
+      await page.getByText("設定が変更されました。現在の設定を確認してください。").waitFor();
+      assert.deepEqual([reads.length, calls.length], before);
+      assert.deepEqual((await (await owner.get(endpoint + "?clientId=" + clientId)).json()).history, snapshot.history);
+      assert.equal(await page.getByText("実績 60 秒", { exact: true }).count(), 0);
+      await open.press("Enter");
+      await page.getByText("実績 60 秒", { exact: true }).waitFor();
+      assert.deepEqual([reads.length, calls.length], before.map(n => n + 1));
+      const delayed = await holdResponse(page, fixture.origin + itemPath + "/" + month + "/screen", "POST");
+      await open.press("Enter");
+      assert.equal(await delayed.captured, 200);
+      assert.equal((await change(false, row.version + 2)).status(), 204);
+      assert.equal((await change(true, row.version + 3)).status(), 204);
+      await delayed.release();
+      await page.getByText("操作は完了しました。設定が変わったため、結果を表示できません。").waitFor();
+      assert.equal(await page.getByText("実績 60 秒", { exact: true }).count(), 0);
+      assert.deepEqual([reads.length, calls.length], before.map(n => n + 2));
+      assert.equal((await change(false, row.version + 4)).status(), 204);
       await actual.press("Space");
       await page.getByText("設定が変更されました。現在の設定を確認してください。").waitFor();
       assert.equal(await actual.isChecked(), false);

@@ -55,6 +55,10 @@ export function toggle(item: ExtensionView["extensions"][number]): Toggle {
 type ExtensionWriteHeaders = operations["putClientExtension"]["parameters"]["header"];
 // @ts-expect-error Saving requires the view that supplied the version.
 export const missingExtensionView: ExtensionWriteHeaders = {};
+type InvocationHeaders = operations["invokeClientExtension"]["parameters"]["header"];
+export function openHeaders(view: string, item: ExtensionView["extensions"][number]): InvocationHeaders {
+  return { "Extension-View-Scope": view, "Extension-Setting-Version": item.version };
+}
 type ExtensionRun = operations["invokeClientExtension"]["responses"][200]["content"]["application/json"];
 type ExtensionJob = operations["startClientExtensionJob"]["responses"][200]["content"]["application/json"];
 export function resultText(run: ExtensionRun | ExtensionJob): string | null { return run.text; }
