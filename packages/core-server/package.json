@@ -17,6 +17,10 @@
       "types": "./solidtime/index.ts",
       "default": "./dist/solidtime/index.js"
     },
+    "./projects/history": {
+      "types": "./projects/history.ts",
+      "default": "./dist/projects/history.js"
+    },
     "./projects": {
       "types": "./projects/index.ts",
       "default": "./dist/projects/index.js"
