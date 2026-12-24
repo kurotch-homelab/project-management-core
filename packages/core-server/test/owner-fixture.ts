@@ -4,7 +4,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { AddressInfo, Socket } from "node:net";
+import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -33,7 +34,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   t.after(() => setDefaultCACertificates(oldTrust));
   const tls = { cert, key: await readFile(keyFile) };
   async function listen(server: Server) {
-    const connections = new Set<Socket>();
+    const connections = new Set<Duplex>();
     server.on("connection", socket => {
       connections.add(socket);
       socket.once("close", () => connections.delete(socket));
