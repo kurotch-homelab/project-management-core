@@ -12,7 +12,8 @@
     "solidtime/index.ts",
     "auth",
     "projects/*.ts",
-    "summary/*.ts"
+    "summary/*.ts",
+    "sync/*.ts"
   ],
   "references": [
     {

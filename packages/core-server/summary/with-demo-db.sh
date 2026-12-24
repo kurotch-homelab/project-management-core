@@ -22,6 +22,7 @@ started=true
 pg_tool createdb summary_demo
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/contracts/001_monthly_contracts.sql >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/projects/001_project_history.sql >/dev/null
+pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/sync/001_device_events.sql >/dev/null
 if [ "$#" -eq 0 ]; then
   node apps/server/dist/main.js --demo "$demo_dir"
 else
