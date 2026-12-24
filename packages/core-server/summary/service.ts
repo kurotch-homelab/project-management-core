@@ -4,14 +4,8 @@ import {
   billableTimeByDay, candidateTimeByDay, summaryCalendar, summaryRange,
   type TimeContext, type TimeEntry,
 } from "@project-management/domain/time";
+import { clientOnDate, indexMemberships, type ProjectMembership } from "../projects/membership.ts";
 import type { createMonthlyContractStore } from "../contracts/index.ts";
-
-interface ProjectMembership {
-  id: string;
-  clientId: string;
-  from: string;
-  untilExclusive: string | null;
-}
 
 interface Records {
   entries: readonly TimeEntry[];
@@ -33,19 +27,11 @@ export interface SummarySources {
 
 export type ContractStore = Pick<ReturnType<typeof createMonthlyContractStore>, "read" | "save">;
 
-function clientOnDate(projectId: string | null, date: string, memberships: readonly ProjectMembership[]) {
-  let clientId: string | null = null;
-  for (const membership of memberships) {
-    if (membership.id !== projectId || membership.from > date ||
-        (membership.untilExclusive !== null && date >= membership.untilExclusive)) continue;
-    if (clientId !== null && clientId !== membership.clientId) return null;
-    clientId = membership.clientId;
-  }
-  return clientId;
-}
-
 function attribute(rows: ReturnType<typeof billableTimeByDay>, memberships: readonly ProjectMembership[]) {
-  return rows.map(row => ({ ...row, clientId: clientOnDate(row.projectId, row.date, memberships) }));
+  const byProject = indexMemberships(memberships);
+  return rows.map(row => ({ ...row,
+    clientId: row.projectId === null ? null : clientOnDate(byProject.get(row.projectId), row.date),
+  }));
 }
 
 type Breakdown = ReturnType<typeof attribute>;

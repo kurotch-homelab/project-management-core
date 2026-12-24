@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Project definitions",
+  "$defs": {
+    "Scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connectionId", "organizationId", "userId", "memberId"],
+      "properties": {
+        "connectionId": {"$ref": "./common.schema.json#/$defs/Id"},
+        "organizationId": {"$ref": "./common.schema.json#/$defs/Id"},
+        "userId": {"$ref": "./common.schema.json#/$defs/Id"},
+        "memberId": {"$ref": "./common.schema.json#/$defs/Id"}
+      }
+    },
+    "ClientId": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Id"}, {"type": "null"}]},
+    "Client": {
+      "type": "object", "additionalProperties": false, "required": ["id", "name", "archived"],
+      "properties": {
+        "id": {"$ref": "./common.schema.json#/$defs/Id"},
+        "name": {"type": "string", "minLength": 1}, "archived": {"type": "boolean"}
+      }
+    },
+    "Period": {
+      "type": "object", "additionalProperties": false, "required": ["clientId", "from", "untilExclusive"],
+      "properties": {
+        "clientId": {"$ref": "#/$defs/ClientId"},
+        "from": {"$ref": "./common.schema.json#/$defs/Date"},
+        "untilExclusive": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Date"}, {"type": "null"}]}
+      }
+    },
+    "Project": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "archived", "observedClientId", "defaultBillable", "version", "periods"],
+      "properties": {
+        "id": {"$ref": "./common.schema.json#/$defs/Id"},
+        "name": {"type": "string", "minLength": 1}, "archived": {"type": "boolean"},
+        "observedClientId": {"$ref": "#/$defs/ClientId"}, "defaultBillable": {"type": "boolean"},
+        "version": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "periods": {"type": "array", "items": {"$ref": "#/$defs/Period"}}
+      }
+    }
+  }
+}

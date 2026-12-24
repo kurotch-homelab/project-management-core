@@ -10,6 +10,7 @@
     "src",
     "contracts/index.ts",
     "solidtime/index.ts",
+    "projects/*.ts",
     "summary/*.ts"
   ],
   "references": [

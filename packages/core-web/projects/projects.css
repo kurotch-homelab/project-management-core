@@ -1,0 +1,6 @@
+.project-directory { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.project-directory p, .project-directory ul { margin-block: 0; }
+.project-directory ul { padding-inline-start: 1.25rem; }
+.project-input { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: 4px 8px; font: inherit; }
+.project-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 8px; }
+.project-actions > button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; min-height: 44px; }

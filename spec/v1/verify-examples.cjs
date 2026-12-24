@@ -236,6 +236,8 @@ assert.equal(ajv.validate("monthly-contracts.schema.json", invalidRemaining), fa
 
 // Compile the published JSON values against the HTTP types as literals, preserving status tags.
 const samples = [
+  ["ProjectDirectory", example("projects", "directory", "project-directory")],
+  ["ProjectChange", example("projects", "change", "project-change")],
   ["TimeSummary", summary], ["TimeSummary", disconnected], ["MonthlyContracts", monthly],
   ["MonthlyContracts", states], ["MonthlyContractUpdate", update], ["MonthlyContract", saved],
 ];
