@@ -1,13 +1,16 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { createMonthlyContractStore } from "../contracts/index.ts";
 import { summaryRoutes, type ContractStore } from "../summary/routes.ts";
-import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, type ProjectSession } from "../projects/index.ts";
+import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
+import { listProjectHistories } from "../projects/postgres.ts";
 import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
 import { ownerSummarySource } from "../summary/owner-source.ts";
 import { mailSettingsRoutes } from "../mail/routes.ts";
+import { reportRoutes } from "../reports/routes.ts";
+import { reportStore } from "../reports/postgres.ts";
 import { extensionRoutes } from "../extensions/routes.ts";
 import { extensionStore } from "../extensions/postgres.ts";
 import type { ExtensionConfiguration } from "../extensions/registry.ts";
@@ -15,6 +18,8 @@ import { ownerAccess } from "../auth/owner.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
 export type { ExtensionDirectory } from "../extensions/routes.ts";
+export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
+export type { ReportJob } from "../reports/postgres.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 
 // Shared by the ordinary server and the explicitly selected, synthetic demo process.
@@ -32,10 +37,11 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   const pool = env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
   if (!store && pool) store = createMonthlyContractStore(pool);
   const historyStore = pool && createProjectHistoryStore(pool);
-  function projectSession(catalog: ProjectSession["catalog"]): ProjectSession {
+  function projectSession(catalog: ProjectSession["catalog"], reader?: PoolClient): ProjectSession {
     if (!historyStore) throw new Error("Project storage unavailable");
     const { connectionId, organizationId, userId, memberId } = catalog;
-    return { catalog, scope: { connectionId, organizationId, userId, memberId }, store: historyStore,
+    const store = reader ? { ...historyStore, list: (scope: ProjectSession["scope"]) => listProjectHistories(reader, scope) } : historyStore;
+    return { catalog, scope: { connectionId, organizationId, userId, memberId }, store,
       timeZone: "Asia/Tokyo", asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z") };
   }
   const privateHeaders: MiddlewareHandler = async (c, next) => {
@@ -90,16 +96,34 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     };
   }
   app.route("/v1/settings/mail", mailSettingsRoutes(pool, { issuer: issuer!, subject: subject! }, owner.sessionTag));
+  async function extensionSession() {
+    const revision = settings.revision();
+    function check() {
+      if (settings.revision() !== revision) throw new HTTPException(409);
+    }
+    const connection = await settings.selectedConnection();
+    if (!connection || !issuer || !subject) throw new HTTPException(503);
+    const catalog = await readProjectCatalog(connection);
+    const { clients, connectionId, organizationId, userId, memberId } = catalog;
+    check();
+    return { check, clients: clients.filter(client => !client.archived), timeZone: "Asia/Tokyo",
+      scope: { connectionId, organizationId, userId, memberId, issuer, subject },
+      async memberships(reader: PoolClient) {
+        const project = projectSession(catalog, reader);
+        const known = new Set(catalog.projects.map(p => p.id));
+        return (await readScopedMemberships(project, project)).filter(p => known.has(p.id));
+      },
+    };
+  }
   app.route("/v1/extensions", extensionRoutes(extensions, pool && extensionStore(pool), async c => {
     const access = requestScope(c);
-    const connection = await settings.selectedConnection();
+    const session = await extensionSession();
     access.check();
-    if (!connection) throw new HTTPException(503);
-    const { clients, connectionId, organizationId, userId, memberId } = await readProjectCatalog(connection);
-    access.check();
-    return { ...access, clients: clients.filter(client => !client.archived), scope: { connectionId, organizationId, userId, memberId,
-      issuer: issuer!, subject: subject! } };
+    return { ...session, ...access };
   }));
+  if (extensions?.installed.some(item => item.reports) && pool) {
+    app.route("/v1/reports", reportRoutes(extensions.installed, reportStore(pool), extensionSession, requestScope));
+  }
   app.route("/v1/projects", createProjectRoutes(async (_request, c) => {
     const access = requestScope(c);
     const connection = await settings.selectedConnection();

@@ -26,6 +26,7 @@
     "projects/projects.css",
     "settings/ClientExtensions.tsx",
     "settings/MailSettings.tsx",
+    "settings/ReportDrafts.tsx",
     "settings/Settings.tsx",
     "settings/useConnectionSettings.ts",
     "work/ContractEditor.tsx",
@@ -61,6 +62,9 @@
     "projects/index",
     "projects/membership",
     "projects/postgres",
+    "reports/materials",
+    "reports/postgres",
+    "reports/routes",
     "solidtime/index",
     "src/index",
     "summary/demo",
@@ -77,6 +81,7 @@
     "extensions/002_running_jobs.sql",
     "mail/001_owner_mail.sql",
     "projects/001_project_history.sql",
+    "reports/001_report_drafts.sql",
     "sync/001_device_events.sql"
   ],
   "domain": [
