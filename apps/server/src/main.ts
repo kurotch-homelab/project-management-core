@@ -9,18 +9,19 @@ import { createProjectDemo, createProjectRoutes } from "@project-management/core
 const extensionExample = process.argv[2] === "--extension-example";
 const summaryDemo = process.argv[2] === "--demo";
 const projectsDemo = !extensionExample && process.env.PROJECTS_DEMO === "1";
-const demo = summaryDemo || projectsDemo;
-const app = demo || extensionExample ? publicApp() : createApp(process.env);
+const demoMode = extensionExample ? "extension" : projectsDemo ? "projects" : summaryDemo ? "summary" : null;
+const app = demoMode ? publicApp() : createApp(process.env);
 if (extensionExample) {
   const { runExtensionExample } = await import("./extension-example.js");
   await runExtensionExample(new ExtensionHost());
 }
-if (demo) {
+if (summaryDemo || projectsDemo) {
   const projects = projectsDemo ? createProjectDemo() : null;
   app.route("/v1/projects", createProjectRoutes(async () => projects));
+}
+if (demoMode) {
   const html = await readFile(new URL("../../web/dist/index.html", import.meta.url), "utf8");
-  const mode = projectsDemo ? "projects" : "summary";
-  app.get("/", c => c.html(html.replace("<head>", `<head><meta name="demo-mode" content="${mode}">`)));
+  app.get("/", c => c.html(html.replace("<head>", `<head><meta name="demo-mode" content="${demoMode}">`)));
 }
 if (summaryDemo) {
   const { createDemoRoutes } = await import("@project-management/core-server/summary/demo");

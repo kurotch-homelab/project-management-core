@@ -49,6 +49,9 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
       const row = table.getByRole("row", { name: /本体 API/ });
       await row.getByText("稼働中").waitFor();
       assert.equal(await table.getByRole("row").count(), 2);
+      for (const name of ["接続設定", "案件の所属を開く"]) {
+        assert.ok(await page.getByRole("link", { name, exact: true }).isVisible());
+      }
       assert.equal(await row.getByRole("rowheader").textContent(), "本体 API");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
@@ -103,6 +106,42 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
       ]) {
         await t.test(name, async (t) => check(await newPage(t, browser, origin, width, colorScheme), origin));
       }
+    });
+  }
+});
+
+test("extension example home and direct links stay within its available routes", async t => {
+  const server = spawn(process.execPath, ["apps/server/dist/main.js", "--extension-example"], {
+    env: { PORT: "0" }, stdio: ["ignore", "pipe", "inherit"],
+  });
+  t.after(() => server.kill());
+  const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+  for (const expected of ["screen 実績 100800 秒", 'api {"actualSeconds":100800}', "job a 2025-12 の確認完了"]) {
+    assert.equal((await lines.next()).value, expected);
+  }
+  const { value: origin } = await lines.next();
+  assert.match(origin ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  t.after(() => browser.close());
+  for (const [width, mode] of [[375, "light"], [375, "dark"], [1280, "light"], [1280, "dark"]]) {
+    await t.test(`${width}px (${mode})`, async t => {
+      const page = await newPage(t, browser, origin, width, mode);
+      const privateRequests = [];
+      page.on("request", request => {
+        const { pathname } = new URL(request.url());
+        if (pathname.startsWith("/v1/") || pathname.startsWith("/auth/")) privateRequests.push(pathname);
+      });
+      for (const path of ["/", "/?view=settings", "/?view=projects"]) {
+        await page.goto(origin + path);
+        await page.getByRole("row", { name: /本体 API/ }).getByText("稼働中").waitFor();
+        assert.ok(await page.getByRole("link", { name: "稼働デモを開く" }).isVisible());
+        for (const name of ["接続設定", "案件の所属を開く"]) {
+          assert.equal(await page.getByRole("link", { name, exact: true }).count(), 0);
+        }
+      }
+      await page.getByRole("link", { name: "稼働デモを開く" }).press("Enter");
+      await page.getByRole("button", { name: "今月の実績 120h", exact: true }).waitFor();
+      assert.deepEqual(privateRequests, []);
     });
   }
 });

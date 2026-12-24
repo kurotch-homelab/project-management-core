@@ -52,7 +52,9 @@ test("only explicit extension startup registers the example and serves no owner 
   for (const projects of [false, true]) {
     const url = await server(t, { args: ["--extension-example"], projects, startupLines });
     assert.equal(await (await fetch(url("/api/health"))).text(), "ok");
-    assert.equal((await fetch(url("/"))).status, 200);
+    const home = await fetch(url("/"));
+    assert.equal(home.status, 200);
+    assert.match(await home.text(), /<meta name="demo-mode" content="extension">/);
     for (const path of ["/v1/settings", "/v1/projects", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
       assert.equal((await fetch(url(path))).status, 404);
     }

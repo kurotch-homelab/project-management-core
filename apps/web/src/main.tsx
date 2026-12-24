@@ -21,9 +21,10 @@ colorScheme.addEventListener("change", updateMode);
 
 const params = new URLSearchParams(location.search);
 const demoMode = document.querySelector<HTMLMetaElement>('meta[name="demo-mode"]')?.content;
-const demo = Boolean(demoMode) || params.has("demo");
-const projectsAvailable = !demo || demoMode === "projects";
-const settings = !demo && params.get("view") === "settings";
+const demo = params.has("demo") || demoMode === "summary" || demoMode === "projects";
+const ownerAvailable = !demoMode && !demo;
+const projectsAvailable = ownerAvailable || demoMode === "projects";
+const settings = ownerAvailable && params.get("view") === "settings";
 const projects = projectsAvailable && params.get("view") === "projects";
 const work = demo && params.get("view") === "work";
 const stateExample = work && params.get("sample") === "states";
@@ -36,11 +37,11 @@ createRoot(document.getElementById("root")!).render(
         : work ? <WorkPage source={demoWorkSource(stateExample)} initialMonth={demoMonth} demo={stateExample ? "states" : "normal"} />
         : <HomeDashboard demo={demo} />}
       <ServiceStatus />
-      <nav aria-label="案件メニュー">
-        {projectsAvailable && (projects ? <a href={demo ? "?demo" : "?"}>ホームへ戻る</a>
-          : <a href={demo ? "?demo&view=projects" : "?view=projects"}>案件の所属を開く</a>)}
-        {!demo && !settings && <Button href="?view=settings">接続設定</Button>}
-      </nav>
+      {projectsAvailable && <nav aria-label="案件メニュー">
+        {projects ? <a href={demo ? "?demo" : "?"}>ホームへ戻る</a>
+          : <a href={demo ? "?demo&view=projects" : "?view=projects"}>案件の所属を開く</a>}
+        {ownerAvailable && !settings && <Button href="?view=settings">接続設定</Button>}
+      </nav>}
     </main>
   </>,
 );
