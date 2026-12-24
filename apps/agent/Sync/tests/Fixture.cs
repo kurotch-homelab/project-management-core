@@ -111,9 +111,12 @@ sealed class Fixture : IDisposable
     }
 
     public string Device => Retry.GetProperty("request").GetProperty("deviceId").GetString()!;
-    public Task<DeviceSync> OpenAsync(string? device = null) => DeviceSync.OpenAsync(Directory.FullName, device ?? Device,
-        [FileInput.Approved], Input, Platform, client, Platform,
-        token => Platform.SaveAsync(device ?? Device, Platform.TestCredential, token), () => $"sample-{++ids}");
+    public FileInfo StateFile => Directory.GetFiles("queue.json", SearchOption.AllDirectories).Single();
+
+    public Task<DeviceSync> OpenAsync(string? device = null, Func<CancellationToken, ValueTask>? register = null,
+        IInputReader? reader = null, string[]? paths = null) => DeviceSync.OpenAsync(Directory.FullName, device ?? Device,
+        paths ?? [FileInput.Approved], reader ?? Input, Platform, client, Platform,
+        register ?? (token => Platform.SaveAsync(device ?? Device, Platform.TestCredential, token)), () => $"sample-{++ids}");
 
     public async Task<DeviceSync> WithPendingAsync()
     {

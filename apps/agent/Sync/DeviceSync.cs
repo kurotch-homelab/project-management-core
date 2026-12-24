@@ -47,9 +47,8 @@ public sealed class DeviceSync : IAgentControl, IAsyncDisposable
     {
         if (!Protocol.IsIdentifier(deviceId)) throw new ArgumentException("Invalid device identifier.", nameof(deviceId));
         var approved = allowedPaths.ToHashSet(StringComparer.Ordinal);
-        var credential = await credentials.ReadAsync(deviceId, cancellationToken);
-        var phase = string.IsNullOrEmpty(credential) ? SyncPhase.Unregistered : SyncPhase.Stopped;
-        return new(new DeviceQueue(directory, deviceId, phase), approved, inputs, credentials, hub, web,
+        var queue = await DeviceQueue.OpenAsync(directory, deviceId, credentials, cancellationToken);
+        return new(queue, approved, inputs, credentials, hub, web,
             register, newEventId ?? (() => Guid.NewGuid().ToString("N")));
     }
 
@@ -74,7 +73,8 @@ public sealed class DeviceSync : IAgentControl, IAsyncDisposable
             if (!allowedPaths.Contains(path) || state.Phase is not (SyncPhase.Running or SyncPhase.WaitingToRetry)) return;
             var identity = await inputs.IdentifyAsync(path, cancellationToken);
             if (string.IsNullOrEmpty(identity)) return;
-            var offset = state.Offsets.GetValueOrDefault(identity);
+            var key = DeviceQueue.OffsetKey(identity);
+            var offset = state.Sha256Offsets.GetValueOrDefault(key);
             var records = await inputs.ReadAsync(path, identity, offset, cancellationToken);
             if (records.Count == 0) return;
 
@@ -89,9 +89,9 @@ public sealed class DeviceSync : IAgentControl, IAsyncDisposable
                     throw new InvalidOperationException("Cannot allocate a v1 event.");
                 pending.Add(new(id, position, record.CapturedAt.UtcDateTime.ToString(Protocol.Timestamp, CultureInfo.InvariantCulture)));
             }
-            var offsets = new Dictionary<string, long>(state.Offsets) { [identity] = checked(offset + records.Count) };
+            var offsets = new Dictionary<string, long>(state.Sha256Offsets) { [key] = checked(offset + records.Count) };
             cancellationToken.ThrowIfCancellationRequested();
-            Save(state with { Pending = pending.ToArray(), Offsets = offsets });
+            Save(state with { Pending = pending.ToArray(), Sha256Offsets = offsets });
         }
         finally { gate.Release(); }
     }
@@ -114,7 +114,9 @@ public sealed class DeviceSync : IAgentControl, IAsyncDisposable
                     try
                     {
                         await register(cancellationToken);
-                        if (!string.IsNullOrEmpty(await credentials.ReadAsync(queue.State.DeviceId, cancellationToken)))
+                        var credential = await credentials.ReadAsync(queue.State.DeviceId, cancellationToken);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!string.IsNullOrEmpty(credential))
                             Save(queue.State with { Phase = SyncPhase.Stopped });
                     }
                     finally { snapshot = ToSnapshot(queue.State); }

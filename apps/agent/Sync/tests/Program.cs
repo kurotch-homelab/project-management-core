@@ -9,6 +9,8 @@ await FailedQueueWrite();
 await ReceiptValidation();
 await DelayedReply();
 await DeviceErrors();
+await RegistrationChecks.RunAsync();
+await CursorChecks.RunAsync();
 Console.WriteLine("Headless sync checks passed.");
 
 static async Task InterruptedReplay()
