@@ -1,0 +1,217 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Themes.Fluent;
+using Avalonia.VisualTree;
+using ProjectManagement.Agent.Contracts;
+using ProjectManagement.Agent.Desktop;
+using DesktopProgram = ProjectManagement.Agent.Desktop.Program;
+
+namespace DesktopChecks;
+
+public sealed class TestApp : Application
+{
+    public override void Initialize() => Styles.Add(new FluentTheme());
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<TestApp>()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = true });
+}
+
+internal static partial class Program
+{
+    private static void Check(bool ok, string expected)
+    {
+        if (!ok) throw new InvalidOperationException(expected);
+    }
+
+    public static async Task Main(string[] args)
+    {
+        if (args is ["--hub"] or ["--hub", "--drop-after-two"])
+        {
+            await using var manual = new LocalHub(DesktopProgram.DemoHub.Port) { DropAfterTwo = args.Length == 2 };
+            await manual.RunAsync();
+            return;
+        }
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestApp));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await session.Dispatch(async () =>
+        {
+            await using var hub = new LocalHub(0);
+            await hub.StartAsync();
+            using var f = new Fixture(hub.Address);
+            using (DesktopProgram.AcquireLease(f.Queue))
+            {
+                try
+                {
+                    using var duplicate = DesktopProgram.AcquireLease(f.Queue);
+                    throw new InvalidOperationException("Second resident must be refused.");
+                }
+                catch (IOException) { }
+            }
+            await using (var normal = await f.OpenAsync(demo: false))
+            {
+                await normal.CommandAsync(AgentCommand.RegisterDevice);
+                Check(normal.Snapshot.Phase == SyncPhase.Unregistered && normal.Message.Contains("登録方式") &&
+                    hub.Bodies.Count == 0, "Normal profile requires a registration provider.");
+            }
+            await ReviewChecksAsync();
+            await RegistrationsAndRetry(f, hub);
+            await KeyboardAndExit(f, hub);
+            return true;
+        }, timeout.Token);
+        Console.WriteLine("Desktop checks passed (headless UI, mock OS and loopback HTTP).");
+    }
+
+    private static async Task RegistrationsAndRetry(Fixture f, LocalHub hub)
+    {
+        await using (var first = await f.OpenAsync())
+        {
+            f.Platform.FailSave = true;
+            await first.CommandAsync(AgentCommand.RegisterDevice);
+            await first.TickAsync();
+            Check(first.Snapshot.Phase == SyncPhase.Unregistered && first.Message.Length > 0 && hub.Bodies.Count == 0,
+                "Failed credential save must hold all transmission.");
+            f.Platform.FailSave = false;
+            await first.CommandAsync(AgentCommand.RegisterDevice);
+            Check(first.Snapshot.Phase == SyncPhase.Stopped, "Registration finishes stopped.");
+            await first.CommandAsync(AgentCommand.Start);
+            await first.TickAsync();
+            Check(f.Handles == 0 && hub.Bodies.Count == 0, "No consent means no file probe or delivery.");
+            await first.SelectAsync(f.FileName);
+            hub.DropAfterTwo = true;
+            await first.TickAsync();
+            Check(first.Snapshot.Phase == SyncPhase.WaitingToRetry && first.Snapshot.PendingCount == 3 &&
+                hub.Events.Count == 2, "Hold three events after a lost response.");
+            await CheckReceipts(hub, 2, 2, 0);
+        }
+        await using (var again = await f.OpenAsync())
+        {
+            Check(again.Selected && again.Snapshot.Phase == SyncPhase.WaitingToRetry, "Restore consent and durable retry state.");
+            await again.CommandAsync(AgentCommand.Stop);
+            int handles = f.Handles;
+            f.Generation = "mock-generation-two";
+            File.WriteAllText(f.FileName + ".new", "2025-12-02T01:00:00Z\n");
+            File.Move(f.FileName + ".new", f.FileName, overwrite: true);
+            await again.TickAsync();
+            await again.CommandAsync(AgentCommand.Retry);
+            Check(again.Snapshot.Phase == SyncPhase.Stopped && again.Snapshot.PendingCount == 3 &&
+                f.Handles == handles && hub.Bodies.Count == 1, "Stop fences retry and replacement reads.");
+            await again.CommandAsync(AgentCommand.Start);
+            await again.TickAsync();
+            Check(again.Message.Contains("選び直") && hub.Bodies.Count == 2 && hub.Bodies[0] == hub.Bodies[1] &&
+                hub.Events.Count == 3 && again.Snapshot.PendingCount == 0, "Resend exact backlog and require approval of replacement.");
+            await CheckReceipts(hub, 3, 3, 2);
+            await again.SelectAsync(f.FileName);
+            hub.Offline = true;
+            await again.TickAsync();
+            Check(again.Snapshot.Phase == SyncPhase.WaitingToRetry && again.Snapshot.PendingCount == 1,
+                "Transient rejection enables retry without advancing the receipt.");
+            hub.Offline = false;
+            await again.CommandAsync(AgentCommand.Retry);
+            Check(hub.Events.Count == 4 && hub.Events[4].GetProperty("capturedAt").GetString() == "2025-12-02T01:00:00Z",
+                "A newly approved generation starts at offset zero.");
+            f.Denied = true;
+            var before = again.Snapshot;
+            await again.TickAsync();
+            Check(again.Snapshot == before && again.Message.Length > 0 && !again.Message.Contains(f.FileName),
+                "Permission loss retains the cursor and reports a safe error.");
+            f.Denied = false;
+            await again.SelectAsync(null);
+            handles = f.Handles;
+            await again.TickAsync();
+            Check(!again.Selected && f.Handles == handles, "Revocation prevents subsequent opens.");
+            await again.SetLoginAsync(true);
+            await again.CommandAsync(AgentCommand.OpenWeb);
+            Check(f.Platform.Login && f.Platform.WebOpens == 1, "Use injected startup and browser services.");
+        }
+        var queue = File.ReadAllText(Directory.GetFiles(f.Queue, "queue.json", SearchOption.AllDirectories).Single());
+        foreach (var marker in new[] { f.FileName, Path.GetFileName(f.FileName), f.Generation, DesktopProgram.DemoCredential })
+            Check(!queue.Contains(marker) && hub.Bodies.All(b => !b.Contains(marker)), "Local details in queue or batch.");
+    }
+
+    private static async Task KeyboardAndExit(Fixture f, LocalHub hub)
+    {
+        var host = await f.OpenAsync();
+        Check(!host.Selected && host.NextLogin == ProjectManagement.Agent.Platform.LoginMode.Demo, "Restore revoked input and login preference.");
+        SettingsWindow? window = null;
+        bool ended = false;
+        async Task Exit()
+        {
+            await host.DisposeAsync();
+            window!.Finish();
+            ended = true;
+        }
+        window = new SettingsWindow(host, true, Exit) { Width = 280, Height = 300 };
+        window.Show();
+        window.Activate();
+        var buttons = window.GetVisualDescendants().OfType<Button>().ToArray();
+        Button Button(string label) => buttons.Single(b => Equals(b.Content, label));
+        var scroll = (ScrollViewer)window.Content!;
+        Check(scroll.Extent.Height > scroll.Viewport.Height && scroll.Extent.Width <= scroll.Viewport.Width + 1,
+            "At narrow width settings scroll vertically.");
+        var native = new ResidentMenu(host, window.Show, Exit);
+        void RefreshMenu() => native.Refresh(host.Snapshot);
+        host.Changed += RefreshMenu;
+        void MenuMatches()
+        {
+            var actual = native.Items.OfType<NativeMenuItem>().Take(6).Select(i => (i.Header, i.IsEnabled));
+            Check(actual.SequenceEqual(AgentMenu.Actions(host.Snapshot).Select(a => ((string?)a.Label, a.Enabled))),
+                "Resident menu uses shared labels and command availability.");
+        }
+        MenuMatches();
+        var stop = Button("同期を停止");
+        stop.Focus();
+        Press(window, PhysicalKey.Space);
+        await Until(() => host.Snapshot.Phase == SyncPhase.Stopped);
+        MenuMatches();
+        Check(!Button("未送信を再送").IsEnabled && Button("同期を開始").IsEnabled, "Stopped UI matches contract.");
+        Press(window, PhysicalKey.Tab);
+        Check(window.FocusManager?.GetFocusedElement() is Button { IsEnabled: true }, "Tab reaches enabled action.");
+        Press(window, PhysicalKey.Escape);
+        Check(!window.IsVisible && !ended, "Escape hides settings and keeps resident alive.");
+        await host.CommandAsync(AgentCommand.Start);
+        await host.SelectAsync(f.FileName);
+        File.AppendAllText(f.FileName, "2025-12-02T02:00:00Z\n");
+        await host.TickAsync();
+        Check(hub.Events.Count == 5, "Sync continues with settings hidden.");
+        // Drive the same click callback that the native menu exporter dispatches.
+        void TrayClick(AgentCommand command)
+        {
+            var label = AgentMenu.Actions(host.Snapshot).Single(a => a.Command == command).Label;
+            var item = native.Items.OfType<NativeMenuItem>().Single(i => i.Header == label);
+            Check(item.IsEnabled, "Native command should be enabled.");
+            ((INativeMenuItemExporterEventsImplBridge)item).RaiseClicked();
+        }
+        TrayClick(AgentCommand.ShowStatus);
+        Check(window.IsVisible, "Status in the resident menu reopens hidden settings.");
+        TrayClick(AgentCommand.OpenWeb);
+        Check(f.Platform.WebOpens == 2, "Native Web item invokes the OS boundary.");
+        window.Activate();
+        hub.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        File.AppendAllText(f.FileName, "2025-12-02T03:00:00Z\n");
+        var inFlight = host.TickAsync();
+        await hub.Hold.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Button("終了").Focus();
+        Press(window, PhysicalKey.Space);
+        await Until(() => ended);
+        await inFlight;
+        var requests = hub.Bodies.Count;
+        await host.TickAsync();
+        Check(!window.IsVisible && hub.Bodies.Count == requests, "Exit drains outstanding work and prevents more sends.");
+        host.Changed -= RefreshMenu;
+        await using var reopened = await f.OpenAsync();
+        Check(reopened.Snapshot.PendingCount == 1, "Interrupted unacknowledged send remains durable.");
+    }
+
+    private static void Press(Window window, PhysicalKey key)
+    {
+        window.KeyPressQwerty(key, RawInputModifiers.None);
+        window.KeyReleaseQwerty(key, RawInputModifiers.None);
+    }
+
+    private static async Task Until(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!condition()) await Task.Delay(10, timeout.Token);
+    }
+}
