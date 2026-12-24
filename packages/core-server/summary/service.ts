@@ -33,12 +33,19 @@ export interface SummarySources {
 
 export type ContractStore = Pick<ReturnType<typeof createMonthlyContractStore>, "read" | "save">;
 
+function clientOnDate(projectId: string | null, date: string, memberships: readonly ProjectMembership[]) {
+  let clientId: string | null = null;
+  for (const membership of memberships) {
+    if (membership.id !== projectId || membership.from > date ||
+        (membership.untilExclusive !== null && date >= membership.untilExclusive)) continue;
+    if (clientId !== null && clientId !== membership.clientId) return null;
+    clientId = membership.clientId;
+  }
+  return clientId;
+}
+
 function attribute(rows: ReturnType<typeof billableTimeByDay>, memberships: readonly ProjectMembership[]) {
-  return rows.map(row => {
-    const project = memberships.find(p => p.id === row.projectId && p.from <= row.date &&
-      (p.untilExclusive === null || row.date < p.untilExclusive));
-    return { ...row, clientId: project?.clientId ?? null };
-  });
+  return rows.map(row => ({ ...row, clientId: clientOnDate(row.projectId, row.date, memberships) }));
 }
 
 type Breakdown = ReturnType<typeof attribute>;

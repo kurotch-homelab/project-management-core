@@ -41,6 +41,57 @@ test("period totals, attribution and device gaps follow changed records across m
   assert.deepEqual(monthly.clients.map(c => [c.actual.seconds, c.forecast.seconds, c.contract.version]), [[2, 0, 0], [3, 0, 0]]);
 });
 
+test("only a unique client on the local day receives project seconds, regardless of history order", async () => {
+  const { sources } = await inputs();
+  const memberships = [
+    { id: "p", clientId: "a", from: "2025-12-21", untilExclusive: "2025-12-23" },
+    { id: "p", clientId: "a", from: "2025-12-21", untilExclusive: "2025-12-22" },
+    { id: "p", clientId: "b", from: "2025-12-22", untilExclusive: "2025-12-24" },
+    { id: "q", clientId: "c", from: "2025-12-01", untilExclusive: null },
+  ];
+  function work(id: string, projectId: string | null, start: string, end: string) {
+    return { id, projectId, memberId: sources.context.memberId, kind: "work", billable: true, start, end } as const;
+  }
+  // Tokyo midnight is 15:00 UTC. Two half-hours fall on the disputed local day.
+  const entries = [
+    work("start-overlap", "p", "2025-12-21T14:59:58Z", "2025-12-21T15:30:00Z"),
+    work("end-overlap", "p", "2025-12-22T14:30:00Z", "2025-12-22T15:00:03Z"),
+    work("gap", "p", "2025-12-24T00:00:00Z", "2025-12-24T00:00:06Z"),
+    work("unassigned", null, "2025-12-24T01:00:00Z", "2025-12-24T01:00:07Z"),
+    work("other-project", "q", "2025-12-24T02:00:00Z", "2025-12-24T02:00:08Z"),
+  ];
+  const breakdown = [
+    { date: "2025-12-21", clientId: "a", projectId: "p", seconds: 2 },
+    { date: "2025-12-22", clientId: null, projectId: "p", seconds: 3600 },
+    { date: "2025-12-23", clientId: "b", projectId: "p", seconds: 3 },
+    { date: "2025-12-24", clientId: null, projectId: "p", seconds: 6 },
+    { date: "2025-12-24", clientId: null, projectId: null, seconds: 7 },
+    { date: "2025-12-24", clientId: "c", projectId: "q", seconds: 8 },
+  ];
+  const store: ContractStore = {
+    read: async (_, key) => ({ ...key, minimumSeconds: 7200, maximumSeconds: 10800, version: 1 }),
+    save: unavailable,
+  };
+  for (const projects of [memberships, memberships.toReversed()]) {
+    const input: SummarySources = {
+      ...sources, clients: [...sources.clients, { id: "c", name: "C社" }],
+      async readRecords() { return { entries, projects }; },
+    };
+    const { periods } = await timeSummary(input);
+    assert.deepEqual(periods.month.actual, { status: "available", seconds: 3626, breakdown });
+    assert.equal(periods.week.actual.seconds, 3624);
+    assert.equal(periods.today.actual.seconds, 21);
+
+    const { clients } = await monthlyContracts(input, store, "2025-12");
+    assert.deepEqual(clients.map(c => [
+      c.contract.clientId, c.actual.seconds, c.neededToMinimumSeconds, c.remainingToMaximumSeconds,
+    ]), [["a", 2, 7198, 10798], ["b", 3, 7197, 10797], ["c", 8, 7192, 10792]]);
+    for (const client of clients) {
+      assert.deepEqual(client.actual.breakdown, breakdown.filter(row => row.clientId === client.contract.clientId));
+    }
+  }
+});
+
 test("published summary has display rates and details from one billable total per period", async () => {
   const { sources } = await inputs();
   const { periods } = await timeSummary(sources);
