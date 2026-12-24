@@ -147,7 +147,7 @@ export function ClientExtensions() {
           {item.name}の利用許可を確認できません。無効化するか、再読み込みしてください。
         </Alert>}
         {item.reportGrantsUnavailable && <Alert type="warning">報告書の利用許可を確認できません。</Alert>}
-        {item.enabled && !!item.reportMonths?.length && view.stamp && <ReportDrafts
+        {item.enabled && !!item.reportMonths?.length && view.stamp && <ReportDrafts key={JSON.stringify([view.stamp, item.version])}
           clientId={view.clientId!} extensionId={item.id} months={item.reportMonths} stamp={view.stamp} version={item.version} />}
         {item.screenMonths.map(month => <Button key={month} onClick={() => void act(item, month)}>
           {item.name}（{month}）を開く
