@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { serveOwner } from "./owner-server.mjs";
 import { registrationFixture } from "../packages/core-server/registration/fixture.mjs";
 
 test("keyboard confirmation, a second tab and restored pending state", { timeout: 90_000 }, async t => {
   const f = await registrationFixture(t);
-  f.restart(true);
+  const clock = new URL("./owner-summary-clock.mjs", import.meta.url);
+  const { restart } = await serveOwner(t, f.processFixture(), { database: f.database, nodeArgs: ["--import", clock.href],
+    entry: "packages/core-server/registration/test-server.mjs" });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
   const context = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true, serviceWorkers: "block",
@@ -56,7 +59,7 @@ test("keyboard confirmation, a second tab and restored pending state", { timeout
   await first.goto(f.origin);
   await first.getByRole("heading", { name: "結果を確認できていない時間登録" }).waitFor();
   assert.equal(f.calls.length, 2);
-  f.restart(true);
+  await restart();
   await login();
   await first.goto(f.origin);
   await first.getByText(/保留・再送停止/).waitFor();

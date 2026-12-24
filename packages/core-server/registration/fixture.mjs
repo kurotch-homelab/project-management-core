@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { getRequestListener } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
+import { mockReceiver } from "./mock-receiver.mjs";
 import { createApp } from "@project-management/core-server";
 import { disposableDatabase } from "../test/databases.mjs";
 import { clientId, organization, otherOrganization, ownerFixture, projectId } from "../test/owner-fixture.ts";
@@ -12,7 +12,7 @@ import { ownerHttp } from "../test/owner-http.mjs";
 export async function registrationFixture(t) {
   const { pool, url } = await disposableDatabase(t, ["contracts/001_monthly_contracts.sql", "projects/001_project_history.sql",
     "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "registration/001_candidate_registrations.sql"]);
-  const { env, origin, issuer, web, upstream } = await ownerFixture(t, [organization, otherOrganization]);
+  const { env, origin, issuer, web, upstream, certFile } = await ownerFixture(t, [organization, otherOrganization]);
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2025, 11, 24, 12) });
   const companyB = "00000000-0000-4000-8000-000000000008";
   upstream.clients.push({ id: companyB, name: "架空B社", is_archived: false });
@@ -37,19 +37,18 @@ export async function registrationFixture(t) {
   receiver.listen(0, "127.0.0.1");
   await once(receiver, "listening");
   t.after(() => new Promise(resolve => { receiver.close(resolve); receiver.closeAllConnections(); }));
-  const mock = { async register(input) {
-    const response = await fetch("http://127.0.0.1:" + receiver.address().port, { method: "POST", redirect: "error",
-      body: JSON.stringify(input), signal: AbortSignal.timeout(3_000) });
-    return response.json();
-  } };
+  const mock = mockReceiver(receiver.address().port);
   let app;
   function restart(enabled) {
     app = createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, undefined, enabled ? mock : undefined);
-    app.get("/", serveStatic({ path: "apps/web/dist/index.html" }));
-    app.get("/assets/*", serveStatic({ root: "apps/web/dist" }));
   }
   restart(false);
-  web.on("request", getRequestListener(req => app.fetch(req)));
+  const localHandler = getRequestListener(req => app.fetch(req));
+  web.on("request", localHandler);
+  function processFixture() {
+    web.off("request", localHandler);
+    return { web, certFile, env: { ...env, FIXTURE_RECEIVER_PORT: String(receiver.address().port) } };
+  }
   const { login, request } = ownerHttp(origin);
   const get = async path => {
     const res = await request(path);
@@ -87,5 +86,5 @@ export async function registrationFixture(t) {
   const rows = async () => (await pool.query("SELECT project_id,client_id,state FROM candidate_registrations ORDER BY starts_at")).rows;
   const summary = () => get("/v1/time-summary?include=candidates");
   return { fixture, calls, origin, issuer, upstream, login, request, get, select, assign, restart, scope, pool, rows, summary,
-    root, target, review, post, companyB };
+    root, target, review, post, companyB, processFixture, database: url.href };
 }
