@@ -6,7 +6,7 @@ import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Toggle from "@cloudscape-design/components/toggle";
-import type { ExtensionDirectory } from "../../core-server/extensions/routes";
+import type { ExtensionDirectory } from "@project-management/core-server";
 
 type View = ExtensionDirectory & { stamp: string | null };
 type Item = View["extensions"][number];

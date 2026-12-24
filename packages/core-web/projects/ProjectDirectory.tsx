@@ -6,8 +6,8 @@ import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
-import type { ProjectChange, ProjectDirectory as Directory } from "../../core-server/projects/index";
-import { sameScope } from "../../core-server/projects/history";
+import type { ProjectChange, ProjectDirectory as Directory } from "@project-management/core-server/projects";
+import { sameScope } from "@project-management/core-server/projects/history";
 import "./projects.css";
 
 type Project = Directory["projects"][number];
