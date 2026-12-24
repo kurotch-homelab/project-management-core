@@ -35,9 +35,12 @@
     "@project-management/domain": "0.1.0",
     "hono": "5.0.5",
     "kysely": "0.29.10",
+    "openid-client": "6.9.1",
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@types/pg": "8.23.1"
+    "@hono/node-server": "2.1.13",
+    "@types/pg": "8.23.1",
+    "jose": "6.3.1"
   }
 }

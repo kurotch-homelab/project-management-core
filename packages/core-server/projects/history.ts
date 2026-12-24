@@ -25,7 +25,7 @@ export interface SavedHistory {
 
 export interface ProjectStore {
   list(scope: ProjectScope): Promise<SavedHistory[]>;
-  confirm(scope: ProjectScope, change: ProjectChange): Promise<void>;
+  confirm(scope: ProjectScope, change: ProjectChange, checkAccess?: () => void): Promise<void>;
 }
 
 export function validId(value: unknown): value is string {

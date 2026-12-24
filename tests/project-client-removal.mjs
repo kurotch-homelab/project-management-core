@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { createApp } from "@project-management/core-server";
+import { publicApp } from "@project-management/core-server";
 import { createProjectDemo, createProjectRoutes } from "@project-management/core-server/projects";
 
 export async function checkRemovedClient(t, newPage) {
   const session = createProjectDemo();
   session.catalog.clients.push({ id: "c", name: "C社", archived: false });
-  const app = createApp().route("/v1/projects", createProjectRoutes(async () => session));
+  const app = publicApp().route("/v1/projects", createProjectRoutes(async () => session));
   app.get("/", serveStatic({ root: "apps/web/dist", path: "index.html" }));
   app.get("/assets/*", serveStatic({ root: "apps/web/dist" }));
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });

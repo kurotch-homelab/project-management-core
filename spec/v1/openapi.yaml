@@ -4,12 +4,94 @@ info:
   version: 1.0.0
   description: 本人・組織・接続先は認証済みの範囲から決まる。秒数は表示前の整数値。
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+security:
+  - ownerSession: []
 paths:
+  /auth/login:
+    post:
+      operationId: beginOwnerLogin
+      summary: 同一オリジンのフォームから本人確認を開始する
+      security: []
+      responses:
+        '303':
+          description: 認証先かログインを利用できない旨の設定画面へ移動
+          headers:
+            Location:
+              schema: { type: string }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /auth/callback:
+    get:
+      operationId: completeOwnerLogin
+      summary: OIDC 応答を検証し、許可した本人のセッションを開始する
+      security: []
+      responses:
+        '303':
+          description: ログイン結果に応じて設定画面に移動
+          headers:
+            Location:
+              schema: { type: string }
+              example: '/?view=settings'
+  /auth/logout:
+    post:
+      operationId: endOwnerSession
+      security: []
+      summary: 同一オリジンのリクエストで現在のセッションとログイン要求を破棄する
+      responses:
+        '204':
+          description: ログアウト済み
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/settings:
+    get:
+      operationId: getConnectionSettings
+      summary: サーバーが許可した組織と現在選択中の組織を読む
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: 設定を読み込めない
+    put:
+      operationId: putConnectionSettings
+      summary: 本人が同一オリジンから接続組織を選択する。null は切断
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionUpdate'
+            examples:
+              select:
+                externalValue: ./examples/settings/update.json
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionSettings'
+        '400':
+          description: 入力または組織の指定が不正
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 所属確認中に新しい組織選択または切断が確定したため、再読み込みが必要
+        '413':
+          description: リクエストの上限を超過
+        '415':
+          description: JSON 以外のリクエスト
+        '503':
+          description: 本人の所属確認または保存に失敗
   /v1/time-summary:
     get:
       operationId: getTimeSummary
       summary: 同じ集計時点の今日・今週・今月を読む
       responses:
+        '409': { description: 読み取り中に接続設定が変わったため再取得が必要 }
+        '503':
+          description: 設定済みの接続または必要な保存先を利用できない
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: 各期間の実績、未登録候補、基準時間、日別・案件別内訳
           content:
@@ -31,8 +113,18 @@ paths:
             $ref: './common.schema.json#/$defs/Month'
           example: '2025-12'
       responses:
+        '409': { description: 読み取り中に接続設定が変わったため再取得が必要 }
+        '503':
+          description: 設定済みの接続または必要な保存先を利用できない
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: 対象月の契約と同じクライアントに帰属する実績・判定
+          headers:
+            Contract-Edit-Scope:
+              description: 編集元の本人・組織・接続先と月を照合する値。下書きと一緒に保持する
+              required: true
+              schema: { $ref: '#/components/schemas/ContractEditScope' }
           content:
             application/json:
               schema:
@@ -45,6 +137,12 @@ paths:
     put:
       operationId: putMonthlyContract
       summary: クライアントと月を指定して契約を保存する
+      parameters:
+        - name: Contract-Edit-Scope
+          in: header
+          required: true
+          description: 編集を開始した月別 GET 応答から取得した値。保存先はサーバーの設定で決まる
+          schema: { $ref: '#/components/schemas/ContractEditScope' }
       description: >-
         保存先は本体のみ。指定の版が現在の版と一致する場合に限り、条件と版を一緒に更新する。
         新規の版は 0。上下限の両方が数値のとき、下限が上限を超える指定は拒否する。
@@ -60,6 +158,10 @@ paths:
               lowerMinimum:
                 externalValue: ./examples/contracts/update.json
       responses:
+        '503':
+          description: 設定済みの接続または必要な保存先を利用できない
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: 保存済みの条件と新しい版番号
           content:
@@ -71,8 +173,10 @@ paths:
                   externalValue: ./examples/contracts/saved.json
         '400':
           $ref: '#/components/responses/InvalidInput'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
-          description: 読み込み後に版が変わったため、保存せず再読み込みを求める
+          description: 版の競合、編集範囲の不一致、または編集元ヘッダーの欠落。保存せず再読み込みを求める
           content:
             application/json:
               schema:
@@ -84,8 +188,14 @@ paths:
       operationId: getProjectDirectory
       summary: 読み取り時点の案件一覧と確認済みの適用期間を読む
       responses:
+        '409': { description: 読み取り中に接続設定が変わったため再取得が必要 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '200':
           description: 所属履歴の終了日はその期間に含まない
+          headers:
+            Project-View-Scope:
+              description: 通常起動で表示の再確認に使う、セッションと設定版を区別する値
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectDirectory' }
@@ -94,6 +204,11 @@ paths:
         '503': { $ref: '#/components/responses/ProjectsUnavailable' }
     put:
       operationId: confirmProjectChange
+      parameters:
+        - name: Project-View-Scope
+          in: header
+          description: 直前の一覧で受け取った場合に送信する。変更の確定前に照合する
+          schema: { type: string }
       summary: 適用日から次の変更日の手前までの所属を本体に保存する
       requestBody:
         required: true
@@ -103,6 +218,8 @@ paths:
             examples:
               change: { externalValue: ./examples/projects/change.json }
       responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '204': { description: 保存済み。一覧を再読込する }
         '400': { $ref: '#/components/responses/InvalidInput' }
         '409':
@@ -112,7 +229,20 @@ paths:
               schema: { $ref: './error.schema.json' }
         '503': { $ref: '#/components/responses/ProjectsUnavailable' }
 components:
+  securitySchemes:
+    ownerSession:
+      type: apiKey
+      in: cookie
+      name: __Host-owner
   schemas:
+    ContractEditScope:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      example: '74e2bcd791ea680d1202af56ee3c827820d5a6c03e731959ee8a9585971b6eca'
+    ConnectionSettings:
+      $ref: './settings.schema.json'
+    ConnectionUpdate:
+      $ref: './connection-update.schema.json'
     ProjectDirectory: { $ref: './project-directory.schema.json' }
     ProjectChange: { $ref: './project-change.schema.json' }
     TimeSummary:
@@ -124,6 +254,24 @@ components:
     MonthlyContract:
       $ref: './contract.schema.json'
   responses:
+    Unauthorized:
+      description: 有効な本人セッションが必要
+    Forbidden:
+      description: 操作元オリジンを確認できない
+    ConnectionSettings:
+      description: 許可された組織と選択。接続先を用意するまでは空の一覧
+      headers:
+        ETag:
+          description: セッションまたは保存版の変更を検出するための値
+          schema: { type: string }
+          example: '"example-session.1"'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConnectionSettings'
+          examples:
+            selected:
+              externalValue: ./examples/settings/response.json
     ProjectsUnavailable:
       description: 接続設定がないか、読み取りまたは保存に失敗した
       content:

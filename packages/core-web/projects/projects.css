@@ -1,4 +1,5 @@
 .project-directory { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.project-list:not([hidden]) { display: contents; }
 .project-directory p, .project-directory ul { margin-block: 0; }
 .project-directory ul { padding-inline-start: 1.25rem; }
 .project-input { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: 4px 8px; font: inherit; }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button, { type ButtonProps } from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
@@ -23,7 +23,8 @@ function onDate(project: Project, date: string) {
   return project.periods.find(p => p.from <= date && (p.untilExclusive === null || date < p.untilExclusive));
 }
 
-function ProjectEditor({ data, project, draft, close, saved, stale }: {
+function ProjectEditor({ data, project, draft, checking, readError, retry, viewTag, canSave, close, saved, stale, signedOut }: {
+  checking: boolean; readError: string; retry(): void; viewTag: string | null; canSave(): boolean; signedOut(): void;
   data: Directory; project: Project; draft?: ProjectChange; close(): void; saved(): void; stale(change: ProjectChange): void;
 }) {
   const [from, setFrom] = useState(draft?.from ?? data.localDate);
@@ -33,6 +34,8 @@ function ProjectEditor({ data, project, draft, close, saved, stale }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const cancel = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { (reviewing ? cancel.current : input.current)?.focus(); }, [reviewing]);
@@ -43,14 +46,17 @@ function ProjectEditor({ data, project, draft, close, saved, stale }: {
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && before !== clientId && !missingClient;
 
   async function confirm() {
-    if (!reviewing || !valid || inFlight.current) return;
+    if (!reviewing || !valid || inFlight.current || !canSave()) return;
     inFlight.current = true;
     setSaving(true);
     setError("");
     try {
       const change: ProjectChange = { scope: data.scope, projectId: project.id, from, clientId, version: project.version };
-      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json" },
+      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json",
+        ...(viewTag ? { "Project-View-Scope": viewTag } : {}) },
         body: JSON.stringify(change) });
+      if (!mounted.current) return;
+      if (response.status === 401) { signedOut(); return; }
       if (response.status === 409) { stale(change); return; }
       if (response.status !== 204) throw new Error();
       saved();
@@ -64,7 +70,7 @@ function ProjectEditor({ data, project, draft, close, saved, stale }: {
 
   return <Modal visible onDismiss={() => { if (!inFlight.current) close(); }} closeAriaLabel="閉じる"
     header={reviewing ? "所属変更の確認" : "案件の所属を編集"}>
-    <SpaceBetween size="m">
+    <div hidden={checking || Boolean(readError)}><SpaceBetween size="m">
       <strong>{project.name}（{project.id}）</strong>
       {reviewing ? <>
         <div>適用期間　{from} から {next ? `${next.from} の前日まで` : "終了日なし"}</div>
@@ -92,13 +98,18 @@ function ProjectEditor({ data, project, draft, close, saved, stale }: {
         <Button variant="primary" disabled={!valid || saving} loading={saving}
           onClick={() => reviewing ? void confirm() : setReviewing(true)}>{reviewing ? "確定して保存" : "変更を確認"}</Button>
       </div>
-    </SpaceBetween>
+    </SpaceBetween></div>
+    {checking && <p role="status">案件を再確認中</p>}
+    {readError && <Alert type="warning" action={<Button onClick={retry}>再試行</Button>}>{readError}</Alert>}
   </Modal>;
 }
 
 export function ProjectDirectory() {
   const [data, setData] = useState<Directory | null>(null);
-  const [revision, reload] = useState(0);
+  const request = useRef<AbortController | null>(null);
+  const identity = useRef<{ scope: Directory["scope"]; tag: string | null } | null>(null);
+  const verified = useRef(false);
+  const foregroundFocus = useRef<HTMLElement | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [editing, setEditing] = useState<Project | null>(null);
@@ -111,41 +122,114 @@ export function ProjectDirectory() {
 
   useLayoutEffect(() => {
     const origin = returnFocus.current;
-    if (loading || !origin) return;
+    if (loading) return;
+    if (error) {
+      if (origin && !editing) reloadButton.current?.focus();
+      return;
+    }
+    const focused = foregroundFocus.current;
+    foregroundFocus.current = null;
+    if (!origin) {
+      if (focused?.isConnected) focused.focus();
+      return;
+    }
     const action = origin !== "reload" && data && sameScope(data.scope, origin.scope)
       ? actions.current.get(origin.projectId) : undefined;
     (action ?? reloadButton.current)?.focus();
     // On a failed read the retry button is operable. Retain the origin for its next successful read.
     if (data) returnFocus.current = null;
-  }, [loading, data]);
+  }, [loading, data, error, editing]);
+
+  const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    verified.current = false;
+    setLoading(true);
+    setError("");
+    function forget() {
+      identity.current = null;
+      foregroundFocus.current = null;
+      returnFocus.current = null;
+      setEditing(null);
+      setDrafts([]);
+      setMessage("");
+    }
+    try {
+      const read = () => fetch(endpoint, { signal: controller.signal, cache: "no-store" });
+      let response = await read();
+      if (response.status === 409 && !controller.signal.aborted) response = await read();
+      if (controller.signal.aborted) return;
+      if (response.status === 401) {
+        forget();
+        returnFocus.current = "reload";
+        setData(null);
+        setError("案件を表示するには接続設定でログインしてください。");
+        return;
+      }
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        if (result.code === "unconnected") {
+          forget();
+          returnFocus.current = "reload";
+          setData(null);
+        }
+        setError(result.code === "unconnected" ? "案件の読み取り元が未接続です。" : "案件の所属履歴を取得できません。");
+        return;
+      }
+      const directory: Directory = result;
+      const tag = response.headers.get("Project-View-Scope");
+      const previous = identity.current;
+      if (previous && (previous.tag !== tag || !sameScope(previous.scope, directory.scope))) {
+        forget();
+        returnFocus.current = "reload";
+      } else {
+        setEditing(project => project && directory.projects.some(p => p.id === project.id) ? project : null);
+        setDrafts(items => items.filter(draft => sameScope(directory.scope, draft.scope) &&
+          directory.projects.some(project => project.id === draft.projectId)));
+      }
+      identity.current = { scope: directory.scope, tag };
+      verified.current = true;
+      setData(directory);
+    } catch {
+      if (!controller.signal.aborted) {
+        setError("案件の所属履歴を取得できません。");
+      }
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      setLoading(true);
-      setError("");
-      try {
-        const response = await fetch(endpoint, { signal: controller.signal, cache: "no-store" });
-        const result = await response.json();
-        if (controller.signal.aborted) return;
-        if (!response.ok) {
-          setData(null);
-          setError(result.code === "unconnected" ? "案件の読み取り元が未接続です。" : "案件の所属履歴を取得できません。");
-        } else {
-          const directory: Directory = result;
-          setDrafts(previous => previous.filter(draft => sameScope(directory.scope, draft.scope) &&
-            directory.projects.some(project => project.id === draft.projectId)));
-          setData(directory);
-        }
-      } catch {
-        if (!controller.signal.aborted) { setData(null); setError("案件の所属履歴を取得できません。"); }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }
     void load();
-    return () => controller.abort();
-  }, [revision]);
+    function foreground() {
+      if (document.visibilityState !== "visible") return;
+      if (verified.current && document.activeElement instanceof HTMLElement) {
+        foregroundFocus.current = document.activeElement;
+      }
+      void load();
+    }
+    function suspend() {
+      if (verified.current && document.activeElement instanceof HTMLElement) foregroundFocus.current = document.activeElement;
+      verified.current = false;
+      request.current?.abort();
+      setLoading(true);
+    }
+    function visibility() { if (document.visibilityState === "visible") foreground(); else suspend(); }
+    function restored(event: PageTransitionEvent) { if (event.persisted) foreground(); }
+    window.addEventListener("focus", foreground);
+    window.addEventListener("pageshow", restored);
+    window.addEventListener("pagehide", suspend);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      request.current?.abort();
+      window.removeEventListener("focus", foreground);
+      window.removeEventListener("pageshow", restored);
+      window.removeEventListener("pagehide", suspend);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [load]);
 
   function refresh(note: string, origin?: Origin) {
     returnFocus.current = origin ?? returnFocus.current ?? "reload";
@@ -153,15 +237,17 @@ export function ProjectDirectory() {
     setData(null);
     setMessage(note);
     setLoading(true);
-    reload(n => n + 1);
+    void load();
   }
 
+  const viewTag = identity.current?.tag ?? null;
+  const sameView = () => Boolean(data && identity.current && identity.current.tag === viewTag && sameScope(data.scope, identity.current.scope));
   return <section className="project-directory">
     <Header variant="h1" actions={<Button ref={reloadButton} disabled={loading} onClick={() => refresh("")}>再読み込み</Button>}>案件の所属</Header>
-    {message && <p role="status">{message}</p>}
-    {error && <Alert type="warning">{error}</Alert>}
+    {!loading && !error && message && <p role="status">{message}</p>}
+    {error && !editing && <Alert type="warning">{error}</Alert>}
     {loading && <p role="status">案件を読み込み中</p>}
-    {data && <>
+    {data && <div className="project-list" hidden={loading || Boolean(error)}>
       <p>{data.localDate}（{data.timeZone}）の所属</p>
       {!data.projects.length && <p>取り込んだ案件はありません。</p>}
       {data.projects.map(project => {
@@ -192,13 +278,16 @@ export function ProjectDirectory() {
           </SpaceBetween>
         </Container>;
       })}
-    </>}
-    {editing && data && <ProjectEditor data={data} project={editing}
+    </div>}
+    {editing && data && <ProjectEditor data={data} project={editing} checking={loading}
+      readError={error} retry={() => void load()} viewTag={viewTag} canSave={() => verified.current && sameView()} signedOut={() => refresh("")}
       draft={drafts.find(change => change.projectId === editing.id)} close={() => setEditing(null)}
       saved={() => {
+        if (!sameView()) return;
         setDrafts(previous => previous.filter(change => change.projectId !== editing.id));
         refresh("所属変更を保存しました。", { scope: data.scope, projectId: editing.id });
       }} stale={change => {
+        if (!sameView()) return;
         setDrafts(previous => [...previous.filter(draft => draft.projectId !== change.projectId), change]);
         refresh("読み込み時点から所属または接続が変わりました。履歴を確認してください。", change);
       }} />}

@@ -24,6 +24,13 @@ export function readForecast(client: Monthly["clients"][number]): number | null 
 
 export const query: Query = { month: "2025-12" };
 export const update: Update = { clientId: "b", month: query.month, minimumSeconds: null, maximumSeconds: 72000, version: 1 };
+type ReadHeaders = operations["getMonthlyContracts"]["responses"][200]["headers"];
+type WriteHeaders = operations["putMonthlyContract"]["parameters"]["header"];
+export function editHeaders(read: ReadHeaders): WriteHeaders {
+  return { "Contract-Edit-Scope": read["Contract-Edit-Scope"] };
+}
+// @ts-expect-error The editor must retain its original scope.
+export const missingScope: WriteHeaders = {};
 export function newVersion(saved: Saved): number {
   return saved.version;
 }
@@ -32,6 +39,12 @@ export function newVersion(saved: Saved): number {
 export const missingVersion: Update = { clientId: "b", month: "2025-12", minimumSeconds: null, maximumSeconds: 0 };
 // @ts-expect-error An unavailable measurement must use null.
 export const missingActual: Summary["periods"]["week"]["actual"] = { status: "unavailable", seconds: 0, breakdown: [] };
+
+type Settings = operations["getConnectionSettings"]["responses"][200]["content"]["application/json"];
+type Selection = operations["putConnectionSettings"]["requestBody"]["content"]["application/json"];
+export function selectFirst(settings: Settings): Selection {
+  return { organizationId: settings.organizations[0] ?? null };
+}
 
 type Directory = operations["getProjectDirectory"]["responses"][200]["content"]["application/json"];
 type Change = operations["confirmProjectChange"]["requestBody"]["content"]["application/json"];

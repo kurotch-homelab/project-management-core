@@ -5,7 +5,7 @@ spec_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 tools_dir=$(mktemp -d)
 trap 'rm -rf "$tools_dir"' EXIT
 npm install --prefix "$tools_dir" --no-save --package-lock=false --ignore-scripts --no-fund --no-audit \
-  openapi-typescript@7.13.0 typescript@5.9.3 ajv@8.20.0 ajv-formats@3.0.1
+  openapi-typescript@7.13.0 typescript@5.9.3 ajv@8.20.0 ajv-formats@3.0.1 yaml@2.9.1
 
 "$tools_dir/node_modules/.bin/openapi-typescript" "$spec_dir/openapi.yaml" -o "$tools_dir/api.d.ts"
 cp "$spec_dir/typecheck.ts" "$tools_dir/typecheck.ts"

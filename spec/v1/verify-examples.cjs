@@ -8,6 +8,16 @@ function read(name) {
   return JSON.parse(fs.readFileSync(path.join(__dirname, name), "utf8"));
 }
 
+const api = require("yaml").parse(fs.readFileSync(path.join(__dirname, "openapi.yaml"), "utf8"));
+assert.ok(api.paths["/v1/settings"].put.responses["409"]);
+assert.ok(api.components.responses.ConnectionSettings.headers.ETag);
+assert.deepEqual(api.paths["/auth/logout"].post.security, []);
+for (const path of ["/v1/settings", "/v1/time-summary", "/v1/monthly-contracts", "/v1/projects"]) {
+  for (const operation of Object.values(api.paths[path])) {
+    assert.deepEqual(operation.security ?? api.security, [{ ownerSession: [] }]);
+  }
+}
+
 const ajv = new Ajv2020();
 addFormats(ajv);
 for (const name of fs.readdirSync(__dirname).filter(name => name.endsWith(".schema.json"))) {
@@ -30,6 +40,10 @@ const summary = example("summary", "response", "time-summary");
 const contractInput = example("contracts", "input", "input");
 const monthly = example("contracts", "response", "monthly-contracts");
 const disconnected = example("summary", "unconnected", "time-summary");
+const { connectionId, organizationId, memberId } = monthly.context;
+assert.equal(api.components.schemas.ContractEditScope.example, require("node:crypto").createHash("sha256")
+  .update(JSON.stringify([connectionId, organizationId, memberId, monthly.month])).digest("hex"));
+assert.equal(api.paths["/v1/monthly-contracts"].put.parameters.find(p => p.name === "Contract-Edit-Scope").required, true);
 const states = example("contracts", "states", "monthly-contracts");
 
 const instant = ajv.getSchema("common.schema.json#/$defs/Instant");
@@ -236,6 +250,9 @@ assert.equal(ajv.validate("monthly-contracts.schema.json", invalidRemaining), fa
 
 // Compile the published JSON values against the HTTP types as literals, preserving status tags.
 const samples = [
+  ["ConnectionSettings", example("settings", "response", "settings")],
+  ["ConnectionSettings", example("settings", "unconnected", "settings")],
+  ["ConnectionUpdate", example("settings", "update", "connection-update")],
   ["ProjectDirectory", example("projects", "directory", "project-directory")],
   ["ProjectChange", example("projects", "change", "project-change")],
   ["TimeSummary", summary], ["TimeSummary", disconnected], ["MonthlyContracts", monthly],
