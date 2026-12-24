@@ -8,9 +8,11 @@ SDK は Linux/amd64 用の OCI イメージです。イメージのルートに�
 
 ```sh
 image=/tmp/core-sdk.tar
-layer=$(skopeo inspect --raw "oci-archive:$image:core-sdk" | python3 -c 'import json, sys; print(json.load(sys.stdin)["layers"][0]["digest"])')
+layout=$(mktemp -d)
+tar -xf "$image" -C "$layout"
+layer=$(skopeo inspect --raw "oci:$layout:core-sdk" | python3 -c 'import json, sys; print(json.load(sys.stdin)["layers"][0]["digest"])')
 mkdir consumer
-tar -xOf "$image" "blobs/sha256/${layer#sha256:}" | tar -xz -C consumer
+tar -xzf "$layout/blobs/sha256/${layer#sha256:}" -C consumer
 cd consumer
 ```
 

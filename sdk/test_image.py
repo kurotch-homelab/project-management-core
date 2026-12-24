@@ -3,6 +3,7 @@ import unittest
 
 from archive import compressed, digest, document, tar, untar
 from image import REF, MANIFEST, assemble, audit, descriptor
+from payload import check_local_dependencies
 
 META = {"version": "1.2.3", "revision": "a" * 40, "extensionApiVersion": 1}
 PATH = "packages/sample-1.2.3.tgz"
@@ -48,6 +49,12 @@ class PublicationBoundary(unittest.TestCase):
         layout["index.json"] = document({"schemaVersion": 2, "manifests": [changed]})
         with self.assertRaisesRegex(ValueError, "unexpected image manifest"):
             audit(tar(layout), META, GOOD, PACKAGES)
+
+    def test_consumer_rejects_incompatible_or_missing_local_packages(self):
+        for name, version in [("core-server", "1.2.2"), ("sample", "1.2.3")]:
+            manifest = {"name": "consumer", "dependencies": {"@project-management/" + name: version}}
+            with self.assertRaisesRegex(ValueError, "incompatible local dependency"):
+                check_local_dependencies(manifest, "1.2.3")
 
     def test_identity_and_compatibility(self):
         for key, value in [("revision", "b" * 40), ("version", "2.0.0"), ("extensionApiVersion", 2)]:

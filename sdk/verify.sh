@@ -12,10 +12,11 @@ python3 sdk/image.py build "$archive"
 mkdir "$scratch/app"
 python3 sdk/image.py verify "$archive"
 # Resolve the checked image through a standard OCI transport, independently of the producer.
-skopeo inspect --raw "oci-archive:$archive:core-sdk" > "$scratch/manifest.json"
+mkdir "$scratch/layout"
+tar -xf "$archive" -C "$scratch/layout"
+skopeo inspect --raw "oci:$scratch/layout:core-sdk" > "$scratch/manifest.json"
 layer=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["layers"][0]["digest"])' < "$scratch/manifest.json")
-tar -xOf "$archive" "blobs/sha256/${layer#sha256:}" > "$scratch/layer.tgz"
-tar -xzf "$scratch/layer.tgz" -C "$scratch/app"
+tar -xzf "$scratch/layout/blobs/sha256/${layer#sha256:}" -C "$scratch/app"
 # Stage only the HTTP/browser test driver and its registry dependencies outside the application's tree.
 mkdir "$scratch/driver"
 cp --parents sdk/smoke.mjs tests/owner-server.mjs packages/core-server/test/owner-fixture.ts \

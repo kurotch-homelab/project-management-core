@@ -10,6 +10,13 @@ from archive import compressed, document, require, tar
 PACKAGES = ("domain", "extension-api", "core-server", "core-web")
 
 
+def check_local_dependencies(manifest, version):
+    for name, wanted in manifest.get("dependencies", {}).items():
+        if name.startswith("@project-management/"):
+            require(name.removeprefix("@project-management/") in PACKAGES and wanted == version,
+                    "incompatible local dependency in " + manifest["name"])
+
+
 def package_contents(root, name, manifest, files, license_text):
     directory = root / "packages" / name
     contents = {"LICENSE": license_text}
@@ -57,6 +64,7 @@ def public_inputs(root, revision):
     for app in ("web", "server"):
         manifest = json.loads((root / f"apps/{app}/package.json").read_bytes())
         require(manifest["version"] == version, "app version mismatch")
+        check_local_dependencies(manifest, version)
         dependencies.update(manifest["dependencies"])
         development.update(manifest.get("devDependencies", {}))
     for name in ("typescript", "@types/node"):
@@ -73,9 +81,7 @@ def public_inputs(root, revision):
         manifest = json.loads((directory / "package.json").read_bytes())
         require(manifest["name"] == "@project-management/" + name and manifest["version"] == version,
                 "SDK package name or version mismatch")
-        for dep, wanted in manifest.get("dependencies", {}).items():
-            if dep.startswith("@project-management/"):
-                require(dep.split("/")[1] in PACKAGES and wanted == version, "incompatible local dependency")
+        check_local_dependencies(manifest, version)
         public, members = package_contents(root, name, manifest, files, layer["LICENSE"])
         archive_name = f"packages/{name}-{version}.tgz"
         packages[archive_name] = members
