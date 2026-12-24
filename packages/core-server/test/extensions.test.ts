@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scopedRegistry, type ExtensionConfiguration } from "../extensions/registry.ts";
+import { scopedExtension, type ExtensionConfiguration } from "../extensions/registry.ts";
 
 test("trusted registrations supply only their own client's months, fields and handlers", async () => {
   const scope = { issuer: "https://issuer.example", subject: "owner", connectionId: "endpoint",
@@ -23,15 +23,17 @@ test("trusted registrations supply only their own client's months, fields and ha
     },
   };
   const check = () => {};
-  const registry = scopedRegistry(config, scope, "a");
-  assert.deepEqual(registry.entries.get("monthly")?.screenMonths, []);
-  await assert.rejects(registry.invoke("missing", "api", month, check));
-  await assert.rejects(registry.invoke("monthly", "screen", month, check));
-  await assert.rejects(registry.invoke("monthly", "api", "2026-01", check));
-  await assert.rejects(scopedRegistry(config, { ...scope, organizationId: "other" }, "a").invoke("monthly", "api", month, check));
+  const scoped = (client: string, organizationId = scope.organizationId) =>
+    scopedExtension(config, config.installed[0], { ...scope, organizationId }, client);
+  const extension = scoped("a");
+  assert.deepEqual(extension.screenMonths, []);
+  assert.equal(extension.prepare(month, "screen"), null);
+  assert.equal(extension.prepare("2026-01", "api"), null);
+  assert.equal(scoped("a", "other").prepare(month, "api"), null);
   assert.deepEqual(calls, []);
-  assert.equal(await registry.invoke("monthly", "api", month, check), '{"actualSeconds":0}');
-  assert.equal(await scopedRegistry(config, scope, "b").invoke("monthly", "api", "2026-01", check), "{}");
-  await assert.rejects(registry.invoke("monthly", "api", month, () => { throw new Error("Owner signed out"); }));
-  assert.deepEqual(calls, ["read", "api", "api", "read"]);
+  const invoke = extension.prepare(month, "api")!;
+  assert.equal(await invoke(check), '{"actualSeconds":0}');
+  assert.equal(await scoped("b").prepare("2026-01", "api")!(check), "{}");
+  await assert.rejects(invoke(() => { throw new Error("Owner signed out"); }));
+  assert.deepEqual(calls, ["read", "api", "api"]);
 });

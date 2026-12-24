@@ -7,6 +7,8 @@ import { once } from "node:events";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
 import { clientId, organization, otherOrganization, ownerFixture } from "../test/owner-fixture.ts";
+import { ownerHttp } from "../test/owner-http.mjs";
+import { dispatchCases, checkDispatch } from "./grant-cases.mjs";
 import { exampleExtensions, month, secondClient } from "../test/extension-fixture.mjs";
 
 test("owner HTTP gates settings, each invocation and queued jobs against durable client scope", { timeout: 90_000 }, async t => {
@@ -17,24 +19,9 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   const url = new URL("postgresql://summary_demo@localhost/summary_demo");
   url.searchParams.set("host", process.env.PGHOST);
   const { config, reads, calls } = exampleExtensions();
-  let address = origin;
   let app = createApp(env);
   fixture.web.on("request", getRequestListener(request => app.fetch(request)));
-  let session = "";
-  const cookie = (response, name) => response.headers.getSetCookie().find(h => h.startsWith(name + "="))?.split(";")[0];
-  async function login() {
-    const first = await fetch(address + "/auth/login", { method: "POST", redirect: "manual", headers: { Origin: origin } });
-    const provider = await fetch(first.headers.get("location"), { redirect: "manual" });
-    const redirect = new URL(provider.headers.get("location"));
-    const callback = await fetch(address + redirect.pathname + redirect.search, {
-      redirect: "manual", headers: { Cookie: cookie(first, "__Host-login") },
-    });
-    session = cookie(callback, "__Host-owner") ?? "";
-  }
-  async function request(path, method = "GET", value, headers = {}) {
-    return fetch(address + path, { method, headers: { Cookie: session, Origin: origin, "Content-Type": "application/json", ...headers },
-      body: value === undefined ? undefined : JSON.stringify(value) });
-  }
+  const { login, request, setAddress } = ownerHttp(origin);
   const base = "/v1/extensions";
   const item = (client = clientId, id = "monthly-example") => [base, client, id].join("/");
   const select = async id => assert.equal((await request("/v1/settings", "PUT", { organizationId: id })).status, 200);
@@ -263,7 +250,7 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   const stopped = once(child, "exit");
   t.after(async () => { child.kill(); await stopped; });
   const [port] = await Promise.race([once(child, "message"), stopped.then(() => { throw new Error("Fixture exited before listening"); })]);
-  address = "http://127.0.0.1:" + port;
+  setAddress("http://127.0.0.1:" + port);
   assert.equal((await request(base)).status, 401);
   await login();
   const restored = await directory();
@@ -272,7 +259,7 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   assert.equal((await toggle(false, 5, a)).status, 409);
   assert.equal((await start(survivingJob.id, restored.headers)).status, 200);
 
-  address = origin;
+  setAddress(origin);
   // Reused client IDs in a different member, connection, or owner get a fresh scope.
   for (const overrides of [
     { OIDC_OWNER_SUBJECT: "new-owner" }, { SOLIDTIME_API_BASE_URL: fixture.issuer + "/secondary/api/" },
@@ -294,3 +281,5 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   assert.equal(newMember.extensions[0].version, 0);
   assert.deepEqual(newMember.history, []);
 });
+
+for (const scenario of dispatchCases) test(scenario.name, t => checkDispatch(t, scenario));

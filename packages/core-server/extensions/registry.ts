@@ -19,18 +19,22 @@ export interface ExtensionConfiguration {
   readMonth(scope: Readonly<ExtensionScope>, ...args: Parameters<ReadMonth>): ReturnType<ReadMonth>;
 }
 
-export function scopedRegistry(configuration: ExtensionConfiguration, scope: ExtensionScope, clientId: string) {
+export function scopedExtension(configuration: ExtensionConfiguration, installed: InstalledExtension,
+  scope: ExtensionScope, clientId: string) {
+  const { extension } = installed;
+  const grants = installed.grants(scope).filter(grant => grant.clientId === clientId);
   const host = new ExtensionHost();
-  const entries = new Map(configuration.installed.map(({ extension, name, grants }) => {
-    const allowed = grants(scope).filter(grant => grant.clientId === clientId);
-    host.register(extension, allowed);
-    const months = allowed.map(grant => grant.month).sort();
-    return [extension.id, {
-      name, screenMonths: extension.handlers.screen ? months : [],
-      permits: (month: string, surface: ExtensionSurface) => months.includes(month) && !!extension.handlers[surface],
-    }];
-  }));
-  const read: ReadMonth = (target, fields) => configuration.readMonth(scope, target, fields);
-  return { entries, invoke: (id: string, surface: ExtensionSurface, month: string, check: () => void) =>
-    host.invoke(id, surface, { clientId, month }, read, check) };
+  host.register(extension, grants);
+  const months = grants.map(grant => grant.month).sort();
+  return {
+    screenMonths: extension.handlers.screen ? months : [],
+    prepare(month: string, surface: ExtensionSurface) {
+      if (!months.includes(month) || !extension.handlers[surface]) return null;
+      return async (check: () => void) => {
+        check();
+        return host.invoke(extension.id, surface, { clientId, month },
+          (target, fields) => configuration.readMonth(scope, target, fields), check);
+      };
+    },
+  };
 }

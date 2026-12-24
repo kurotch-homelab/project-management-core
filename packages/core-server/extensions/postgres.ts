@@ -14,7 +14,7 @@ interface Setting { enabled: boolean; version: number }
 interface Target { scope: string; clientId: string; extensionId: string }
 interface Invocation { month: string; surface: ExtensionSurface; version?: number }
 export type ExtensionOperation = Invocation | { jobId: string };
-type Invoke = (month: string, surface: ExtensionSurface, check: () => void) => Promise<string>;
+type Prepare = (month: string, surface: ExtensionSurface) => ((check: () => void) => Promise<string>) | null;
 
 const key = "scope = $1 AND client_id = $2 AND extension_id = $3";
 
@@ -82,8 +82,7 @@ export function extensionStore(pool: Pool) {
         return true;
       });
     },
-    async run(target: Target, operation: ExtensionOperation, check: () => void,
-      permits: (month: string, surface: ExtensionSurface) => boolean, invoke: Invoke) {
+    async run(target: Target, operation: ExtensionOperation, check: () => void, prepare: Prepare) {
       const starting = "jobId" in operation;
       const reservation = starting ? await claimJob(target, operation.jobId, check)
         : { entry: { ...operation, id: randomUUID() } };
@@ -97,21 +96,23 @@ export function extensionStore(pool: Pool) {
         const version = entry.version ?? current.version;
         let state: ExtensionHistory["state"] = "denied";
         let text: string | null = null;
-        if (current.enabled && version === current.version && permits(entry.month, entry.surface)) {
-          if (!starting && entry.surface === "job") {
-            state = "queued";
-          } else {
-            let revoked = false;
-            function authorize() {
-              try { check(); } catch (error) { revoked = true; throw error; }
+        if (current.enabled && version === current.version) {
+          let revoked = false;
+          function authorize() {
+            try { check(); } catch (error) { revoked = true; throw error; }
+          }
+          try {
+            authorize();
+            const invoke = prepare(entry.month, entry.surface);
+            if (invoke) {
+              if (!starting && entry.surface === "job") state = "queued";
+              else {
+                text = await invoke(authorize);
+                state = "completed";
+              }
             }
-            try {
-              authorize();
-              text = await invoke(entry.month, entry.surface, authorize);
-              state = "completed";
-            } catch {
-              state = revoked ? "denied" : "failed";
-            }
+          } catch {
+            state = revoked ? "denied" : "failed";
           }
         }
         if (starting) {

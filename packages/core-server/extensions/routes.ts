@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
 import { isContractMonth } from "../contracts/index.ts";
-import { scopedRegistry, type ExtensionConfiguration, type ExtensionScope } from "./registry.ts";
+import { scopedExtension, type ExtensionConfiguration, type ExtensionScope, type InstalledExtension } from "./registry.ts";
 import type { extensionStore, ExtensionHistory, ExtensionOperation } from "./postgres.ts";
 
 interface Client { id: string; name: string }
@@ -32,6 +32,8 @@ function validUpdate(value: unknown): value is { enabled: boolean; version: numb
 
 export function extensionRoutes(configuration: ExtensionConfiguration | undefined,
   store: ReturnType<typeof extensionStore> | null, resolve: (c: Context) => Promise<Session>) {
+  const installed = new Map(configuration?.installed.map(item => [item.extension.id, item]));
+  if (installed.size !== (configuration?.installed.length ?? 0)) throw new Error("Duplicate extension ID");
   const app = new Hono();
   app.onError((error, c) => error instanceof HTTPException ? error.getResponse() : c.body(null, 503));
 
@@ -48,31 +50,33 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
     if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.header("Extension-View-Scope") !== view) throw new HTTPException(409);
     session.check();
     return { clients, clientId, scope, view, store, check: session.check,
-      registry: scopedRegistry(configuration, session.scope, clientId) };
+      forExtension: (item: InstalledExtension) => scopedExtension(configuration, item, session.scope, clientId) };
   }
 
   app.get("/", async c => {
     const requested = c.req.queries("clientId");
     if (requested && requested.length !== 1) return c.body(null, 400);
-    if (!configuration?.installed.length) return requested ? c.body(null, 404) : c.json(empty);
+    if (!installed.size) return requested ? c.body(null, 404) : c.json(empty);
     const client = await clientSession(c, requested?.[0]);
     if (!client) return c.json(empty);
     const { settings, history } = await client.store.list(client.scope, client.clientId);
     client.check();
-    const extensions = [...client.registry.entries].map(([id, { name, screenMonths }]) => {
+    const extensions = [...installed].map(([id, item]) => {
       const { enabled, version } = settings.get(id) ?? { enabled: false, version: 0 };
-      return { id, name, enabled, version, screenMonths: enabled ? screenMonths : [] };
+      const screenMonths = enabled && item.extension.handlers.screen ? client.forExtension(item).screenMonths : [];
+      return { id, name: item.name, enabled, version, screenMonths };
     });
+    client.check();
     c.header("Extension-View-Scope", client.view);
     return c.json({ clients: client.clients, clientId: client.clientId, extensions, history } satisfies ExtensionDirectory);
   });
 
   async function target(c: Context) {
     const extensionId = c.req.param("extensionId")!;
-    if (!configuration?.installed.some(({ extension }) => extension.id === extensionId)) throw new HTTPException(404);
+    const extension = installed.get(extensionId);
+    if (!extension) throw new HTTPException(404);
     const client = await clientSession(c, c.req.param("clientId"));
-    const extension = client?.registry.entries.get(extensionId);
-    if (!client || !extension) throw new HTTPException(404);
+    if (!client) throw new HTTPException(404);
     return { ...client, extension, key: { scope: client.scope, clientId: client.clientId, extensionId } };
   }
 
@@ -89,8 +93,8 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
 
   async function run(c: Context, operation: ExtensionOperation) {
     const client = await target(c);
-    const result = await client.store.run(client.key, operation, client.check, client.extension.permits,
-      (month, surface, authorize) => client.registry.invoke(client.key.extensionId, surface, month, authorize));
+    const result = await client.store.run(client.key, operation, client.check,
+      (month, surface) => client.forExtension(client.extension).prepare(month, surface));
     client.check();
     return result.status === 200 ? c.json(result.body) : c.body(null, result.status);
   }
