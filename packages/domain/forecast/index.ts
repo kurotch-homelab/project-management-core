@@ -28,6 +28,8 @@ export interface ForecastInput {
    * membership on that day. Null means the source could not supply actuals.
    */
   breakdown: readonly Breakdown[] | null;
+  /** Clients whose retrieval failed. Their rows are ignored, including trend history. */
+  unavailableClientIds?: readonly string[];
 }
 
 type Forecast = MonthlyTotals["forecast"];
@@ -113,6 +115,8 @@ export function forecastMonth(input: ForecastInput) {
   // Epoch-day modulo seven groups equal local weekdays, including before 1970.
   const bucket = (day: number) => weekdays ? (day % 7 + 7) % 7 : 0;
   const absent = new Set(input.absentDates.map(calendarDay));
+  const unavailableClients = new Set<string | null>(input.unavailableClientIds);
+  const complete = input.breakdown !== null && unavailableClients.size === 0;
   const byId = new Map<string, Project>();
   function projectFor(clientId: string | null, projectId: string | null) {
     const key = JSON.stringify([clientId, projectId]);
@@ -135,6 +139,7 @@ export function forecastMonth(input: ForecastInput) {
 
   let todayActual = 0n;
   for (const row of input.breakdown ?? []) {
+    if (unavailableClients.has(row.clientId)) continue;
     const day = calendarDay(row.date);
     if (!Number.isSafeInteger(row.seconds) || row.seconds < 0) throw new RangeError("Invalid billable seconds");
     if (day > today) throw new RangeError("Actuals cannot be in the future");
@@ -159,7 +164,9 @@ export function forecastMonth(input: ForecastInput) {
       if (absent.has(day)) continue;
       const active = projects.filter(row => row.periods.some(p => p.start <= day && day < p.end));
       if (active.length === 0) continue;
-      if (divisor === 0n) {
+      // Both the daily pace and the split use shared history. A partial retrieval
+      // cannot establish the remainder for any project eligible on this day.
+      if (!complete || divisor === 0n) {
         for (const project of active) project.remaining = null;
         continue;
       }
@@ -177,17 +184,26 @@ export function forecastMonth(input: ForecastInput) {
   }
   for (const pool of pools.values()) allocate(pool.budget, pool.projects);
 
-  const totals = (rows: Project[]) => balance(rows, input.breakdown !== null, pastMonth);
+  const clientBalance = (id: string | null, rows: Project[]) =>
+    balance(rows, input.breakdown !== null && !unavailableClients.has(id), pastMonth);
   const byClient = new Map<string | null, Project[]>();
   for (const row of projects) {
     const group = byClient.get(row.clientId) ?? [];
     group.push(row);
     byClient.set(row.clientId, group);
   }
+  // A failed client is still part of the result even if it has no memberships or rows.
+  for (const clientId of [...unavailableClients].sort()) {
+    if (!byClient.has(clientId)) byClient.set(clientId, []);
+  }
   return {
     month: input.month,
-    ...totals(projects),
-    clients: [...byClient].map(([clientId, rows]) => ({ clientId, month: input.month, ...totals(rows) })),
-    projects: projects.map(row => ({ clientId: row.clientId, projectId: row.projectId, ...totals([row]) })),
+    ...balance(projects, complete, pastMonth),
+    clients: [...byClient].map(([clientId, rows]) => ({
+      clientId, month: input.month, ...clientBalance(clientId, rows),
+    })),
+    projects: projects.map(row => ({
+      clientId: row.clientId, projectId: row.projectId, ...clientBalance(row.clientId, [row]),
+    })),
   };
 }

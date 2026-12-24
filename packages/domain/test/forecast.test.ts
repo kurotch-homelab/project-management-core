@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import states from "../../../spec/v1/examples/contracts/states.json" with { type: "json" };
+import { evaluateMonthlyContract } from "../contracts/index.ts";
 import { forecastMonth, type ForecastInput } from "../forecast/index.ts";
 
 const hour = 3600;
@@ -11,7 +13,7 @@ function work(date: string, project: { clientId: string; id: string }, seconds: 
   return { date, clientId: project.clientId, projectId: project.id, seconds };
 }
 
-const input: ForecastInput = {
+const input = {
   today: "2025-12-29", month: "2025-12", historyFrom: "2025-12-15",
   projects: [dev, care, support], absentDates: ["2025-12-30"],
   breakdown: [
@@ -21,9 +23,10 @@ const input: ForecastInput = {
     work("2025-12-17", support, 5 * hour), work("2025-12-24", support, 9 * hour),
     work("2025-12-29", dev, 2 * hour),
   ],
-};
+} satisfies ForecastInput;
 const available = (seconds: number) => ({ status: "available", seconds });
 const preparing = { status: "preparing", seconds: null };
+const unavailable = { status: "unavailable", seconds: null };
 
 test("two clients reach the example forecasts from billable history", () => {
   const original = structuredClone(input);
@@ -41,6 +44,10 @@ test("two clients reach the example forecasts from billable history", () => {
   ]);
   assert.equal(result.actualSeconds, 44 * hour);
   assert.deepEqual(result.forecast, available(60 * hour));
+  assert.deepEqual(forecastMonth({
+    ...input, projects: input.projects.toReversed(), breakdown: input.breakdown.toReversed(),
+    unavailableClientIds: [],
+  }), result);
   assert.deepEqual(input, original);
 });
 
@@ -130,9 +137,71 @@ test("preparing, confirmed zero and retrieval failure remain distinct", () => {
   assert.deepEqual(forecastMonth({ ...args, breakdown: [work(args.today, dev, 9)] }).forecast, preparing);
   // A full, retrieved day without work is evidence for the fallback pace.
   assert.deepEqual(forecastMonth({ ...args, today: "2025-12-02" }).forecast, available(0));
-  const failed = forecastMonth({ ...args, breakdown: null });
-  assert.equal(failed.actualSeconds, null);
-  assert.deepEqual(failed.clients[0].forecast, { status: "unavailable", seconds: null });
+  const failed = forecastMonth({ ...args, projects: [dev, support], breakdown: null });
+  assert.equal(failed.clients.length, 2);
+  for (const row of [failed, ...failed.clients, ...failed.projects]) {
+    assert.equal(row.actualSeconds, null);
+    assert.deepEqual(row.forecast, unavailable);
+  }
+});
+
+test("mixed client retrieval matches the public contract states", () => {
+  const result = forecastMonth({
+    month: states.month, today: "2025-12-24", historyFrom: "2025-12-24",
+    projects: [dev, support], absentDates: [], breakdown: [], unavailableClientIds: ["b"],
+  });
+  assert.deepEqual(result.clients.map(c => [c.actualSeconds, c.forecast.status]), [
+    [0, "preparing"], [null, "unavailable"],
+  ]);
+  for (const { contract, actual, neededToMinimumSeconds, remainingToMaximumSeconds, forecast } of states.clients) {
+    const row = result.clients.find(c => c.clientId === contract.clientId);
+    assert.ok(row && row.clientId !== null);
+    assert.equal(row.actualSeconds, actual.seconds);
+    assert.deepEqual(evaluateMonthlyContract(contract, { ...row, clientId: row.clientId }), {
+      neededToMinimumSeconds, remainingToMaximumSeconds, forecast,
+    });
+  }
+  assert.equal(result.actualSeconds, null);
+  assert.deepEqual(result.forecast, unavailable);
+});
+
+test("partial retrieval keeps confirmed actuals and ignores the failed client's partial page", () => {
+  const confirmed = [work("2025-12-22", dev, 5), work("2025-12-23", care, 4), work(input.today, dev, 2)];
+  const args = { ...input, breakdown: confirmed, unavailableClientIds: ["b", "c"] };
+  const result = forecastMonth(args);
+  assert.deepEqual(result.clients, [
+    { clientId: "a", month: input.month, actualSeconds: 11, forecast: preparing },
+    { clientId: "b", month: input.month, actualSeconds: null, forecast: unavailable },
+    { clientId: "c", month: input.month, actualSeconds: null, forecast: unavailable },
+  ]);
+  assert.deepEqual(result.projects, [
+    { clientId: "a", projectId: "care", actualSeconds: 4, forecast: available(4) },
+    { clientId: "a", projectId: "dev", actualSeconds: 7, forecast: preparing },
+    { clientId: "b", projectId: "support", actualSeconds: null, forecast: unavailable },
+  ]);
+  assert.equal(result.actualSeconds, null);
+  assert.deepEqual(result.forecast, unavailable);
+  const partial = [
+    work("2025-12-22", support, 31), work(input.today, support, 99),
+    work(input.today, { clientId: "c", id: "partial" }, 7),
+  ];
+  assert.deepEqual(forecastMonth({
+    ...args, breakdown: [...partial, ...confirmed].toReversed(),
+    projects: args.projects.toReversed(), unavailableClientIds: ["c", "b"],
+  }), result);
+});
+
+test("a complete client keeps a known zero when all remaining days are absent", () => {
+  const result = forecastMonth({
+    ...input, today: "2025-12-31", absentDates: ["2025-12-31"],
+    breakdown: [], unavailableClientIds: ["b"],
+  });
+  assert.deepEqual(result.clients[0], {
+    clientId: "a", month: input.month, actualSeconds: 0, forecast: available(0),
+  });
+  assert.equal(result.actualSeconds, null);
+  assert.deepEqual(result.forecast, unavailable);
+  assert.deepEqual(result.clients[1].forecast, unavailable);
 });
 
 test("unattributed and ended work retains its actuals without supplying an invented project split", () => {
