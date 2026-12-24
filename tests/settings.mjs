@@ -58,10 +58,17 @@ export async function checkSettings(t) {
       await page.keyboard.press("Tab");
       assert.ok(await choices.evaluate(el => el === document.activeElement));
       await choices.press("End");
+      assert.equal(await choices.inputValue(), organization);
       await page.keyboard.press("Tab");
       const save = page.getByRole("button", { name: "保存" });
       assert.ok(await save.evaluate(el => el === document.activeElement));
-      await page.keyboard.press("Enter");
+      assert.ok(await save.isEnabled());
+      const [saved] = await Promise.all([
+        page.waitForResponse(response => response.url() === origin + "/v1/settings" && response.request().method() === "PUT"),
+        page.keyboard.press("Enter"),
+      ]);
+      assert.equal(saved.status(), 200, `selection request from app origin: ${saved.request().headers().origin === origin}; ` +
+        `membership reads: ${upstream.reads.length}`);
       await page.getByText("接続設定を保存しました。").waitFor();
       await page.reload();
       await page.getByText("solidtime · 接続中").waitFor();
