@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import Button from "@cloudscape-design/components/button";
+import { useState } from "react";
+import { DetailPanel } from "../src/DetailPanel";
 import Header from "@cloudscape-design/components/header";
 import Icon from "@cloudscape-design/components/icon";
 import {
@@ -11,31 +11,6 @@ export type Selection =
   | { kind: "actual" | "candidates"; period: Period }
   | { kind: "client"; client: Client }
   | { kind: "candidate"; candidate: Candidate };
-
-function DetailPanel({ title, children, onBack }: { title: string; children: ReactNode; onBack: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
-  return (
-    <dialog className="home-detail" ref={dialog} aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onBack();
-      }}>
-      <div className="home-detail-head">
-        <h2 id={titleId}>{title}</h2>
-        <Button iconName="angle-left" onClick={onBack}>戻る</Button>
-      </div>
-      {children}
-    </dialog>
-  );
-}
 
 export function CandidateRows({ items, onSelect }: { items: Candidate[]; onSelect: (item: Candidate) => void }) {
   return (
@@ -93,8 +68,8 @@ export function Details({ selection, onBack }: { selection: Selection; onBack: (
     const { clientName, contract, actual } = selection.client;
     return (
       <DetailPanel title={`${clientName}の案件内訳`} onBack={onBack}>
-        <Header variant="h3">{contract.month} · 実績 {duration(actual.seconds)}</Header>
-        <ActualRows rows={actual.breakdown} />
+        <Header variant="h3">{contract.month} · 実績 {actual.seconds === null ? "取得できません" : duration(actual.seconds)}</Header>
+        {actual.breakdown && <ActualRows rows={actual.breakdown} />}
       </DetailPanel>
     );
   }
