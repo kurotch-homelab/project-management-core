@@ -149,22 +149,24 @@ test("mail session ignores an old save while checking another owner and recovers
 });
 
 test("mail session confirms a same-owner write that commits after the notification read", { timeout: 60_000 }, async t => {
-  const { page, origin, weekly, monthly, saveConnection, assertHidden } = await openMailAndConnection(t);
-  const release = Promise.withResolvers();
-  await page.route("**/v1/settings/mail/monthly", async route => {
-    await release.promise;
-    await route.continue();
-  }, { times: 1 });
+  const { owner, page, pool, origin, weekly, monthly, saveConnection, assertHidden } = await openMailAndConnection(t);
+  const initialTag = (await owner.get(endpoint)).headers().etag;
+  const gate = await pool.connect();
   try {
+    await gate.query("BEGIN");
+    await gate.query("LOCK TABLE owner_mail_preferences IN SHARE MODE");
     const writing = page.waitForRequest(r => r.method() === "PUT" && r.url() === origin + endpoint + "/monthly");
     await monthly.press("Space");
     await writing;
     const read = page.waitForResponse(r => r.url() === origin + endpoint && r.request().method() === "GET");
     await saveConnection();
-    assert.deepEqual(await (await read).json(), { weekly: true, monthly: false });
+    const confirmed = await read;
+    assert.equal(confirmed.status(), 200);
+    assert.equal(confirmed.headers().etag, initialTag);
     await assertHidden();
   } finally {
-    release.resolve();
+    await gate.query("ROLLBACK");
+    gate.release();
   }
   await page.waitForFunction(() => document.querySelectorAll('[role="switch"]:checked').length === 2);
   assert.ok(await weekly.isEnabled());
