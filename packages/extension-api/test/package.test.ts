@@ -20,6 +20,13 @@ test("packed extension API exposes its v1 declarations and runtime to a separate
   const installed = join(scratch, "node_modules", "@project-management", "extension-api");
   assert.equal(readFileSync(join(installed, "LICENSE"), "utf8"), readFileSync(join(root, "LICENSE"), "utf8"));
 
+  const readme = readFileSync(join(installed, "README.md"), "utf8");
+  const links = Array.from(readme.matchAll(/\]\(([^)]+)\)/g), match => match[1]);
+  const source = "https://github.com/kurotch-homelab/project-management-core/blob/";
+  for (const path of ["apps/server/src/extension-example.ts", "apps/server/src/examples/monthly-extension.ts"]) {
+    assert.ok(links.some(link => link.startsWith(source) && link.endsWith("/" + path)), path);
+  }
+
   copyFileSync(new URL("./packed-consumer.mts.in", import.meta.url), join(scratch, "consumer.mts"));
   execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "--ignoreConfig", "--noEmit",
     "--strict", "--target", "es2023", "--module", "nodenext", "consumer.mts"], { cwd: scratch });

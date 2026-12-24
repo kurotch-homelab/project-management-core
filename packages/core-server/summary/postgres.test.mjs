@@ -9,14 +9,17 @@ import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
 
-async function server(t, { args = [], projects = false } = {}) {
-  const child = spawn(process.execPath, ["apps/server/dist/main.js", ...args], {
+async function server(t, { args = [], projects = false, startupLines = [] } = {}) {
+  const trace = "./packages/extension-api/test/trace-registration.mjs";
+  const child = spawn(process.execPath, ["--import", trace, "apps/server/dist/main.js", ...args], {
     env: { ...process.env, PORT: "0", PROJECTS_DEMO: projects ? "1" : "0" }, stdio: ["ignore", "pipe", "inherit"],
   });
   const closed = once(child, "exit");
   t.after(async () => { child.kill(); await closed; });
   const lines = createInterface({ input: child.stdout });
-  const { value: origin } = await lines[Symbol.asyncIterator]().next();
+  const output = lines[Symbol.asyncIterator]();
+  for (const expected of startupLines) assert.equal((await output.next()).value, expected);
+  const { value: origin } = await output.next();
   assert.match(origin ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
   return path => new URL(path, origin);
 }
@@ -41,6 +44,20 @@ test("normal startup serves the Web and health without enabling the demo API", a
     assert.equal((await fetch(url(path))).status, 401);
   }
   assert.equal((await put(url, await example("contracts/update"))).status, 401);
+});
+
+test("only explicit extension startup registers the example and serves no owner or project API", async t => {
+  const startupLines = ["registered monthly-example", "screen 実績 100800 秒",
+    'api {"actualSeconds":100800}', "job a 2025-12 の確認完了"];
+  for (const projects of [false, true]) {
+    const url = await server(t, { args: ["--extension-example"], projects, startupLines });
+    assert.equal(await (await fetch(url("/api/health"))).text(), "ok");
+    assert.equal((await fetch(url("/"))).status, 200);
+    for (const path of ["/v1/settings", "/v1/projects", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
+      assert.equal((await fetch(url(path))).status, 404);
+    }
+    assert.equal((await fetch(url("/auth/login"), { method: "POST", redirect: "manual" })).status, 404);
+  }
 });
 
 test("the standalone projects demo enables its own API without a database", async t => {

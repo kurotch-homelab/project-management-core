@@ -28,6 +28,6 @@ npm run build
 npm start -- --extension-example
 ```
 
-この例は A 社の 2025 年 12 月について `actualSeconds` のみを許可します。上の表の結果を順に端末へ出力してからサーバーを起動します。Ctrl+C で終了できます。[本体での登録例](../../apps/server/src/extension-example.ts)・[架空の拡張の実装](../../apps/server/src/examples/monthly-extension.ts)
+この例は A 社の 2025 年 12 月について `actualSeconds` のみを許可します。上の表の結果を順に端末へ出力してからサーバーを起動します。Ctrl+C で終了できます。[本体での登録例](https://github.com/kurotch-homelab/project-management-core/blob/b16f3c57ef4748e0752392beee963ff44c790c5f/apps/server/src/extension-example.ts)・[架空の拡張の実装](https://github.com/kurotch-homelab/project-management-core/blob/b16f3c57ef4748e0752392beee963ff44c790c5f/apps/server/src/examples/monthly-extension.ts)
 
 `npm start` は拡張 0 件で起動します。`npm test` で、他社・他月への呼び出し、データ源の行の取り違え、未対応版の拒否も確認できます。
