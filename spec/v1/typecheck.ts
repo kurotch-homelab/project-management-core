@@ -32,3 +32,10 @@ export function newVersion(saved: Saved): number {
 export const missingVersion: Update = { clientId: "b", month: "2025-12", minimumSeconds: null, maximumSeconds: 0 };
 // @ts-expect-error An unavailable measurement must use null.
 export const missingActual: Summary["periods"]["week"]["actual"] = { status: "unavailable", seconds: 0, breakdown: [] };
+
+type Directory = operations["getProjectDirectory"]["responses"][200]["content"]["application/json"];
+type Change = operations["confirmProjectChange"]["requestBody"]["content"]["application/json"];
+export function endMembership({ scope, projects }: Directory, from: string): Change {
+  const project = projects[0];
+  return { scope, projectId: project.id, clientId: null, version: project.version, from };
+}

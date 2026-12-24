@@ -15,9 +15,14 @@
     "./solidtime": {
       "types": "./solidtime/index.ts",
       "default": "./dist/solidtime/index.js"
+    },
+    "./projects": {
+      "types": "./projects/index.ts",
+      "default": "./dist/projects/index.js"
     }
   },
   "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
     "hono": "5.0.5",
     "kysely": "0.29.10",
     "pg": "8.23.1"

@@ -4,6 +4,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
 import { readSolidtime } from "../solidtime/index.ts";
+import { readProjectCatalog, projectDirectory } from "../projects/index.ts";
 import { findUnregisteredTime } from "../../domain/candidates/index.ts";
 
 const uuid = (n: number) => `abcd0000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -248,4 +249,27 @@ test("pins all requests to the configured API and sanitizes failures", async t =
   assert.equal(fetch.mock.callCount(), 0);
   assert.deepEqual(trap.calls, []);
   assert.ok(log.every(spy => spy.mock.callCount() === 0));
+});
+
+test("project directory joins a complete solidtime read with confirmed dates from the hub", async t => {
+  const { config, calls } = await mockApi(t);
+  const connectionId = "demo-connection";
+  const catalog = await readProjectCatalog({ ...config, connectionId });
+  const scope = { connectionId, memberId, organizationId, userId };
+  const oldClient = uuid(12);
+  const directory = await projectDirectory({ scope, catalog, timeZone: "Asia/Tokyo", asOf: "2025-12-01T15:00:00Z",
+    store: {
+      async list(owner) {
+        assert.deepEqual(owner, scope);
+        return [{ projectId: uuid(21), version: 1, changes: { "2025-11-01": oldClient } }];
+      },
+      async confirm() { throw new Error("Import must not save changes"); },
+    },
+  });
+  assert.equal(directory.localDate, "2025-12-02");
+  assert.equal(directory.projects[0].observedClientId, uuid(11));
+  assert.equal(directory.projects[0].periods[0].clientId, oldClient);
+  assert.equal(directory.projects[1].archived, true);
+  assert.deepEqual(directory.projects[1].periods, []);
+  assert.ok(calls.every(c => c.method === "GET"));
 });

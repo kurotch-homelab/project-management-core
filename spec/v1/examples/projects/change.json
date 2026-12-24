@@ -1,0 +1,4 @@
+{
+  "scope": {"connectionId": "demo-source", "organizationId": "demo-org", "userId": "demo-user", "memberId": "member-self"},
+  "projectId": "dev", "clientId": "b", "from": "2025-12-20", "version": 1
+}

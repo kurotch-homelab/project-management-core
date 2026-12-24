@@ -2,8 +2,10 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "@project-management/core-server";
+import { createProjectDemo, createProjectRoutes } from "@project-management/core-server/projects";
 
-const app = createApp();
+const demo = process.env.PROJECTS_DEMO === "1" ? createProjectDemo() : null;
+const app = createApp().route("/v1/projects", createProjectRoutes(async () => demo));
 const webRoot = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
 app.get("/", serveStatic({ root: webRoot, path: "index.html" }));

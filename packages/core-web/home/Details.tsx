@@ -53,7 +53,7 @@ function ActualRows({ rows }: { rows: Breakdown }) {
       <tbody>{rows.map((row) => (
         <tr key={JSON.stringify([row.date, row.clientId, row.projectId])}>
           <td>{row.date}</td>
-          <td>{clientName(row.clientId)}・{projectName(row.projectId)}</td>
+          <td>{row.projectId === null ? "案件未割当" : `${clientName(row.clientId)}・${projectName(row.projectId)}`}</td>
           <td>{duration(row.seconds)}</td>
         </tr>
       ))}</tbody>

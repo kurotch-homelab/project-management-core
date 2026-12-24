@@ -3,11 +3,13 @@
   "compilerOptions": {
     "rootDir": ".",
     "outDir": "dist",
-    "tsBuildInfoFile": "dist/core-server.tsbuildinfo"
+    "tsBuildInfoFile": "dist/core-server.tsbuildinfo",
+    "rewriteRelativeImportExtensions": true
   },
   "include": [
     "src",
     "contracts/index.ts",
-    "solidtime/index.ts"
+    "solidtime/index.ts",
+    "projects/*.ts"
   ]
 }
