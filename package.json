@@ -15,7 +15,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test packages/*/test/*.test.ts",
-    "build": "tsc -b apps/server && npm run build --workspace @project-management/web",
+    "build": "tsc -b apps/server packages/domain && npm run build --workspace @project-management/web",
     "start": "node apps/server/dist/main.js",
     "test:browser": "node --test tests/browser.test.mjs"
   },

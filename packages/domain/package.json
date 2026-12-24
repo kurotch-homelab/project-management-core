@@ -1,0 +1,28 @@
+{
+  "name": "@project-management/domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": ["dist/**/*.js", "dist/**/*.d.ts"],
+  "exports": {
+    "./time": {
+      "types": "./dist/time/index.d.ts",
+      "default": "./dist/time/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts/index.d.ts",
+      "default": "./dist/contracts/index.js"
+    },
+    "./candidates": {
+      "types": "./dist/candidates/index.d.ts",
+      "default": "./dist/candidates/index.js"
+    },
+    "./forecast": {
+      "types": "./dist/forecast/index.d.ts",
+      "default": "./dist/forecast/index.js"
+    }
+  },
+  "dependencies": {
+    "@js-temporal/polyfill": "0.5.1"
+  }
+}

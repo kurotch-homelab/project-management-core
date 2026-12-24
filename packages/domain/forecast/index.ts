@@ -1,4 +1,4 @@
-import type { MonthlyTotals } from "../contracts/index.ts";
+import type { MonthlyTotals } from "../contracts/index.js";
 
 interface Membership {
   id: string;
