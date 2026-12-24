@@ -43,7 +43,8 @@ export function demoWorkSource(
   }
 
   function storageKey({ clientId, month }: Contract) {
-    return `work-demo:v1:${month}:${clientId}`;
+    const prefix = stateExample ? "work-demo:states:v1" : "work-demo:v1";
+    return `${prefix}:${month}:${clientId}`;
   }
 
   function current(initial: Contract): Contract {

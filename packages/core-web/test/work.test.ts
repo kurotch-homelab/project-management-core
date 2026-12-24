@@ -5,16 +5,52 @@ import states from "../../../spec/v1/examples/contracts/states.json" with { type
 import update from "../../../spec/v1/examples/contracts/update.json" with { type: "json" };
 import saved from "../../../spec/v1/examples/contracts/saved.json" with { type: "json" };
 import { VersionConflict } from "../work/contracts.ts";
+import { adjustmentFilter } from "../work/assessment.ts";
 import { demoWorkSource } from "../work/demo.ts";
 import { limitInput, parseLimit } from "../work/limit.ts";
 
-function demo(stateExample = false) {
-  const values = new Map<string, string>();
+function demo(stateExample = false, values = new Map<string, string>()) {
   return demoWorkSource(stateExample, () => ({
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => { values.set(key, value); },
   }), async (_key, change) => change());
 }
+
+test("filtering keeps undetermined clients visible alongside confirmed adjustments", async () => {
+  const [below, above] = (await demo().readMonth(december.month)).clients;
+  const [preparing, unavailable] = (await demo(true).readMonth(december.month)).clients;
+  assert.deepEqual(adjustmentFilter([below, unavailable]), { visible: [below, unavailable], adjustments: 1, undetermined: 1 });
+  assert.deepEqual(adjustmentFilter([preparing, above]), { visible: [preparing, above], adjustments: 1, undetermined: 1 });
+  assert.deepEqual(adjustmentFilter([preparing, unavailable]), { visible: [preparing, unavailable], adjustments: 0, undetermined: 2 });
+  const { clients: past } = await demo().readMonth("2025-11");
+  assert.deepEqual(adjustmentFilter(past), { visible: [], adjustments: 0, undetermined: 0 });
+});
+
+test("the normal demo retains existing versions while state examples have independent writes", async () => {
+  const existing = { ...saved, version: 7 };
+  const values = new Map([["work-demo:v1:2025-12:a", JSON.stringify(existing)]]);
+  const normal = demo(false, values);
+  const example = demo(true, values);
+  assert.deepEqual((await normal.readMonth(december.month)).clients[0].contract, existing);
+  const [a, b] = (await example.readMonth(december.month)).clients;
+  assert.deepEqual(a.contract, states.clients[0].contract);
+  const beforeNovember = await normal.readMonth("2025-11");
+  const changedB = await example.saveContract({ ...b.contract, maximumSeconds: 25 * 3600 });
+  const [normalA, normalB] = (await normal.readMonth(december.month)).clients;
+  assert.deepEqual(normalA.contract, existing);
+  assert.deepEqual(normalB, december.clients[1]);
+  const changedA = await normal.saveContract({ ...existing, minimumSeconds: 39 * 3600 });
+  assert.equal(changedA.version, 8);
+  const exampleAfter = await example.readMonth(december.month);
+  assert.deepEqual(exampleAfter.clients[0], a);
+  assert.deepEqual(exampleAfter.clients[1].contract, changedB);
+  await assert.rejects(normal.saveContract(existing), VersionConflict);
+  await assert.rejects(example.saveContract(b.contract), VersionConflict);
+  const novemberB = beforeNovember.clients[1].contract;
+  await example.saveContract({ ...novemberB, maximumSeconds: 0 });
+  assert.deepEqual(await normal.readMonth("2025-11"), beforeNovember);
+  assert.deepEqual((await example.readMonth(december.month)).clients[1].contract, changedB);
+});
 
 test("monthly response, update and saved version match the public examples", async () => {
   const source = demo();

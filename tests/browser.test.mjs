@@ -4,9 +4,25 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright-core";
 import { checkWorkContracts } from "./work-contracts.mjs";
+import { checkDraftRecovery, checkExampleIsolation, checkUndetermined } from "./work-contract-refresh.mjs";
 import { checkBaselineDescriptions, checkCandidateReturn, checkDashboard } from "./home-dashboard.mjs";
 
-test("the built Web supports dashboard navigation and API recovery", { timeout: 90_000 }, async (t) => {
+async function newPage(t, browser, origin, width, colorScheme) {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
+  context.setDefaultTimeout(8000);
+  t.after(() => context.close());
+  const external = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    external.push(url.href);
+    return route.abort();
+  });
+  t.after(() => assert.deepEqual(external, []));
+  return context.newPage();
+}
+
+test("the built Web supports dashboard navigation and API recovery", { timeout: 120_000 }, async (t) => {
   const server = spawn(process.execPath, ["apps/server/dist/main.js"], {
     env: { ...process.env, PORT: "0" },
     stdio: ["ignore", "pipe", "inherit"],
@@ -21,18 +37,8 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
 
   for (const [width, colorScheme] of [[1280, "light"], [1280, "dark"], [375, "light"], [375, "dark"]]) {
     await t.test(`viewport ${width}px (${colorScheme})`, async (t) => {
-      const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme, locale: "ja-JP" });
-      t.after(() => context.close());
-      const page = await context.newPage();
-      page.setDefaultTimeout(8000);
+      const page = await newPage(t, browser, origin, width, colorScheme);
       await page.clock.install();
-      const external = [];
-      await context.route("**/*", (route) => {
-        const url = new URL(route.request().url());
-        if (url.origin === origin) return route.continue();
-        external.push(url.href);
-        return route.abort();
-      });
 
       await page.goto(origin);
       const table = page.getByRole("table", { name: "サービスの状態" });
@@ -86,7 +92,13 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
       await t.test("focused actual buttons expose their baseline hours", () => checkBaselineDescriptions(page));
       await t.test("keyboard dismissal restores each candidate dialog in order", () => checkCandidateReturn(page));
       await t.test("monthly work and versioned contracts", () => checkWorkContracts(page, origin, width));
-      assert.deepEqual(external, []);
+      for (const [name, check] of [
+        ["undetermined clients remain reachable under the adjustment filter", checkUndetermined],
+        ["a draft survives failed refreshes and retains its original version", checkDraftRecovery],
+        ["state examples and normal contracts can be edited independently", checkExampleIsolation],
+      ]) {
+        await t.test(name, async (t) => check(await newPage(t, browser, origin, width, colorScheme), origin));
+      }
     });
   }
 });

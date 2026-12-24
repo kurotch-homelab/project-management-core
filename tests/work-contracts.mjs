@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 
-const button = (page, name) => page.getByRole("button", { name, exact: true });
-const dialog = (page, name) => page.getByRole("dialog", { name, exact: true });
-const company = (page, client) => page.getByRole("listitem").filter({ has: button(page, `${client}の内訳`) });
+export const button = (page, name) => page.getByRole("button", { name, exact: true });
+export const dialog = (page, name) => page.getByRole("dialog", { name, exact: true });
+export const company = (page, client) => page.getByRole("listitem").filter({ has: button(page, `${client}の内訳`) });
 
-async function openEditor(page, client, month) {
+export async function openEditor(page, client, month) {
   await button(page, `${client}の内訳`).click();
   await button(page, "月別契約を編集").click();
   const editor = dialog(page, `${client} · ${month} の契約編集`);

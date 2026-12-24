@@ -8,7 +8,7 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { DetailPanel } from "../src/DetailPanel";
 import { duration } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
-import { assessmentLabel } from "./assessment";
+import { adjustmentFilter, assessmentLabel, isUndetermined } from "./assessment";
 import { ContractEditor } from "./ContractEditor";
 import type { ClientWork, Contract, WorkSource } from "./contracts";
 import "../home/home.css";
@@ -46,8 +46,8 @@ function Metrics({ client }: { client: ClientWork }) {
   );
 }
 
-function ClientDetails({ client, source, onBack, onRefresh, onSave }: {
-  client: ClientWork; source: WorkSource; onBack(): void; onRefresh(): void; onSave(): void;
+function ClientDetails({ client, source, readFailed, onBack, onRefresh, onSave }: {
+  client: ClientWork; source: WorkSource; readFailed: boolean; onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
 }) {
   const [editing, setEditing] = useState<ClientWork | null>(null);
   const projectInputId = useId();
@@ -57,11 +57,17 @@ function ClientDetails({ client, source, onBack, onRefresh, onSave }: {
   const filtered = rows?.filter((row) => project === "all" || JSON.stringify(row.projectId) === project);
   return (
     <DetailPanel title={`${client.clientName} · ${client.contract.month} の内訳`} onBack={onBack}>
-      <Assessment forecast={client.forecast} />
+      {readFailed && <Alert type="error" action={<Button onClick={onRefresh}>再試行</Button>}>
+        最新の内訳を取得できません。前回取得した内容を表示しています。
+      </Alert>}
+      <div className="work-row-head">
+        <Assessment forecast={client.forecast} />
+        {!readFailed && isUndetermined(client) && <Button onClick={onRefresh}>再試行</Button>}
+      </div>
       <Metrics client={client} />
       <Button onClick={() => setEditing(client)}>月別契約を編集</Button>
       <h3>案件・日別の請求実績</h3>
-      {rows === null ? <Alert type="error" action={<Button onClick={onRefresh}>再試行</Button>}>
+      {rows === null ? <Alert type="error">
         {client.clientName}の請求実績を取得できません。
       </Alert> : rows.length === 0 ? <p>登録済みの請求実績はありません。</p> : <>
         <div className="work-control"><label htmlFor={projectInputId}>案件</label>
@@ -77,8 +83,8 @@ function ClientDetails({ client, source, onBack, onRefresh, onSave }: {
           </tr>)}</tbody>
         </table>
       </>}
-      {editing && <ContractEditor client={editing} source={source} onBack={() => setEditing(null)}
-        onReload={() => { setEditing(null); onRefresh(); }} onSaved={() => { setEditing(null); onSave(); }} />}
+      {editing && <ContractEditor client={editing} source={source} readFailed={readFailed} onBack={() => setEditing(null)}
+        onRefresh={onRefresh} onSaved={() => { setEditing(null); onSave(); }} />}
     </DetailPanel>
   );
 }
@@ -89,15 +95,19 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
   const [notice, setNotice] = useState("");
   const trigger = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const visible = data?.clients.filter(({ forecast }) => !adjustOnly
-    || forecast.status === "belowMinimum" || forecast.status === "aboveMaximum");
+  const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
+  const visible = filtered?.visible ?? data?.clients;
   const client = data?.clients.find((item) => item.contract.clientId === selected);
   return (
     <Container header={<h2 className="work-heading" ref={heading} tabIndex={-1}>クライアント別の稼働</h2>}>
       {notice && <p role="status">{notice}</p>}
-      {failed ? <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
-        {month}の稼働一覧を取得できません。
-      </Alert> : !data ? <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
+      {failed && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
+        {month}の稼働一覧を取得できません。{data && "前回取得した内容を表示しています。"}
+      </Alert>}
+      {filtered && filtered.undetermined > 0 && <p role="status">
+        要調整 {filtered.adjustments}社 · 判定不能 {filtered.undetermined}社
+      </p>}
+      {!data ? !failed && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
         : !data.clients.length ? <p>この月のデータはありません。</p>
         : !visible?.length ? <p>要調整のクライアントはありません。</p>
         : <ul className="home-list">{visible.map((item) => (
@@ -112,7 +122,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
             <Metrics client={item} />
           </li>
         ))}</ul>}
-      {client && <ClientDetails client={client} source={source} onRefresh={refresh}
+      {client && <ClientDetails client={client} source={source} readFailed={failed} onRefresh={refresh}
         onSave={() => { setNotice(`${client.clientName} · ${month} の契約を保存しました。`); refresh(); }}
         onBack={() => {
           setSelected(null);

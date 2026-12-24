@@ -1,31 +1,39 @@
-import { useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MonthlyWork, WorkSource } from "./contracts";
 
 export function useMonthlyWork(source: WorkSource | null, month: string) {
   const [data, setData] = useState<MonthlyWork | null>(null);
   const [failed, setFailed] = useState(false);
-  const [attempt, refresh] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    if (!source) return;
-    let active = true;
-    setFailed(false);
-    source.readMonth(month).then((result) => {
-      if (active) setData(result);
-    }, () => {
-      if (active) { setData(null); setFailed(true); }
-    });
-    return () => { active = false; };
-  }, [source, month, attempt]);
+  const latestRequest = useRef(0);
+  const refresh = useCallback(async () => {
+    if (!source) return false;
+    const request = ++latestRequest.current;
+    try {
+      const result = await source.readMonth(month);
+      if (latestRequest.current !== request) return false;
+      setData(result);
+      setFailed(false);
+      return true;
+    } catch {
+      // Keep the last successful read so an open detail and its draft stay mounted.
+      if (latestRequest.current === request) setFailed(true);
+      return false;
+    }
+  }, [source, month]);
 
   useEffect(() => {
+    setData(null);
+    setFailed(false);
     if (!source) return;
+    void refresh();
     const restored = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
     window.addEventListener("pageshow", restored);
     window.addEventListener("storage", refresh);
     return () => {
+      latestRequest.current++;
       window.removeEventListener("pageshow", restored);
       window.removeEventListener("storage", refresh);
     };
-  }, [source]);
+  }, [source, refresh]);
   return { data, failed, refresh };
 }
