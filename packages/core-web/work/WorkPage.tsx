@@ -1,6 +1,6 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
-import Button from "@cloudscape-design/components/button";
+import Button, { type ButtonProps } from "@cloudscape-design/components/button";
 import Checkbox from "@cloudscape-design/components/checkbox";
 import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
@@ -51,13 +51,21 @@ export function ClientDetails({ client, source, readFailed, refreshing, onBack, 
   onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
 }) {
   const [editing, setEditing] = useState<ClientWork | null>(null);
+  const backButton = useRef<ButtonProps.Ref>(null);
+  const returnAfterSave = useRef(false);
+  useLayoutEffect(() => {
+    if (editing) return;
+    // Saving disables the editor's trigger. A successful retry can also remove its focused button.
+    if (returnAfterSave.current || document.activeElement === document.body) backButton.current?.focus();
+    returnAfterSave.current = false;
+  }, [editing, refreshing, readFailed]);
   const projectInputId = useId();
   const [project, setProject] = useState("all");
   const rows = client.actual.breakdown;
   const projects = [...new Set(rows?.map((row) => row.projectId))];
   const filtered = rows?.filter((row) => project === "all" || JSON.stringify(row.projectId) === project);
   return (
-    <DetailPanel title={`${client.clientName} · ${client.contract.month} の内訳`} onBack={onBack}>
+    <DetailPanel title={`${client.clientName} · ${client.contract.month} の内訳`} onBack={onBack} backButtonRef={backButton}>
       {readFailed && <Alert type="error" action={<Button onClick={onRefresh}>再試行</Button>}>
         最新の内訳を取得できません。前回取得した内容を表示しています。
       </Alert>}
@@ -86,7 +94,7 @@ export function ClientDetails({ client, source, readFailed, refreshing, onBack, 
         </table>
       </>}
       {editing && <ContractEditor client={editing} source={source} readFailed={readFailed} onBack={() => setEditing(null)}
-        onRefresh={onRefresh} onSaved={() => { setEditing(null); onSave(); }} />}
+        onRefresh={onRefresh} onSaved={() => { returnAfterSave.current = true; setEditing(null); onSave(); }} />}
     </DetailPanel>
   );
 }

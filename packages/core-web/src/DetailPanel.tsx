@@ -1,7 +1,9 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import Button from "@cloudscape-design/components/button";
+import { useId, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import Button, { type ButtonProps } from "@cloudscape-design/components/button";
 
-export function DetailPanel({ title, children, onBack }: { title: string; children: ReactNode; onBack: () => void }) {
+export function DetailPanel({ title, children, onBack, backButtonRef }: {
+  title: string; children: ReactNode; onBack: () => void; backButtonRef?: Ref<ButtonProps.Ref>;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useLayoutEffect(() => {
@@ -19,7 +21,7 @@ export function DetailPanel({ title, children, onBack }: { title: string; childr
       }}>
       <div className="home-detail-head">
         <h2 id={titleId}>{title}</h2>
-        <Button iconName="angle-left" onClick={onBack}>戻る</Button>
+        <Button ref={backButtonRef} iconName="angle-left" onClick={onBack}>戻る</Button>
       </div>
       {children}
     </dialog>
