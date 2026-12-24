@@ -10,11 +10,11 @@ export type Candidate = typeof candidates[number];
 export type Breakdown = NonNullable<ClientWork["actual"]["breakdown"]>;
 
 export function clientName(id: string | null) {
-  return clients.find((client) => client.id === id)?.name ?? "取引先未割当";
+  return clients.find((client) => client.id === id)?.name ?? id ?? "所属履歴不明";
 }
 
 export function projectName(id: string | null) {
-  return projects.find((project) => project.id === id)?.name ?? "案件未割当";
+  return projects.find((project) => project.id === id)?.name ?? id ?? "案件未割当";
 }
 
 export { duration } from "../src/duration";

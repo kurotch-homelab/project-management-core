@@ -56,6 +56,10 @@ sh packages/core-server/summary/with-demo-db.sh node --test packages/core-server
 
 ホームと通常の稼働一覧は保存した契約を共有します。「予測準備中・取得失敗のデモ」は専用の保存先を使います。この例で「要調整」を選ぶと、判定不能の件数と各社の理由が表示され、内訳から再試行できます。
 
+### 案件の所属を試す
+
+`PROJECTS_DEMO=1 npm start` で起動し、「案件の所属を開く」を選びます。単独利用の架空デモには、取込時点の所属と確認済みの所属が異なる「開発（dev）」があります。適用日と変更先を選び、変更前後を確認して保存すると、画面を再読み込みしても履歴が残ります。このデモはプロセスを終了すると初期状態に戻ります。集計 API のデモは専用の一時 DB と公開例を使います。案件画面のデモと集計 API を両方試すには `PROJECTS_DEMO=1 sh packages/core-server/summary/with-demo-db.sh` で起動します。それぞれのデモは独立した架空データを使います。通常起動では読み取り元が未設定なら「未接続」と表示します。[本体での履歴の保存](packages/core-server/projects/README.md)
+
 ## 開発に参加する
 
 - [機能と集計のルール](docs/project-brief.md)で、請求対象の実働と未登録候補の扱いを確認できます。
