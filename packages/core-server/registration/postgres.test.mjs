@@ -1,8 +1,45 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { organization, otherOrganization, projectId } from "../test/owner-fixture.ts";
+import { clientId, organization, otherOrganization, projectId } from "../test/owner-fixture.ts";
 import { registrationFixture } from "./fixture.mjs";
+
+test("a read-only grant sees scoped totals and cannot submit an owner's reviewed interval", { timeout: 45_000 }, async t => {
+  const f = await registrationFixture(t);
+  f.restart(true);
+  await f.login();
+  const settings = "/v1/mcp-settings";
+  async function update(value) {
+    const view = await f.request(settings);
+    return f.request(settings, "PUT", value, { "If-Match": view.headers.get("ETag") });
+  }
+  assert.equal((await update({ enabled: true })).status, 204);
+  const grant = await update({ name: "集計閲覧", clients: [{ clientId, alias: "Blue" }] });
+  assert.equal(grant.status, 201);
+  const { token } = await grant.json();
+  const headers = { Cookie: "", Authorization: "Bearer " + token, Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" };
+  async function rpc(method, params) {
+    const response = await f.request("/mcp", "POST", { jsonrpc: "2.0", id: 1, method, params }, headers);
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  const reviewed = await f.review();
+  assert.deepEqual((await rpc("tools/list", {})).result.tools.map(tool => tool.name), ["get_work_summary", "get_client_forecast"]);
+  assert.equal((await rpc("tools/call", { name: "register", arguments: reviewed })).error.code, -32602);
+  for (const path of ["/v1/candidates", f.root, f.root + "/review?" + new URLSearchParams(f.target())]) {
+    assert.equal((await f.request(path, "GET", undefined, headers)).status, 401);
+  }
+  assert.equal((await f.post(reviewed, headers)).status, 401);
+  assert.deepEqual(await f.rows(), []);
+  assert.equal(f.calls.length, 0);
+  assert.equal((await f.post(reviewed)).status, 200);
+  const data = (await rpc("tools/call", { name: "get_work_summary", arguments: { period: "week" } })).result.structuredContent;
+  const owner = (await f.summary()).periods.week;
+  assert.deepEqual(data, { aliases: ["Blue"], asOf: "2025-12-24T12:00:00Z", period: "week",
+    startDate: owner.startDate, endDateExclusive: owner.endDateExclusive, actualSeconds: 2,
+    candidates: { status: "unattributed", seconds: null }, baselineSeconds: owner.baselineSeconds, utilizationPercent: 200 / owner.baselineSeconds });
+  assert.equal(f.calls.length, 1);
+});
 
 test("owner confirmation rechecks identity, actual entries and membership before reserving an interval", { timeout: 60_000 }, async t => {
   const f = await registrationFixture(t);
