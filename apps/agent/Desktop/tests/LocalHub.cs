@@ -15,18 +15,23 @@ internal sealed class LocalHub : IAsyncDisposable
     internal Uri Address => new(app.Urls.Single());
     internal readonly Dictionary<long, JsonElement> Events = [];
     internal readonly List<string> Bodies = [];
+    private long receivedThrough, duplicates;
     internal bool DropAfterTwo;
     internal bool Offline;
     internal TaskCompletionSource? Hold;
 
     internal LocalHub(int port)
     {
-        var builder = WebApplication.CreateSlimBuilder();
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1024 * 1024);
         builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
         app = builder.Build();
-        app.MapGet("/", () => "ローカル同期試験");
+        app.MapGet("/", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            lock (Events) return Results.Json(new { uniqueEvents = Events.Count, receivedThrough, duplicates });
+        });
         app.MapPost("/v1/device-events", ReceiveAsync);
     }
 
@@ -59,12 +64,20 @@ internal sealed class LocalHub : IAsyncDisposable
             foreach (var item in batch.GetProperty("events").EnumerateArray())
             {
                 var pos = item.GetProperty("position").GetInt64();
-                if (Events.TryGetValue(pos, out var saved) && !JsonElement.DeepEquals(saved, item))
+                if (Events.TryGetValue(pos, out var saved))
                 {
-                    context.Response.StatusCode = 409;
-                    return;
+                    if (!JsonElement.DeepEquals(saved, item))
+                    {
+                        context.Response.StatusCode = 409;
+                        return;
+                    }
+                    duplicates++;
                 }
-                Events[pos] = item.Clone();
+                else
+                {
+                    Events.Add(pos, item.Clone());
+                    while (Events.ContainsKey(receivedThrough + 1)) receivedThrough++;
+                }
                 if (DropAfterTwo && Events.Count == 2)
                 {
                     DropAfterTwo = false;
@@ -72,8 +85,7 @@ internal sealed class LocalHub : IAsyncDisposable
                     return;
                 }
             }
-            through = 0;
-            while (Events.ContainsKey(through + 1)) through++;
+            through = receivedThrough;
         }
         if (Hold != null)
         {

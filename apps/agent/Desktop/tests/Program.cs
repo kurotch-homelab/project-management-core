@@ -17,7 +17,7 @@ public sealed class TestApp : Application
         .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = true });
 }
 
-internal static class Program
+internal static partial class Program
 {
     private static void Check(bool ok, string expected)
     {
@@ -26,9 +26,9 @@ internal static class Program
 
     public static async Task Main(string[] args)
     {
-        if (args is ["--hub"])
+        if (args is ["--hub"] or ["--hub", "--drop-after-two"])
         {
-            await using var manual = new LocalHub(DesktopProgram.DemoHub.Port);
+            await using var manual = new LocalHub(DesktopProgram.DemoHub.Port) { DropAfterTwo = args.Length == 2 };
             await manual.RunAsync();
             return;
         }
@@ -54,6 +54,7 @@ internal static class Program
                 Check(normal.Snapshot.Phase == SyncPhase.Unregistered && normal.Message.Contains("登録方式") &&
                     hub.Bodies.Count == 0, "Normal profile requires a registration provider.");
             }
+            await ReviewChecksAsync();
             await RegistrationsAndRetry(f, hub);
             await KeyboardAndExit(f, hub);
             return true;
@@ -81,6 +82,7 @@ internal static class Program
             await first.TickAsync();
             Check(first.Snapshot.Phase == SyncPhase.WaitingToRetry && first.Snapshot.PendingCount == 3 &&
                 hub.Events.Count == 2, "Hold three events after a lost response.");
+            await CheckReceipts(hub, 2, 2, 0);
         }
         await using (var again = await f.OpenAsync())
         {
@@ -98,6 +100,7 @@ internal static class Program
             await again.TickAsync();
             Check(again.Message.Contains("選び直") && hub.Bodies.Count == 2 && hub.Bodies[0] == hub.Bodies[1] &&
                 hub.Events.Count == 3 && again.Snapshot.PendingCount == 0, "Resend exact backlog and require approval of replacement.");
+            await CheckReceipts(hub, 3, 3, 2);
             await again.SelectAsync(f.FileName);
             hub.Offline = true;
             await again.TickAsync();
@@ -129,7 +132,7 @@ internal static class Program
     private static async Task KeyboardAndExit(Fixture f, LocalHub hub)
     {
         var host = await f.OpenAsync();
-        Check(!host.Selected && host.LoginEnabled, "Restore revoked input and login preference.");
+        Check(!host.Selected && host.NextLogin == ProjectManagement.Agent.Platform.LoginMode.Demo, "Restore revoked input and login preference.");
         SettingsWindow? window = null;
         bool ended = false;
         async Task Exit()

@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
-using FileTime = System.Runtime.InteropServices.ComTypes.FILETIME;
 
 namespace ProjectManagement.Agent.Platform;
 
@@ -11,8 +10,10 @@ public static class FileIdentity
     {
         if (OperatingSystem.IsWindows())
         {
-            if (!GetFileInformationByHandle(handle, out var info)) throw new IOException("Cannot identify input.");
-            return FormattableString.Invariant($"win-{info.Volume:X8}-{info.IndexHigh:X8}{info.IndexLow:X8}-{info.Creation.dwHighDateTime:X8}{info.Creation.dwLowDateTime:X8}");
+            const int fileIdInfo = 18;
+            if (!GetFileInformationByHandleEx(handle, fileIdInfo, out var id, (uint)Marshal.SizeOf<WindowsFileId>()))
+                throw new IOException("Cannot identify input.");
+            return WindowsGeneration(id.Volume, id.Low, id.High, File.GetCreationTimeUtc(handle).ToFileTimeUtc());
         }
         if (OperatingSystem.IsMacOS())
         {
@@ -25,16 +26,21 @@ public static class FileIdentity
         throw new PlatformNotSupportedException();
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowsFileInfo
+    internal static string WindowsGeneration(ulong volume, ulong low, ulong high, long creation)
     {
-        public uint Attributes;
-        public FileTime Creation, Access, Write;
-        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+        if (volume == 0 || (low == 0 && high == 0) || (low == ulong.MaxValue && high == ulong.MaxValue) || creation <= 0)
+            throw new IOException("Cannot identify input.");
+        return FormattableString.Invariant($"win128-{volume:X16}-{high:X16}{low:X16}-{creation:X16}");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowsFileId
+    {
+        public ulong Volume, Low, High;
     }
 
     [DllImport("kernel32", SetLastError = true)]
-    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out WindowsFileInfo info);
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int infoClass, out WindowsFileId info, uint size);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AttributeList

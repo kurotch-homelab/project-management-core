@@ -2,26 +2,44 @@ using System.Text;
 using Microsoft.Win32.SafeHandles;
 using ProjectManagement.Agent.Contracts;
 using ProjectManagement.Agent.Desktop;
+using ProjectManagement.Agent.Platform;
 using DesktopProgram = ProjectManagement.Agent.Desktop.Program;
 
 namespace DesktopChecks;
 
-internal sealed class FakePlatform : IDeviceCredentialStore, IWebLauncher, ILoginStartup
+internal sealed class FakePlatform : IDeviceCredentialStore, IWebLauncher, ILoginModeStartup
 {
     private readonly Dictionary<string, string> vault = [];
     internal bool FailSave, Login;
-    internal int WebOpens;
-    public ValueTask<string?> ReadAsync(string key, CancellationToken token) => ValueTask.FromResult(vault.GetValueOrDefault(key));
+    internal int WebOpens, SelectionReads;
+    internal bool FailSelectionRead, FailDelete, FailLoginRead, FailLoginChange;
+    internal TaskCompletionSource? DeleteGate;
+    public ValueTask<LoginMode> GetModeAsync(CancellationToken token) => FailLoginRead
+        ? throw new IOException() : ValueTask.FromResult(Login ? LoginMode.Demo : LoginMode.Off);
+    public ValueTask<string?> ReadAsync(string key, CancellationToken token)
+    {
+        if (key.EndsWith("-selection", StringComparison.Ordinal))
+        {
+            SelectionReads++;
+            if (FailSelectionRead) throw new IOException();
+        }
+        return ValueTask.FromResult(vault.GetValueOrDefault(key));
+    }
     public ValueTask SaveAsync(string key, string value, CancellationToken token)
     {
         if (FailSave) throw new IOException("Synthetic storage failure.");
         vault[key] = value;
         return ValueTask.CompletedTask;
     }
-    public ValueTask DeleteAsync(string key, CancellationToken token) { vault.Remove(key); return ValueTask.CompletedTask; }
+    public async ValueTask DeleteAsync(string key, CancellationToken token)
+    {
+        if (DeleteGate != null) await DeleteGate.Task.WaitAsync(token);
+        if (FailDelete) throw new IOException();
+        vault.Remove(key);
+    }
     public ValueTask OpenAsync(CancellationToken token) { WebOpens++; return ValueTask.CompletedTask; }
     public ValueTask<bool> IsEnabledAsync(CancellationToken token) => ValueTask.FromResult(Login);
-    public ValueTask SetEnabledAsync(bool enabled, CancellationToken token) { Login = enabled; return ValueTask.CompletedTask; }
+    public ValueTask SetEnabledAsync(bool enabled, CancellationToken token) { if (FailLoginChange) throw new IOException(); Login = enabled; return ValueTask.CompletedTask; }
 }
 
 internal sealed class Fixture : IDisposable
@@ -32,6 +50,7 @@ internal sealed class Fixture : IDisposable
     internal readonly FakePlatform Platform = new();
     internal int Handles;
     internal bool Denied;
+    internal Action? OnIdentify;
     internal string Generation = "mock-generation-one";
     private readonly HttpClient client;
 
@@ -45,6 +64,7 @@ internal sealed class Fixture : IDisposable
     {
         if (handle.IsInvalid || handle.IsClosed) throw new InvalidOperationException("Expected an open input handle.");
         Handles++;
+        OnIdentify?.Invoke();
         if (Denied) throw new UnauthorizedAccessException(FileName);
         return Generation;
     }

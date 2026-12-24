@@ -8,7 +8,7 @@ using ProjectManagement.Agent.Sync;
 namespace ProjectManagement.Agent.Desktop;
 
 // Sync knows only this logical slot. The OS vault holds the user's path and selected generation.
-internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account, Func<SafeFileHandle, string> identify)
+internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account, string directory, Func<SafeFileHandle, string> identify)
     : IInputReader
 {
     internal const string Slot = "selected-activity";
@@ -16,30 +16,74 @@ internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account
     private Selection? selection;
     internal bool HasSelection => selection != null;
 
+    // An empty, per-profile marker is armed before a grant becomes usable. It survives a
+    // failed vault delete or an interrupted session without storing a path or identity.
+    private readonly string marker = Path.Combine(directory, "input-session");
+    private bool armed;
+    internal bool RemovalPending { get; private set; }
+
+    private void Arm()
+    {
+        if (armed) return;
+        using var file = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        file.Flush(flushToDisk: true);
+        armed = true;
+    }
+
+    internal void EndSession()
+    {
+        if (!armed || RemovalPending) return;
+        File.Delete(marker);
+        armed = false;
+    }
+
     internal async Task RestoreAsync(CancellationToken token)
     {
+        try { File.GetAttributes(marker); }
+        catch (FileNotFoundException) { await RestoreGrantAsync(token); return; }
+        armed = true;
+        RemovalPending = true;
+    }
+
+    private async Task RestoreGrantAsync(CancellationToken token)
+    {
+        Arm();
         var saved = await vault.ReadAsync(account, token);
-        if (saved == null) { selection = null; return; }
+        if (saved == null) { EndSession(); return; }
         var restored = JsonSerializer.Deserialize<Selection>(saved);
         if (restored == null || !IsActivityPath(restored.Path) || string.IsNullOrEmpty(restored.Identity))
-            throw new InvalidDataException("Invalid selection.");
+            throw new InvalidDataException("Select the input again.");
+        if (restored.Identity.StartsWith("win-", StringComparison.Ordinal)) throw new LegacySelectionException();
         selection = restored;
     }
 
-    internal async Task SelectAsync(string? path, CancellationToken token)
+    internal void RequestRemoval()
     {
-        if (path == null)
-        {
-            await vault.DeleteAsync(account, token);
-            selection = null;
-            return;
-        }
-        if (!IsActivityPath(path))
-            throw new InvalidDataException("Select an activity file.");
+        selection = null;
+        RemovalPending = true;
+    }
+
+    internal async Task RemoveAsync(CancellationToken token)
+    {
+        Arm();
+        await vault.DeleteAsync(account, token);
+        File.Delete(marker);
+        armed = false;
+        RemovalPending = false;
+    }
+
+    internal async Task SelectAsync(string path, CancellationToken token)
+    {
+        if (RemovalPending) throw new InvalidOperationException("Complete pending removal first.");
+        if (!IsActivityPath(path)) throw new InvalidDataException("Select an activity file.");
         using var file = Open(path);
-        var next = new Selection(path, identify(file.SafeFileHandle));
-        await vault.SaveAsync(account, JsonSerializer.Serialize(next), token);
-        selection = next;
+        var identity = identify(file.SafeFileHandle);
+        if (string.IsNullOrEmpty(identity)) throw new InvalidDataException("Unidentified input.");
+        var next = new Selection(path, identity);
+        Arm();
+        try { await vault.SaveAsync(account, JsonSerializer.Serialize(next), token); }
+        catch { RequestRemoval(); throw; }
+        if (!RemovalPending) selection = next;
     }
 
     private static bool IsActivityPath(string? path) => !string.IsNullOrEmpty(path) &&
@@ -84,3 +128,5 @@ internal sealed class ApprovedInput(IDeviceCredentialStore vault, string account
         return records;
     }
 }
+
+internal sealed class LegacySelectionException : Exception { }

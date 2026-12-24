@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DesktopChecks" />
     <ProjectReference Include="../Contracts/Agent.Contracts.csproj" />
   </ItemGroup>
 </Project>
