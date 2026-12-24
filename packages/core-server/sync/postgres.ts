@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { DeviceEvent } from "./batch.ts";
 
 const activeDevice = `
@@ -11,14 +11,22 @@ export async function authorizedDevice(pool: Pool, digest: Buffer): Promise<stri
   return rows[0]?.device_id;
 }
 
+// Caller holds this transaction through the event writes and receipt update.
+async function lockAuthorizedDevice(client: PoolClient, deviceId: string, digest: Buffer): Promise<string | undefined> {
+  const locked = await client.query("SELECT 1 FROM public.sync_devices WHERE device_id = $1 FOR UPDATE", [deviceId]);
+  if (!locked.rowCount) return undefined;
+  // A separate statement evaluates the DB clock after any lock wait has finished.
+  const { rows } = await client.query<{ received_through: string }>(
+    activeDevice + " AND device_id = $2", [digest, deviceId]);
+  return rows[0]?.received_through;
+}
+
 export async function saveEvents(pool: Pool, digest: Buffer, deviceId: string, events: DeviceEvent[]) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    // Serialize receivers and credential changes for this device, including across servers.
-    const { rows } = await client.query<{ device_id: string; received_through: string }>(
-      activeDevice + " AND device_id = $2 FOR UPDATE", [digest, deviceId]);
-    if (!rows.length) {
+    const previous = await lockAuthorizedDevice(client, deviceId, digest);
+    if (previous === undefined) {
       await client.query("ROLLBACK");
       return "credentialExpired";
     }
@@ -44,9 +52,9 @@ export async function saveEvents(pool: Pool, digest: Buffer, deviceId: string, e
         UNION ALL
         SELECT e.position FROM prefix JOIN public.device_events e
           ON e.device_id = $1 AND e.position = prefix.position + 1
-      ) SELECT max(position) AS position FROM prefix`, [deviceId, rows[0].received_through]);
+      ) SELECT max(position) AS position FROM prefix`, [deviceId, previous]);
     const through = cursor.rows[0].position;
-    if (through !== rows[0].received_through) {
+    if (through !== previous) {
       await client.query("UPDATE public.sync_devices SET received_through = $2 WHERE device_id = $1", [deviceId, through]);
     }
     await client.query("COMMIT");
