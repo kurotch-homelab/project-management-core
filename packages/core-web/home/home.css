@@ -122,7 +122,8 @@ html:has(.home-detail[open]) { overflow: hidden; }
 .home-detail-head { margin-bottom: 20px; }
 .home-facts { display: grid; grid-template-columns: auto 1fr; gap: 14px; }
 .home-facts dt { color: var(--muted); }
-.home-facts dd { margin: 0; }
+.home-facts dd { margin: 0; overflow-wrap: anywhere; }
+.home-detail select { max-width: 100%; }
 .home-breakdown { border-collapse: collapse; width: 100%; text-align: start; }
 .home-breakdown caption { text-align: start; margin: 16px 0 8px; color: var(--muted); }
 .home-breakdown :is(td, th) { padding: 10px 4px; border-bottom: 1px solid var(--line); text-align: start; }

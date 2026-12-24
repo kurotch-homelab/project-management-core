@@ -47,7 +47,7 @@ function startupAddress(child, output, timeoutMs) {
 }
 
 // Exercise the normal built entry point behind the fixture's loopback HTTPS origin.
-export async function serveOwner(t, fixture, { database, nodeArgs = [], executable = process.execPath, startupTimeout = 10_000 } = {}) {
+export async function serveOwner(t, fixture, { database, nodeArgs = [], entry = "apps/server/dist/main.js", executable = process.execPath, startupTimeout = 10_000 } = {}) {
   const { env } = fixture;
   const output = [];
   let address;
@@ -57,7 +57,7 @@ export async function serveOwner(t, fixture, { database, nodeArgs = [], executab
     address = undefined;
     let child;
     try {
-      child = spawn(executable, [...nodeArgs, "apps/server/dist/main.js"], {
+      child = spawn(executable, [...nodeArgs, entry], {
         env: { ...env, ...(database ? { CONTRACT_DATABASE_URL: database } : {}), PORT: "0", NODE_EXTRA_CA_CERTS: fixture.certFile },
         stdio: ["ignore", "pipe", "pipe"],
       });

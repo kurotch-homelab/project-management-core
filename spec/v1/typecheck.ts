@@ -102,6 +102,13 @@ export function endMembership({ scope, projects }: Directory, from: string): Cha
   return { scope, projectId: project.id, clientId: null, version: project.version, from };
 }
 
+type RegistrationReview = operations["reviewRegistration"]["responses"][200]["content"]["application/json"];
+export const reconciliationState: RegistrationReview["state"] = "needsReview";
+type Confirm = operations["confirmRegistration"]["requestBody"]["content"]["application/json"];
+export function confirmSelection(target: Omit<Confirm, "confirmation">, option: RegistrationReview["options"][number]): Confirm {
+  return { ...target, confirmation: option.confirmation };
+}
+
 type Mail = operations["getMailPreferences"]["responses"][200]["content"]["application/json"];
 type MailWrite = operations["putMailPreference"];
 export function toggleMail(mail: Mail, kind: MailWrite["parameters"]["path"]["kind"]): MailWrite["requestBody"]["content"]["application/json"] {

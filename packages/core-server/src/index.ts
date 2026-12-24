@@ -4,7 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { Pool, type PoolClient } from "pg";
 import { createMonthlyContractStore } from "../contracts/index.ts";
 import { summaryRoutes, type ContractStore } from "../summary/routes.ts";
-import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
+import { createProjectHistoryStore, createProjectRoutes, projectDirectory, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
 import { listProjectHistories } from "../projects/postgres.ts";
 import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
 import { ownerSummarySource } from "../summary/owner-source.ts";
@@ -17,6 +17,10 @@ import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { mcpRoutes, permissionRoutes } from "../mcp/routes.ts";
 import { digest, permissions } from "../mcp/store.ts";
 import { ownerAccess } from "../auth/owner.ts";
+import { registrationRoutes, type MockRegistration } from "../registration/routes.ts";
+import { registrationStore } from "../registration/store.ts";
+import { readScopedActivity } from "../sync/activity.ts";
+import { readSolidtime } from "../solidtime/index.ts";
 import { candidateReport } from "../sync/candidates.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
@@ -34,7 +38,7 @@ export function publicApp() {
   return app;
 }
 
-export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration) {
+export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration, mockRegistration?: MockRegistration) {
   const app = publicApp();
   const owner = ownerAccess(env);
   const { OIDC_ISSUER: issuer, OIDC_OWNER_SUBJECT: subject } = env;
@@ -167,6 +171,18 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const writing = c.req.method === "PUT";
     return (await summaryAccess(c, requestScope(c), !writing, writing)).source;
   }
+  app.route("/v1/registration", registrationRoutes(pool && registrationStore(pool), mockRegistration, async c => {
+    const access = requestScope(c);
+    const connection = await settings.selectedConnection();
+    if (!connection || !issuer || !subject) throw new HTTPException(409);
+    const snapshot = await readSolidtime(connection);
+    const project = projectSession({ ...snapshot, connectionId: connection.connectionId });
+    const context = { ...project.scope, asOf: project.asOf, timeZone: project.timeZone, weekStartsOn: "monday" as const };
+    const [directory, activity] = await Promise.all([projectDirectory(project),
+      readScopedActivity(pool, { issuer, subject, userId: snapshot.userId }, context)]);
+    access.check();
+    return { ...access, context, directory, activity, entries: snapshot.calculationEntries, issuer, subject };
+  }));
   app.get("/v1/candidates", async c => {
     try {
       const source = await reportSources(c);

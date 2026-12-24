@@ -150,6 +150,75 @@ paths:
         '413': { description: 入力が大きすぎる }
         '415': { description: JSON が必要 }
         '503': { description: 接続か保存先を確認できない }
+  /v1/registration:
+    get:
+      operationId: getRegistrationStatus
+      summary: 登録機能の状態と本人の保留中の区間を取得する
+      responses:
+        '200':
+          description: 初期状態は無効
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistrationStatus' }
+              examples:
+                sample: { externalValue: ./examples/registration/status.json }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 接続の選択が変わったか、未接続 }
+        '503': { description: 取得または保存に失敗 }
+  /v1/registration/review:
+    get:
+      operationId: reviewRegistration
+      summary: 選択期間の候補を確認して登録可能な所属・案件を取得する
+      parameters:
+        - { in: query, name: period, required: true, schema: { enum: [today, week, month] } }
+        - { in: query, name: start, required: true, schema: { type: string, format: date-time } }
+        - { in: query, name: end, required: true, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: 本人の範囲と現在の確認対象
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistrationReview' }
+              examples:
+                available: { externalValue: ./examples/registration/review.json }
+                needsReview: { externalValue: ./examples/registration/reconciliation.json }
+        '400': { description: 対象区間または期間が不正 }
+        '409': { description: 候補または接続が変更された }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { description: 取得または保存に失敗 }
+  /v1/registration/confirm:
+    post:
+      operationId: confirmRegistration
+      summary: 明示的な確認後に全登録区間・候補・所属を再取得して模擬登録する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistrationConfirmation' }
+            examples:
+              sample: { externalValue: ./examples/registration/confirmation.json }
+      responses:
+        '200':
+          description: 本人の登録済み時間を再取得して確認した
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistrationReceipt' }
+        '202':
+          description: 結果保留・再送停止
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistrationReceipt' }
+              examples:
+                sample: { externalValue: ./examples/registration/receipt.json }
+        '400': { description: 確認内容が不正 }
+        '409': { description: 対象変更または重複 }
+        '413': { description: サイズ上限を超過 }
+        '415': { description: JSON が必要 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { description: 取得または保存に失敗 }
   /v1/candidates:
     get:
       operationId: getOwnerCandidates
@@ -602,6 +671,14 @@ components:
     McpReply: { $ref: './mcp.schema.json#/$defs/Reply' }
     McpSummary: { $ref: './mcp.schema.json#/$defs/Summary' }
     McpForecast: { $ref: './mcp.schema.json#/$defs/Forecast' }
+    RegistrationStatus:
+      $ref: './registration-status.schema.json'
+    RegistrationReview:
+      $ref: './registration-review.schema.json'
+    RegistrationConfirmation:
+      $ref: './registration-confirmation.schema.json'
+    RegistrationReceipt:
+      $ref: './registration-receipt.schema.json'
     CandidateReport:
       $ref: ./candidate-report.schema.json
     MailPreferences: { $ref: ./mail-preferences.schema.json }

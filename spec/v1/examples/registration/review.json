@@ -1,0 +1,19 @@
+{
+  "scope": {
+    "connectionId": "connection-a",
+    "organizationId": "organization-a",
+    "memberId": "member-a",
+    "userId": "user-a"
+  },
+  "state": "available",
+  "options": [
+    {
+      "id": "project-a",
+      "name": "保守",
+      "version": 1,
+      "clientId": "client-a",
+      "clientName": "架空A社",
+      "confirmation": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

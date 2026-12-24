@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RegistrationReview",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope",
+    "state",
+    "options"
+  ],
+  "properties": {
+    "scope": {
+      "$ref": "./project-common.schema.json#/$defs/Scope"
+    },
+    "state": {
+      "enum": [
+        "available",
+        "pending",
+        "confirmed",
+        "needsReview"
+      ]
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "version",
+          "clientId",
+          "clientName",
+          "confirmation"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "./common.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "clientId": {
+            "$ref": "./common.schema.json#/$defs/Id"
+          },
+          "clientName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "confirmation": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "needsReview",
+              "confirmed",
+              "pending"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ]
+}

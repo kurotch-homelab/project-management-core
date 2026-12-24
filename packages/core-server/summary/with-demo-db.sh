@@ -29,6 +29,8 @@ pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/sync/002_candidate_scope.s
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/extensions/001_client_extensions.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/extensions/002_running_jobs.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/mail/001_owner_mail.sql" >/dev/null
+pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/registration/001_candidate_registrations.sql" >/dev/null
+pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/registration/002_confirmation_evidence.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/mcp/001_permissions.sql" >/dev/null
 if [ "$#" -eq 0 ]; then
   node apps/server/dist/main.js --demo "$demo_dir"

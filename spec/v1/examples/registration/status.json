@@ -1,0 +1,17 @@
+{
+  "enabled": true,
+  "scope": {
+    "connectionId": "connection-a",
+    "organizationId": "organization-a",
+    "memberId": "member-a",
+    "userId": "user-a"
+  },
+  "pending": [
+    {
+      "start": "2025-12-24T09:00:00Z",
+      "end": "2025-12-24T09:05:00Z",
+      "projectId": "project-a",
+      "clientId": "client-a"
+    }
+  ]
+}

@@ -86,6 +86,7 @@ function project(row: Row) {
 
 function entry(row: Row, organizationId: string, userId: string, memberId: string) {
   requireResponse(id(row.organization_id) === organizationId && id(row.user_id) === userId);
+  requireResponse(row.member_id === undefined || id(row.member_id) === memberId);
   requireResponse(row.type === "work" || row.type === "break");
   const billable = row.billable ?? null;
   requireResponse(billable === null || typeof billable === "boolean");

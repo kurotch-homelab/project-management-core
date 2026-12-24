@@ -15,6 +15,7 @@
     "mail/*.ts",
     "projects/*.ts",
     "extensions/*.ts",
+    "registration/*.ts",
     "reports/*.ts",
     "summary/*.ts",
     "sync/*.ts"
