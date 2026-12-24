@@ -7,7 +7,8 @@ import { summaryRoutes, type ContractStore } from "../summary/routes.ts";
 import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
 import { listProjectHistories } from "../projects/postgres.ts";
 import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
-import { readSolidtime } from "../solidtime/index.ts";
+import { ownerSummarySource } from "../summary/owner-source.ts";
+import { mailSettingsRoutes } from "../mail/routes.ts";
 import { reportRoutes } from "../reports/routes.ts";
 import { reportStore } from "../reports/postgres.ts";
 import { extensionRoutes } from "../extensions/routes.ts";
@@ -94,6 +95,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       },
     };
   }
+  app.route("/v1/settings/mail", mailSettingsRoutes(pool, { issuer: issuer!, subject: subject! }, owner.sessionTag));
   async function extensionSession() {
     const revision = settings.revision();
     function check() {
@@ -140,25 +142,9 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       if (c.req.method === "PUT") throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
       throw new Error("Connection unavailable");
     }
-    const records = c.req.method === "PUT" ? null : await readSolidtime(connection);
-    const snapshot = records ? { ...records, connectionId: connection.connectionId } : await readProjectCatalog(connection);
+    const source = await ownerSummarySource(connection, historyStore, { catalogOnly: c.req.method === "PUT" });
     access.check();
-    const { memberId, organizationId, connectionId, clients } = snapshot;
-    const session = historyStore && projectSession(snapshot);
-    return {
-      editIdentity: [snapshot.userId, access.stamp],
-      checkAccess: access.check,
-      context: { memberId, organizationId, connectionId, asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-        timeZone: "Asia/Tokyo", weekStartsOn: "monday" },
-      clients,
-      async readRecords() {
-        const projects = session ? await readScopedMemberships(session, session) : [];
-        const snapshot = records ?? await readSolidtime(connection);
-        return { entries: snapshot.calculationEntries, projects,
-          archivedProjectIds: new Set(snapshot.projects.filter(p => p.archived).map(p => p.id)) };
-      },
-      async readDeviceActivity() { return { status: "unconnected" }; },
-    };
+    return { ...source, editIdentity: [source.userId, access.stamp], checkAccess: access.check };
   }, store));
   return app;
 }

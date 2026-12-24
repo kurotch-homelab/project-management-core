@@ -44,10 +44,8 @@ function actual(rows: Breakdown | null) {
     { status: "available", seconds: rows.reduce((sum, row) => sum + row.seconds, 0), breakdown: rows } as const;
 }
 
-export async function timeSummary(sources: SummarySources) {
+async function periodReader(sources: SummarySources, range: ReturnType<typeof summaryRange>) {
   const { context } = sources;
-  const calendar = summaryCalendar(context);
-  const range = summaryRange(calendar);
   const [records, device] = await Promise.all([
     sources.readRecords("summary").catch(() => null),
     sources.readDeviceActivity().catch(() => ({ status: "unavailable" } as const)),
@@ -58,13 +56,23 @@ export async function timeSummary(sources: SummarySources) {
   const candidateDays = complete && device.status === "available"
     ? candidateTimeByDay(context, findUnregisteredTime(context, device.intervals, records.entries).intervals, range) : null;
 
-  function period(bounds: typeof calendar.today) {
+  return (bounds: ReturnType<typeof summaryCalendar>["today"]) => {
     const inPeriod = ({ date }: { date: string }) => date >= bounds.startDate && date < bounds.endDateExclusive;
     const candidates = candidateDays === null
       ? { status: device.status === "unconnected" ? "unconnected" : "unavailable", seconds: null } as const
       : { status: "available", seconds: candidateDays.filter(inPeriod).reduce((sum, row) => sum + row.seconds, 0) } as const;
     return { ...bounds, actual: actual(rows?.filter(inPeriod) ?? null), candidates };
-  }
+  };
+}
+
+export async function summaryForPeriod(sources: SummarySources, bounds: ReturnType<typeof summaryCalendar>["today"]) {
+  return (await periodReader(sources, bounds))(bounds);
+}
+
+export async function timeSummary(sources: SummarySources) {
+  const { context } = sources;
+  const calendar = summaryCalendar(context);
+  const period = await periodReader(sources, summaryRange(calendar));
   return { context, periods: { today: period(calendar.today), week: period(calendar.week), month: period(calendar.month) } };
 }
 
