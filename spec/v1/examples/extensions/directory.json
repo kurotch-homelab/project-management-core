@@ -1,0 +1,40 @@
+{
+  "clients": [
+    {
+      "id": "a",
+      "name": "A社"
+    },
+    {
+      "id": "b",
+      "name": "B社"
+    }
+  ],
+  "clientId": "a",
+  "extensions": [
+    {
+      "id": "monthly-example",
+      "name": "月別実績",
+      "enabled": true,
+      "version": 1,
+      "screenMonths": [
+        "2025-12"
+      ]
+    },
+    {
+      "id": "report-example",
+      "name": "報告書",
+      "enabled": false,
+      "version": 0,
+      "screenMonths": []
+    }
+  ],
+  "history": [
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "extensionId": "monthly-example",
+      "month": "2025-12",
+      "surface": "job",
+      "state": "denied"
+    }
+  ]
+}

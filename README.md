@@ -24,6 +24,8 @@ curl -i http://127.0.0.1:3000/api/health
 
 本人用の接続を有効にするには、[本人認証と接続設定](packages/core-server/auth/README.md)のサーバー設定を用意してください。
 
+通常起動では本人の「接続設定」からクライアント別の拡張設定を確認できます。導入時の DB と許可範囲、合成データによる検証方法は[クライアント別の拡張機能](packages/core-server/extensions/README.md)を参照してください。
+
 ### 拡張 API のデモ
 
 ビルド後に `npm start -- --extension-example` を実行すると、架空の拡張が A 社の対象月について画面・API・ジョブ向けの結果を端末に出力します。この起動経路では Web とヘルスチェックを配信し、本人用の API や接続設定は読み込みません。[拡張の登録と呼び出し](packages/extension-api/README.md)

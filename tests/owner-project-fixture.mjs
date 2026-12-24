@@ -5,17 +5,17 @@ import { createApp } from "@project-management/core-server";
 import { chromium } from "playwright-core";
 import { ownerFixture, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 
-export async function projectFixture(t) {
+export async function projectFixture(t, extensions) {
   const fixture = await ownerFixture(t, [organization, otherOrganization]);
   const { origin, issuer, web, env } = fixture;
   assert.ok(process.env.PGHOST?.startsWith("/"));
   const database = new URL("postgresql://summary_demo@localhost/summary_demo");
   database.searchParams.set("host", process.env.PGHOST);
   let app;
-  function restart(withDatabase, name = "summary_demo") {
+  function restart(withDatabase, name = "summary_demo", installed = extensions) {
     const source = new URL(database);
     source.pathname = "/" + name;
-    app = createApp({ ...env, CONTRACT_DATABASE_URL: withDatabase ? source.href : undefined });
+    app = createApp({ ...env, CONTRACT_DATABASE_URL: withDatabase ? source.href : undefined }, undefined, installed);
     app.get("/", serveStatic({ root: "apps/web/dist", path: "index.html" }));
     app.get("/assets/*", serveStatic({ root: "apps/web/dist" }));
   }
@@ -23,8 +23,8 @@ export async function projectFixture(t) {
   web.on("request", getRequestListener(request => app.fetch(request)));
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
-  async function session(width) {
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width, height: 800 }, locale: "ja-JP" });
+  async function session(width, colorScheme = "light") {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, colorScheme, viewport: { width, height: 800 }, locale: "ja-JP" });
     context.setDefaultTimeout(8000);
     await context.route("**/*", route => [origin, issuer].includes(new URL(route.request().url()).origin)
       ? route.continue() : route.abort());

@@ -72,7 +72,7 @@ export class ExtensionHost {
     this.#registered.set(extension.id, { handlers, grants: allowed });
   }
 
-  async invoke(id: string, surface: ExtensionSurface, target: ClientMonth, read: ReadMonth): Promise<string> {
+  async invoke(id: string, surface: ExtensionSurface, target: ClientMonth, read: ReadMonth, checkAccess?: () => void): Promise<string> {
     const scope = Object.freeze({ clientId: target.clientId, month: target.month });
     const registration = this.#registered.get(id);
     const fields = registration?.grants.get(scopeKey(scope));
@@ -93,6 +93,7 @@ export class ExtensionHost {
         data[field] = value;
       }
     }
+    checkAccess?.();
     const result = await handle(Object.freeze({ ...scope, data: Object.freeze(data) }));
     if (typeof result !== "string") throw new Error("Expected a text result from the extension");
     return result;

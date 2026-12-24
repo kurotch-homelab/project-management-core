@@ -249,7 +249,16 @@ invalidRemaining.clients[1].remainingToMaximumSeconds = 0;
 assert.equal(ajv.validate("monthly-contracts.schema.json", invalidRemaining), false);
 
 // Compile the published JSON values against the HTTP types as literals, preserving status tags.
+for (const update of [{ enabled: true }, { enabled: false, version: -1 }, { enabled: true, version: 0, handler: "example" }]) {
+  assert.equal(ajv.validate("extension-update.schema.json", update), false);
+}
+
 const samples = [
+  ["ExtensionDirectory", example("extensions", "directory", "extension-directory")],
+  ["ExtensionDirectory", example("extensions", "empty", "extension-directory")],
+  ["ExtensionUpdate", example("extensions", "update", "extension-update")],
+  ["ExtensionResult", example("extensions", "result", "extension-result")],
+  ["ExtensionResult", example("extensions", "queued", "extension-result")],
   ["ConnectionSettings", example("settings", "response", "settings")],
   ["ConnectionSettings", example("settings", "unconnected", "settings")],
   ["ConnectionUpdate", example("settings", "update", "connection-update")],
