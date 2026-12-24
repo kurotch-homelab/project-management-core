@@ -1,0 +1,84 @@
+{
+  "starter": [
+    "apps/web/index.html",
+    "apps/web/src/main.tsx",
+    "apps/web/src/OwnerOverview.tsx",
+    "apps/web/src/HttpDemo.tsx",
+    "apps/web/src/reportApi.ts",
+    "apps/web/src/styles.css",
+    "apps/server/src/main.ts",
+    "apps/server/src/extension-example.ts",
+    "apps/server/src/examples/monthly-extension.ts",
+    "spec/v1/examples/summary/input.json",
+    "spec/v1/examples/contracts/input.json",
+    "LICENSE"
+  ],
+  "core-web": [
+    "src/DetailPanel.tsx",
+    "src/ServiceStatus.tsx",
+    "src/duration.ts",
+    "home/Details.tsx",
+    "home/HomeDashboard.tsx",
+    "home/demo.ts",
+    "home/home.css",
+    "home/summary.ts",
+    "projects/ProjectDirectory.tsx",
+    "projects/projects.css",
+    "settings/ClientExtensions.tsx",
+    "settings/Settings.tsx",
+    "settings/useConnectionSettings.ts",
+    "work/ContractEditor.tsx",
+    "work/WorkPage.tsx",
+    "work/assessment.ts",
+    "work/contracts.ts",
+    "work/demo.ts",
+    "work/index.ts",
+    "work/limit.ts",
+    "work/useMonthlyWork.ts",
+    "work/work.css"
+  ],
+  "examples": [
+    "spec/v1/examples/contracts/input.json",
+    "spec/v1/examples/contracts/response.json",
+    "spec/v1/examples/contracts/states.json",
+    "spec/v1/examples/summary/input.json",
+    "spec/v1/examples/summary/response.json"
+  ],
+  "core-server": [
+    "auth/connection",
+    "auth/owner",
+    "contracts/index",
+    "extensions/postgres",
+    "extensions/registry",
+    "extensions/routes",
+    "projects/demo",
+    "projects/history",
+    "projects/index",
+    "projects/membership",
+    "projects/postgres",
+    "solidtime/index",
+    "src/index",
+    "summary/demo",
+    "summary/routes",
+    "summary/service",
+    "sync/batch",
+    "sync/postgres",
+    "sync/routes"
+  ],
+  "migrations": [
+    "contracts/001_monthly_contracts.sql",
+    "extensions/001_client_extensions.sql",
+    "extensions/002_running_jobs.sql",
+    "projects/001_project_history.sql",
+    "sync/001_device_events.sql"
+  ],
+  "domain": [
+    "time/index",
+    "contracts/index",
+    "candidates/index",
+    "forecast/index"
+  ],
+  "extension-api": [
+    "index"
+  ]
+}

@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "prebuild": "tsc -b ../../packages/core-server",
     "build": "vite build"
   },
   "dependencies": {

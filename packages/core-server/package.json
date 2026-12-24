@@ -17,6 +17,10 @@
       "types": "./solidtime/index.ts",
       "default": "./dist/solidtime/index.js"
     },
+    "./projects/history": {
+      "types": "./projects/history.ts",
+      "default": "./dist/projects/history.js"
+    },
     "./projects": {
       "types": "./projects/index.ts",
       "default": "./dist/projects/index.js"
@@ -34,6 +38,7 @@
     "@js-temporal/polyfill": "0.5.1",
     "@project-management/domain": "0.1.0",
     "@project-management/extension-api": "0.1.0",
+    "@types/pg": "8.23.1",
     "hono": "5.0.5",
     "kysely": "0.29.10",
     "openid-client": "6.9.1",
@@ -41,7 +46,6 @@
   },
   "devDependencies": {
     "@hono/node-server": "2.1.13",
-    "@types/pg": "8.23.1",
     "jose": "6.3.1"
   }
 }
