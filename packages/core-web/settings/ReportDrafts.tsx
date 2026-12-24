@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
 import SpaceBetween from "@cloudscape-design/components/space-between";
-import type { ReportJob } from "../../core-server/reports/postgres";
+import type { ReportJob } from "@project-management/core-server";
 
 interface Props { clientId: string; extensionId: string; months: string[]; stamp: string; version: number }
 const labels = { pending: "処理中", completed: "完了", failed: "作成に失敗しました", denied: "利用許可が変更されました" };

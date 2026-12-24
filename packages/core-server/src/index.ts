@@ -16,7 +16,9 @@ import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { ownerAccess } from "../auth/owner.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
+export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
+export type { ReportJob } from "../reports/postgres.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 
 // Shared by the ordinary server and the explicitly selected, synthetic demo process.
