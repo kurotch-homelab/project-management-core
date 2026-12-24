@@ -22,6 +22,32 @@ curl -i http://127.0.0.1:3000/api/health
 
 応答は HTTP 200、本文は `ok` です。Web と API は同じプロセスで動作し、DB・外部サービス・拡張の設定は不要です。ポートは環境変数 `PORT` で変更できます。
 
+### 集計 API のデモ
+
+ビルド後、PostgreSQL のサーバー・クライアントツール（`initdb`、`pg_ctl`、`createdb`、`psql`）を PATH に置き、一般ユーザーで次を実行します。
+
+```sh
+sh packages/core-server/summary/with-demo-db.sh
+```
+
+専用の一時 DB を作り、公開仕様の架空の時間記録と契約条件を使ってループバックでサーバーを起動します。集計時点は 2025 年 12 月 24 日 21 時（日本時間）です。別の端末で次を実行すると、ホーム用の 3 期間の実績と、独立した契約用データセットの会社別の明細を確認できます。
+
+```sh
+curl -s http://127.0.0.1:3000/v1/time-summary
+curl -s 'http://127.0.0.1:3000/v1/monthly-contracts?month=2025-12'
+curl -i -X PUT -H 'Content-Type: application/json' \
+  --data-binary @spec/v1/examples/contracts/update.json http://127.0.0.1:3000/v1/monthly-contracts
+curl -s 'http://127.0.0.1:3000/v1/monthly-contracts?month=2025-12'
+```
+
+保存後は A 社の版が 2、見込みの判定が `within` になります。同じ更新を再送すると 409 を返します。デモを Ctrl+C で終了すると、一時 DB は削除されます。通常の `npm start` は DB の設定なしで起動します。
+
+実際の HTTP・DB 結合試験は次のコマンドで実行できます。
+
+```sh
+sh packages/core-server/summary/with-demo-db.sh node --test packages/core-server/summary/postgres.test.mjs
+```
+
 ### 稼働一覧のデモ
 
 「稼働デモを開く」→「稼働一覧を開く」で公開仕様の架空データを表示します。「要調整」で絞り、会社名を選ぶと、その月の案件・日別の請求実績と「月別契約を編集」が開きます。2025年12月のA社は、下限を40hから37hに変えると契約内になります。2025年11月のB社では未設定からの作成を試せます。

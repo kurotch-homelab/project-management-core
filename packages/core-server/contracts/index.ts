@@ -35,10 +35,14 @@ export class ContractStoreError extends Error {
   }
 }
 
+export function isContractMonth(month: unknown): month is string {
+  return typeof month === "string" && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month);
+}
+
 function contractKey(scope: ContractScope, { clientId, month }: ClientMonth) {
   const { connectionId, organizationId, memberId } = scope;
   if (![connectionId, organizationId, memberId, clientId].every(id => typeof id === "string" && id.length > 0 && !id.includes("\0"))
-    || typeof month !== "string" || !/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    || !isContractMonth(month)) {
     throw new ContractStoreError("invalidInput");
   }
   return { connectionId, organizationId, memberId, clientId, month };
