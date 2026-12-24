@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { readReview, updateReview, type ReportChange } from "./review.ts";
 import { HTTPException } from "hono/http-exception";
 
 export interface ReportTarget { scope: string; clientId: string; extensionId: string; period: string }
@@ -35,7 +36,29 @@ export function reportStore(pool: Pool) {
     return rows[0].version;
   }
 
+  function lockPeriod(db: PoolClient, target: ReportTarget) {
+    return db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [JSON.stringify(params(target))]);
+  }
+
   return {
+    review(target: ReportTarget, id: string, version: number, check: () => Promise<void>, operation?: ReportChange | { action: "export"; revision: number }) {
+      return transaction(async db => {
+        if (await setting(db, target) !== version) throw new HTTPException(409);
+        await lockPeriod(db, target);
+        const period = params(target);
+        const review = await readReview(db, period, id, !operation);
+        if (operation?.action === "export") {
+          const latest = review.revisions[0];
+          if (!review.current || !latest.approvedAt || latest.revision !== operation.revision) throw new HTTPException(409);
+        } else if (operation) {
+          await updateReview(db, period, review, operation);
+        }
+        // Re-resolve the active owner and catalog after any wait for the setting or report lock.
+        await check();
+        return review;
+      });
+    },
+
     reserve(target: ReportTarget, id: string, version: number, authorize: () => void) {
       return transaction(async db => {
         if (await setting(db, target) !== version) throw new HTTPException(409);
@@ -49,9 +72,10 @@ export function reportStore(pool: Pool) {
       });
     },
 
-    list(target: ReportTarget, id: string | undefined, authorize: () => void) {
+    list(target: ReportTarget, id: string | undefined, authorize: () => void, version?: number) {
       return transaction(async db => {
-        await setting(db, target);
+        const current = await setting(db, target);
+        if (version !== undefined && version !== current) throw new HTTPException(409);
         const args = params(target);
         if (id) args.push(id);
         const { rows } = await db.query<ReportJob>(`SELECT j.id,j.state,
@@ -86,7 +110,7 @@ export function reportStore(pool: Pool) {
         }
         if (output) {
           // Serialize version allocation for this exact report. A hash collision only makes another writer wait.
-          await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [JSON.stringify(params(target))]);
+          await lockPeriod(db, target);
           await db.query(`INSERT INTO public.report_originals (scope,client_id,extension_id,period,job_id,version,included,excluded,body)
             SELECT $1,$2,$3,$4,$5,COALESCE(MAX(version),0)+1,$6,$7,$8 FROM public.report_originals WHERE ${periodKey}`,
             [...args, output.included, output.excluded, output.body]);

@@ -1,3 +1,4 @@
+import "./review-http.test.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";

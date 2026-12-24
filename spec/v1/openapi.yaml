@@ -364,13 +364,7 @@ paths:
       - { $ref: '#/components/parameters/ExtensionClient' }
       - { $ref: '#/components/parameters/ExtensionId' }
       - { $ref: '#/components/parameters/ExtensionView' }
-      - name: period
-        in: path
-        required: true
-        schema:
-          oneOf:
-            - { $ref: './common.schema.json#/$defs/Month' }
-            - { $ref: './common.schema.json#/$defs/Date' }
+      - { $ref: '#/components/parameters/ReportPeriod' }
     post:
       operationId: createReportDraft
       summary: 本人の会社別設定と本文の月別許可を照合し、下書き作成を予約する
@@ -399,6 +393,7 @@ paths:
       operationId: getReportDrafts
       summary: 同じ本人・会社・期間の直近50件の状態と原本の版を取得する
       parameters:
+        - { name: Extension-Setting-Version, in: header, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
         - { name: id, in: query, schema: { type: string, format: uuid }, description: 個別の依頼を取得する }
       responses:
         '200':
@@ -413,8 +408,89 @@ paths:
         '404': { description: 対象会社または報告機能がない }
         '409': { description: 表示した範囲が変わった }
         '503': { description: 読み取り元または保存先を利用できない }
+  /v1/reports/{clientId}/{extensionId}/{period}/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ExtensionClient' }
+      - { $ref: '#/components/parameters/ExtensionId' }
+      - { $ref: '#/components/parameters/ReportPeriod' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/ExtensionView' }
+      - { $ref: '#/components/parameters/ReportSettingVersion' }
+    get:
+      operationId: getReportReview
+      summary: 原本の版と生成以降の本文・承認履歴を取得する
+      responses:
+        '200':
+          description: 原本を本文1版とする昇順の履歴。current は同じ取引先・期間の最新原本かを表す。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportReview' }
+              examples: { saved: { externalValue: ./examples/reports/review.json } }
+        '400': { description: 期間・設定版・依頼または本文版の形式が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 利用不可、または操作元の権限がない }
+        '404': { description: 対象の原本を参照できない }
+        '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
+        '503': { description: 読取元または保存先を確認できない }
+    post:
+      operationId: changeReportReview
+      summary: 最新原本の指定した本文版を修正または承認する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportChange' }
+            examples:
+              save: { externalValue: ./examples/reports/save.json }
+              approve: { externalValue: ./examples/reports/approve.json }
+      responses:
+        '204': { description: 保存または承認が完了。履歴を再取得する。 }
+        '413': { description: 要求本文が1 MiBを超えた }
+        '415': { description: JSON が必要 }
+        '400': { description: 期間・設定版・依頼または本文版の形式が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 利用不可、または操作元の権限がない }
+        '404': { description: 対象の原本を参照できない }
+        '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
+        '503': { description: 読取元または保存先を確認できない }
+  /v1/reports/{clientId}/{extensionId}/{period}/{id}/{revision}/markdown:
+    parameters:
+      - { $ref: '#/components/parameters/ExtensionClient' }
+      - { $ref: '#/components/parameters/ExtensionId' }
+      - { $ref: '#/components/parameters/ReportPeriod' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/ExtensionView' }
+      - { $ref: '#/components/parameters/ReportSettingVersion' }
+      - { name: revision, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+    get:
+      operationId: downloadReportMarkdown
+      summary: 最新原本の承認済み最新本文版を UTF-8 Markdown でダウンロードする
+      responses:
+        '200':
+          description: 指定された版の保存済み本文。ファイル名は期間・依頼ID・原本版・本文版を含む。
+          headers:
+            Content-Disposition: { required: true, schema: { type: string } }
+          content:
+            text/markdown:
+              schema: { type: string }
+              example: "# 作業報告\n\n- 確認を完了"
+        '400': { description: 期間・設定版・依頼または本文版の形式が不正 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 利用不可、または操作元の権限がない }
+        '404': { description: 対象の原本を参照できない }
+        '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
+        '503': { description: 読取元または保存先を確認できない }
 components:
   parameters:
+    ReportPeriod:
+      name: period
+      in: path
+      required: true
+      schema:
+        oneOf:
+          - { $ref: './common.schema.json#/$defs/Month' }
+          - { $ref: './common.schema.json#/$defs/Date' }
+    ReportSettingVersion: { name: Extension-Setting-Version, in: header, required: true, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
     ExtensionClient: { name: clientId, in: path, required: true, schema: { type: string } }
     ExtensionId: { name: extensionId, in: path, required: true, schema: { type: string } }
     ExtensionView: { name: Extension-View-Scope, in: header, required: true, schema: { type: string } }
@@ -428,6 +504,8 @@ components:
     MailUpdate: { $ref: ./mail-update.schema.json }
     ReportRequest: { $ref: './report-request.schema.json' }
     ReportReceipt: { $ref: './report-receipt.schema.json' }
+    ReportChange: { $ref: './report-change.schema.json' }
+    ReportReview: { $ref: './report-review.schema.json' }
     ReportHistory: { $ref: './report-history.schema.json' }
     ExtensionDirectory: { $ref: './extension-directory.schema.json' }
     ExtensionUpdate: { $ref: './extension-update.schema.json' }

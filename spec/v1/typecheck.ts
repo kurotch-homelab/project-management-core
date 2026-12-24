@@ -74,6 +74,16 @@ export function originalFor(jobs: ReportJobs, receipt: Receipt, request: ReportR
   return job?.state === "completed" ? job.original.body : null;
 }
 
+type Review = operations["getReportReview"]["responses"][200]["content"]["application/json"];
+type ChangeReport = operations["changeReportReview"]["requestBody"]["content"]["application/json"];
+export function approveLatest(review: Review): ChangeReport {
+  return { action: "approve", revision: review.revisions[review.revisions.length - 1].revision };
+}
+type Download = operations["downloadReportMarkdown"];
+export function markdownFilename(response: Download["responses"][200]["headers"]): string {
+  return response["Content-Disposition"];
+}
+
 type Directory = operations["getProjectDirectory"]["responses"][200]["content"]["application/json"];
 type Change = operations["confirmProjectChange"]["requestBody"]["content"]["application/json"];
 export function endMembership({ scope, projects }: Directory, from: string): Change {
