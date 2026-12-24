@@ -48,10 +48,8 @@ function selectedRows(rows: Breakdown, clientIds?: ReadonlySet<string>) {
   return clientIds ? rows.filter(row => row.clientId !== null && clientIds.has(row.clientId)) : rows;
 }
 
-export async function timeSummary(sources: SummarySources, clientIds?: ReadonlySet<string>) {
+async function periodReader(sources: SummarySources, range: ReturnType<typeof summaryRange>, clientIds?: ReadonlySet<string>) {
   const { context } = sources;
-  const calendar = summaryCalendar(context);
-  const range = summaryRange(calendar);
   const [records, device] = await Promise.all([
     sources.readRecords("summary").catch(() => null),
     sources.readDeviceActivity().catch(() => ({ status: "unavailable" } as const)),
@@ -68,13 +66,23 @@ export async function timeSummary(sources: SummarySources, clientIds?: ReadonlyS
   const unknownStatus = device.status === "unconnected" ? "unconnected"
     : !complete || device.status === "unavailable" ? "unavailable" : "unattributed";
 
-  function period(bounds: typeof calendar.today) {
+  return (bounds: ReturnType<typeof summaryCalendar>["today"]) => {
     const inPeriod = ({ date }: { date: string }) => date >= bounds.startDate && date < bounds.endDateExclusive;
     const candidates = candidateDays === null
       ? { status: unknownStatus, seconds: null } as const
       : { status: "available", seconds: candidateDays.filter(inPeriod).reduce((sum, row) => sum + row.seconds, 0) } as const;
     return { ...bounds, actual: actual(rows?.filter(inPeriod) ?? null), candidates };
-  }
+  };
+}
+
+export async function summaryForPeriod(sources: SummarySources, bounds: ReturnType<typeof summaryCalendar>["today"]) {
+  return (await periodReader(sources, bounds))(bounds);
+}
+
+export async function timeSummary(sources: SummarySources, clientIds?: ReadonlySet<string>) {
+  const { context } = sources;
+  const calendar = summaryCalendar(context);
+  const period = await periodReader(sources, summaryRange(calendar), clientIds);
   return { context, periods: { today: period(calendar.today), week: period(calendar.week), month: period(calendar.month) } };
 }
 

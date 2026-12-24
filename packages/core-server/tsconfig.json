@@ -12,6 +12,7 @@
     "solidtime/index.ts",
     "auth",
     "mcp/*.ts",
+    "mail/*.ts",
     "projects/*.ts",
     "extensions/*.ts",
     "reports/*.ts",

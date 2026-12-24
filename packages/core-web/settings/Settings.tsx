@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
@@ -6,7 +7,16 @@ import Header from "@cloudscape-design/components/header";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { useConnectionSettings } from "./useConnectionSettings";
 
-export function Settings({ loginResult }: { loginResult: string | null }) {
+const MailSettings = lazy(() => import("./MailSettings"));
+
+export function Settings(props: { loginResult: string | null }) {
+  if (new URLSearchParams(location.search).get("section") === "mail") {
+    return <Suspense fallback={<p role="status">メール設定を読み込み中</p>}><MailSettings /></Suspense>;
+  }
+  return <ConnectionSettings {...props} />;
+}
+
+function ConnectionSettings({ loginResult }: { loginResult: string | null }) {
   const { panel, busy, refresh, choose, change } = useConnectionSettings(loginResult);
 
   return <Container header={<Header variant="h1">接続設定</Header>}>
@@ -34,6 +44,7 @@ export function Settings({ loginResult }: { loginResult: string | null }) {
           </SpaceBetween>
         </form> : <p>サーバーで接続先を設定してください。</p>}
         <Button href="?view=mcp">MCP連携</Button>
+        <Button href="?view=settings&amp;section=mail">メール</Button>
         <Button href="?view=extensions">クライアント別の拡張機能</Button>
       </>}
       {(panel.kind === "ready" || panel.kind === "error") && <>

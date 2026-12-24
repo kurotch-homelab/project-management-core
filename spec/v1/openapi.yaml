@@ -150,6 +150,49 @@ paths:
         '413': { description: 入力が大きすぎる }
         '415': { description: JSON が必要 }
         '503': { description: 接続か保存先を確認できない }
+  /v1/settings/mail:
+    get:
+      operationId: getMailPreferences
+      summary: 本人の週次・月次メールの受信設定を読む
+      responses:
+        '200':
+          $ref: '#/components/responses/MailPreferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503': { description: 設定の保存先を利用できない }
+  /v1/settings/mail/{kind}:
+    put:
+      operationId: putMailPreference
+      summary: 指定したサマリーの受信設定を保存する
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [weekly, monthly] }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MailUpdate' }
+            examples:
+              enable: { externalValue: ./examples/mail/update.json }
+      responses:
+        '200':
+          $ref: '#/components/responses/MailPreferences'
+        '400': { description: 入力が不正 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404': { description: 未定義の種別 }
+        '412': { description: 設定版またはセッションが一致しない }
+        '413': { description: 入力が大きすぎる }
+        '415': { description: JSON 以外のリクエスト }
+        '503': { description: 設定を保存できない }
   /v1/time-summary:
     get:
       operationId: getTimeSummary
@@ -460,6 +503,8 @@ components:
     McpReply: { $ref: './mcp.schema.json#/$defs/Reply' }
     McpSummary: { $ref: './mcp.schema.json#/$defs/Summary' }
     McpForecast: { $ref: './mcp.schema.json#/$defs/Forecast' }
+    MailPreferences: { $ref: ./mail-preferences.schema.json }
+    MailUpdate: { $ref: ./mail-update.schema.json }
     ReportRequest: { $ref: './report-request.schema.json' }
     ReportReceipt: { $ref: './report-receipt.schema.json' }
     ReportHistory: { $ref: './report-history.schema.json' }
@@ -497,6 +542,17 @@ components:
       description: 有効な本人セッションが必要
     Forbidden:
       description: 操作元オリジンを確認できない
+    MailPreferences:
+      description: 週次と月次の受信設定。初期値はそれぞれ無効
+      headers:
+        ETag:
+          required: true
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/MailPreferences' }
+          examples:
+            weekly: { externalValue: ./examples/mail/preferences.json }
     ConnectionSettings:
       description: 許可された組織と選択。接続先を用意するまでは空の一覧
       headers:

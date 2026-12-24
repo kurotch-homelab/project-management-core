@@ -34,6 +34,8 @@ curl -i http://127.0.0.1:3000/api/health
 
 「接続設定」→「MCP連携」から、アプリごとに閲覧できる取引先と別名を設定できます。[初期設定・利用手順・検証方法](packages/core-server/mcp/README.md)を参照してください。
 
+「接続設定」→「メール」で前週・前月のサマリーを個別に切り替えられます。[メール設定と模擬配送の検証](packages/core-server/mail/README.md)
+
 ### 拡張 API のデモ
 
 ビルド後に `npm start -- --extension-example` を実行すると、架空の拡張が A 社の対象月について画面・API・ジョブ向けの結果を端末に出力します。この起動経路では Web とヘルスチェックを配信し、本人用の API や接続設定は読み込みません。[拡張の登録と呼び出し](packages/extension-api/README.md)
