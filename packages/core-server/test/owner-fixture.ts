@@ -59,13 +59,15 @@ export async function ownerFixture(t: TestContext, organizations = [organization
     reads: [] as string[], wrongKey: false, wrongNonce: false, fail: false };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
-    const reached = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    let markReached!: () => void;
+    let release!: () => void;
+    const reached = new Promise<void>(resolve => { markReached = resolve; });
+    const resume = new Promise<void>(resolve => { release = resolve; });
     nextMembershipRead = () => {
-      reached.resolve();
-      return release.promise;
+      markReached();
+      return resume;
     };
-    return { reached: reached.promise, release: release.resolve };
+    return { reached, release };
   }
   const json = (res: ServerResponse, data: unknown) => {
     res.setHeader("Content-Type", "application/json");
