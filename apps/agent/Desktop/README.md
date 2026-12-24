@@ -35,6 +35,28 @@ dotnet publish apps/agent/Desktop/Agent.Desktop.csproj -c Release -r win-x64 --s
 
 DesktopChecks は OS 境界をメモリー上の実装に置き換え、一時ディレクトリとランダムなループバックポートを使う。鍵の保存失敗、未許可入力、2件受領後の切断・再起動、停止中の再送、ファイルの差し替えと再選択、許可解除、二重起動、ログイン時起動とブラウザーの呼び出しを検証する。Avalonia Headless で幅280の設定を開き、キーボード操作、非表示中の同期、送信中の終了を確認する。Contracts と Sync の試験は UI をロードせず実行できる。
 
+## macOS・Windows の PR 試験
+
+[Desktop PR checks](../../../.github/workflows/desktop-checks.yml) は、端末、同期仕様、またはこのワークフローを変更する main 向け PR を対象とする。GitHub-hosted の macOS（Apple Silicon）と Windows（x64）で、同じ PR の統合コミットを検査する。
+
+.NET 10 SDK を使い、リポジトリのルートで次を実行する（macOS のシェルまたは Windows の Git Bash）。`rid` は実行する端末に合わせて指定する。
+
+```sh
+rid=osx-arm64  # Windows x64 では rid=win-x64
+for project in Contracts/tests/MenuChecks Sync/tests/SyncChecks; do
+  dotnet build "apps/agent/$project.csproj" -c Release --warnaserror || exit 1
+  dotnet run --project "apps/agent/$project.csproj" -c Release --no-build || exit 1
+done
+project=apps/agent/Desktop/tests/DesktopChecks.csproj
+dotnet build "$project" -c Release -r "$rid" --warnaserror
+dotnet run --project "$project" -c Release -r "$rid" --no-build -- --native-file-identity "$rid"
+dotnet publish apps/agent/Desktop/Agent.Desktop.csproj -c Release -r "$rid" --self-contained false
+```
+
+`--native-file-identity` は一時ファイルの実ハンドルを使う。追記・再オープンで識別子が同じまま、同じパスを同内容の別ファイルに差し替えると変わることを確認し、一時ディレクトリを削除する。対象外のランタイムではこの検査は失敗する。続いて Avalonia Headless とループバック hub で設定操作と同期を検査する。CI は publish 先でアプリ本体、起動ファイル、依存情報、ランタイム設定が生成されたことも確認する。
+
+端末登録・資格保管・ログイン時起動設定・ブラウザーの呼び出しには模擬実装を使う。実際のトレイ表示、Keychain・Credential Manager、既定ブラウザー、スリープ復帰、再ログイン時の起動・受領は次の実機手順で確認する。
+
 ## macOS・Windows の実機で再現する
 
 publish 済みのアプリの実行には、対象アーキテクチャの .NET 10 ランタイムと、使い捨ての試験用 OS アカウントを用意する。試験用 hub は同じ端末でソースから起動するため、.NET 10 SDK、このアプリと同じ版のリポジトリ一式、プロジェクトの NuGet 依存を復元できる環境も必要になる。次の手順は、ネイティブの保管先、メニュー、ブラウザー、ログイン時起動を実機で検証するためのもの。
