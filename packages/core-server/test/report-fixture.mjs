@@ -3,6 +3,8 @@ import { clientId, projectId, organization } from "./owner-fixture.ts";
 import { exampleExtensions, month, secondClient } from "./extension-fixture.mjs";
 import { extensionDatabase } from "./extension-database.mjs";
 
+export { withDeadline } from "../../../tests/deadline.mjs";
+
 export const day = month + "-15";
 export const extensionId = "report-example";
 export const target = "/v1/reports/" + clientId + "/" + extensionId;
