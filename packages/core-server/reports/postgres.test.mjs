@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+import test from "node:test";
+import { createApp } from "@project-management/core-server";
+import { getRequestListener, serve } from "@hono/node-server";
+import { clientId, organization, otherOrganization, ownerFixture } from "../test/owner-fixture.ts";
+import { ownerHttp } from "../test/owner-http.mjs";
+import { month, secondClient } from "../test/extension-fixture.mjs";
+import { day, extensionId, other, reportFixture, target } from "../test/report-fixture.mjs";
+
+test("owner HTTP creates scoped, versioned report originals in an empty database", { timeout: 60_000 }, async t => {
+  const { pool, url, config, reports, inputs, clients, history } = await reportFixture(t);
+  const { env, origin, web, upstream } = await ownerFixture(t, [organization, otherOrganization]);
+  clients(upstream);
+  const start = () => createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, config);
+  let app = createApp(env);
+  web.on("request", getRequestListener(req => app.fetch(req)));
+  const { login, request } = ownerHttp(origin);
+  const select = async id => assert.equal((await request("/v1/settings", "PUT", { organizationId: id })).status, 200);
+  const directory = id => request("/v1/extensions?clientId=" + id);
+  const view = async id => ({ "Extension-View-Scope": (await directory(id)).headers.get("Extension-View-Scope") });
+  const toggle = (enabled, version, headers) => request("/v1/extensions/" + clientId + "/" + extensionId, "PUT", { enabled, version }, headers);
+  assert.equal((await request(target + "/" + day)).status, 401);
+  await login();
+  assert.equal((await request(target + "/" + day)).status, 404);
+  app = start();
+  await login();
+  await select(organization);
+  await history((await (await request("/v1/projects")).json()).scope);
+  let a = await view(clientId);
+  const b = await view(secondClient);
+  const submit = (period, id = crypto.randomUUID(), version = 1, headers = a) =>
+    request(target + "/" + period, "POST", { id, settingVersion: version }, headers);
+  const jobs = async (period, suffix = "") => {
+    const result = await request(target + "/" + period + suffix, "GET", undefined, a);
+    assert.equal(result.status, 200);
+    return (await result.json()).jobs;
+  };
+  const result = async (period, id) => {
+    for (let n = 0; n < 100; n++) {
+      const [job] = await jobs(period, "?id=" + id);
+      if (job?.state !== "pending") return job;
+      await delay(20);
+    }
+    assert.fail("Job stayed pending");
+  };
+  assert.equal((await submit(day)).status, 403);
+  assert.equal((await toggle(true, 0, a)).status, 204);
+  assert.equal((await submit(day, crypto.randomUUID(), 0)).status, 409);
+  assert.equal((await submit(day, crypto.randomUUID(), 1, b)).status, 409);
+  assert.equal((await submit(day, crypto.randomUUID(), 1, { ...a, Cookie: "" })).status, 401);
+  assert.equal((await submit(day, crypto.randomUUID(), 1, { ...a, Origin: "" })).status, 403);
+  assert.equal((await submit("2025-02-30")).status, 400);
+  assert.equal((await submit("2025-11")).status, 403);
+  assert.equal((await request(target + "/" + day, "POST", { id: crypto.randomUUID(), settingVersion: 1, materials: [] }, a)).status, 400);
+  assert.equal(inputs.length, 0);
+
+  // A second app instance has an independent authenticated session, queue and DB pool.
+  const listening = Promise.withResolvers();
+  const second = serve({ fetch: start().fetch, hostname: "127.0.0.1", port: 0 }, info => listening.resolve(info.port));
+  t.after(() => { second.closeAllConnections(); return new Promise(resolve => second.close(resolve)); });
+  const peer = ownerHttp(origin);
+  peer.setAddress("http://127.0.0.1:" + await listening.promise);
+  await peer.login();
+  const peerView = await peer.request("/v1/extensions?clientId=" + clientId);
+  const peerHeaders = { "Extension-View-Scope": peerView.headers.get("Extension-View-Scope") };
+  const peerSubmit = (id, period) => peer.request(target + "/" + period, "POST", { id, settingVersion: 1 }, peerHeaders);
+
+  const ids = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  assert.deepEqual(await Promise.all([submit(day, ids[0]), peerSubmit(ids[0], day), submit(month, ids[1]), peerSubmit(ids[2], day)]
+    .map(async res => (await res).status)), [202,202,202,202]);
+  const [daily, monthly, again] = await Promise.all([result(day, ids[0]), result(month, ids[1]), result(day, ids[2])]);
+  assert.deepEqual([daily.original.version, again.original.version].sort(), [1,2]);
+  const accepted = ["日報の作業", "月初の作業", "月末の作業"];
+  assert.deepEqual(monthly.original, { version: 1, included: 3, excluded: 14, body: accepted.join("\n") });
+  for (const job of [daily, again]) assert.deepEqual(job.original, { version: job.original.version, included: 1, excluded: 16, body: accepted[0] });
+  assert.equal(inputs.length, 3);
+  for (const input of inputs) {
+    assert.deepEqual(Object.keys(input).sort(), ["clientId","materials","period"]);
+    assert.equal(input.clientId, clientId);
+    assert.deepEqual(input.materials.map(m => m.text), input.period === day ? accepted.slice(0,1) : accepted);
+    for (const material of input.materials) assert.deepEqual(Object.keys(material).sort(), ["end","projectId","start","text"]);
+  }
+
+  const denied = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const read = reports.read;
+  reports.read = async (...args) => { denied.resolve(); await release.promise; return read(...args); };
+  const held = crypto.randomUUID();
+  const queued = crypto.randomUUID();
+  assert.equal((await submit(day, held)).status, 202);
+  await denied.promise;
+  assert.equal((await submit(day, queued)).status, 202);
+  const disable = toggle(false, 1, a);
+  // Wait for the writer to request the setting lock before releasing the active job.
+  try {
+    let waiting = false;
+    for (let i = 0; i < 100 && !waiting; i++) {
+      waiting = (await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%client_extensions%FOR UPDATE%'")).rowCount > 0;
+      if (!waiting) await delay(20);
+    }
+    assert.ok(waiting);
+  } finally { release.resolve(); }
+  assert.equal((await disable).status, 204);
+  assert.equal((await request(target + "/" + day, "GET", undefined, a)).status, 403);
+  assert.equal((await toggle(true, 2, a)).status, 204);
+  reports.read = read;
+  assert.equal((await result(day, queued)).state, "denied");
+  assert.deepEqual((await result(day, ids[0])).original, daily.original);
+
+  const originalGrants = reports.months;
+  reports.months = () => [];
+  assert.equal((await request(target + "/" + month, "GET", undefined, a)).status, 403);
+  assert.equal((await submit(day, crypto.randomUUID(), 3)).status, 403);
+  reports.months = originalGrants;
+  assert.equal((await request(other + "/" + month, "GET", undefined, b)).status, 403);
+  assert.equal((await request("/v1/extensions/" + secondClient + "/" + extensionId, "PUT", { enabled: true, version: 0 }, b)).status, 204);
+  const bId = crypto.randomUUID();
+  assert.equal((await request(other + "/" + month, "POST", { id: bId, settingVersion: 1 }, b)).status, 202);
+  let bJob;
+  for (let i = 0; i < 100; i++) {
+    [bJob] = (await (await request(other + "/" + month, "GET", undefined, b)).json()).jobs;
+    if (bJob.state !== "pending") break;
+    await delay(20);
+  }
+  assert.equal(bJob.original.body, "移管後の作業");
+  assert.deepEqual(await jobs(month, "?id=" + bId), []);
+  assert.equal((await submit(month, ids[0], 3)).status, 409);
+  const revoked = crypto.randomUUID();
+  reports.read = async (...args) => {
+    const rows = await read(...args);
+    reports.months = () => [];
+    return rows;
+  };
+  const beforeRevocation = inputs.length;
+  assert.equal((await submit(day, revoked, 3)).status, 202);
+  let revokedState;
+  for (let n = 0; n < 100; n++) {
+    revokedState = (await pool.query("SELECT state FROM report_jobs WHERE id=$1", [revoked])).rows[0].state;
+    if (revokedState !== "pending") break;
+    await delay(20);
+  }
+  assert.equal(revokedState, "denied");
+  assert.equal(inputs.length, beforeRevocation);
+  reports.months = originalGrants;
+  const observed = inputs.length;
+  const errors = t.mock.method(console, "error", () => {});
+  reports.read = () => { throw new Error("架空の素材本文"); };
+  const failed = crypto.randomUUID();
+  assert.equal((await submit(day, failed, 3)).status, 202);
+  assert.deepEqual(await result(day, failed), { id: failed, state: "failed", original: null });
+  assert.equal(inputs.length, observed);
+  assert.equal(errors.mock.callCount(), 0);
+  reports.read = read;
+  assert.equal((await submit(day, failed, 3)).status, 202);
+  assert.deepEqual(await result(day, failed), { id: failed, state: "failed", original: null });
+  const retry = crypto.randomUUID();
+  assert.equal((await submit(day, retry, 3)).status, 202);
+  assert.equal((await result(day, retry)).original.version, 4);
+  await select(otherOrganization);
+  assert.equal((await request(target + "/" + day, "GET", undefined, a)).status, 409);
+  await select(organization);
+  app = start();
+  assert.equal((await request(target + "/" + month, "GET", undefined, a)).status, 401);
+  await login();
+  a = await view(clientId);
+  assert.deepEqual(await result(month, ids[1]), monthly);
+  assert.equal((await directory(clientId)).status, 200);
+});
