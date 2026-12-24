@@ -26,10 +26,9 @@ for (const [width, scheme, client, period, original] of [
     });
     const owner = await fixture.session(width, scheme);
     t.after(() => owner.context.close());
-    await owner.context.route("**/*", route => {
-      if (allowed.has(new URL(route.request().url()).origin)) return route.fallback();
-      external.push("browser");
-      return route.abort();
+    // The fixture already blocks other origins. Observe the requests on that same browser context.
+    owner.context.on("request", req => {
+      if (!allowed.has(new URL(req.url()).origin)) external.push("browser");
     });
     await owner.select(organization);
     await history((await (await owner.get("/v1/projects")).json()).scope);
@@ -37,14 +36,26 @@ for (const [width, scheme, client, period, original] of [
     const button = name => page.getByRole("button", { name, exact: true });
     const press = name => page.getByRole("button", { name, exact: true, disabled: false }).press("Enter");
     await page.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
-    await page.getByLabel("対象クライアント").selectOption(client);
-    await page.getByRole("switch", { name: "作業報告", exact: true }).press("Space");
+    const select = page.getByLabel("対象クライアント");
+    if (await select.inputValue() !== client) {
+      const [selected] = await Promise.all([
+        page.waitForResponse(r => r.url() === fixture.origin + "/v1/extensions?clientId=" + client, { timeout: 8000 }),
+        select.selectOption(client),
+      ]);
+      assert.equal(selected.status(), 200);
+    }
+    const [enabled] = await Promise.all([
+      page.waitForResponse(r => r.url() === fixture.origin + "/v1/extensions/" + client + "/report-example" &&
+        r.request().method() === "PUT", { timeout: 8000 }),
+      page.getByRole("switch", { name: "作業報告", exact: true }).press("Space"),
+    ]);
+    assert.equal(enabled.status(), 204);
     if (period === day) {
       await page.getByLabel("報告の種類").selectOption("day");
       await page.getByLabel("報告の対象日").fill(period);
     }
     const endpoint = fixture.origin + (client === clientId ? target : other) + "/" + period;
-    const [receipt] = await Promise.all([page.waitForResponse(r => r.url() === endpoint && r.request().method() === "POST"), press("下書きを作成")]);
+    const [receipt] = await Promise.all([page.waitForResponse(r => r.url() === endpoint && r.request().method() === "POST", { timeout: 8000 }), press("下書きを作成")]);
     assert.equal(receipt.status(), 202);
     const { id } = await receipt.json();
     let committed = false;
@@ -81,7 +92,7 @@ for (const [width, scheme, client, period, original] of [
     assert.ok(await button("Markdownを出力").isDisabled());
     assert.ok(await button("この版を承認").isDisabled());
     await field(2).fill(edited);
-    const [download] = await Promise.all([page.waitForEvent("download"), press("Markdownを出力")]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 8000 }), press("Markdownを出力")]);
     assert.equal(download.suggestedFilename(), `report-${period}-${id}-v1-r2.md`);
     assert.deepEqual(await readFile(await download.path()), Buffer.from(edited));
     await editor.locator("summary").press("Enter");
