@@ -1,3 +1,5 @@
+import { withDeadline } from "./deadline.mjs";
+
 // Chromium headless may keep multiple pages visible. Dispatch the lifecycle event
 // explicitly so each revalidation path is exercised independently of the compositor.
 export async function foreground(page, event) {
@@ -9,15 +11,20 @@ export async function foreground(page, event) {
 }
 
 export async function settle(page) {
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await withDeadline(page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))),
+    "Browser did not render the refreshed view");
 }
 
 export async function revalidate(page, event, url) {
   const [response] = await Promise.all([
     page.waitForResponse(res => res.url() === url && res.request().method() === "GET"),
-    foreground(page, event),
+    withDeadline(foreground(page, event), "Browser did not dispatch the foreground event"),
   ]);
-  await response.finished();
+  // Failed requests can deliver their status while the body is still streaming.
+  if (response.ok()) {
+    const error = await withDeadline(response.finished(), "Revalidation response body did not finish");
+    if (error) throw error;
+  }
   await settle(page);
   return response.status();
 }

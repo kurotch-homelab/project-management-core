@@ -314,6 +314,24 @@ const samples = [
   ["TimeSummary", summary], ["TimeSummary", disconnected], ["MonthlyContracts", monthly],
   ["MonthlyContracts", states], ["MonthlyContractUpdate", update], ["MonthlyContract", saved],
 ];
+for (const name of ["Settings", "Change", "Request", "Reply", "Summary", "Forecast"]) {
+  const fixture = read("examples/mcp/" + name.toLowerCase() + ".json");
+  const validateMcp = ajv.getSchema("mcp.schema.json#/$defs/" + name);
+  assert.ok(validateMcp(fixture), ajv.errorsText(validateMcp.errors));
+  samples.push(["Mcp" + name, fixture]);
+}
+const mcpSummary = read("examples/mcp/summary.json");
+const checkMcpSummary = ajv.getSchema("mcp.schema.json#/$defs/Summary");
+for (const status of ["unattributed", "unavailable", "unconnected"]) {
+  const candidates = { status, seconds: null };
+  const scoped = { ...mcpSummary, candidates };
+  assert.ok(checkMcpSummary(scoped));
+  samples.push(["McpSummary", scoped]);
+  assert.equal(checkMcpSummary({ ...scoped, candidates: { status, seconds: 0 } }), false);
+}
+assert.equal(ajv.getSchema("mcp.schema.json#/$defs/Summary")({
+  ...read("examples/mcp/summary.json"), clientName: "B社",
+}), false);
 const typeChecks = samples.map(([name, value]) =>
   `(${JSON.stringify(value)}) satisfies components["schemas"]["${name}"];`);
 fs.writeFileSync(process.argv[2], [

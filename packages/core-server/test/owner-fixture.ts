@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -33,10 +34,16 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   t.after(() => setDefaultCACertificates(oldTrust));
   const tls = { cert, key: await readFile(keyFile) };
   async function listen(server: Server) {
+    const connections = new Set<Duplex>();
+    server.on("connection", socket => {
+      connections.add(socket);
+      socket.once("close", () => connections.delete(socket));
+    });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     t.after(() => {
-      server.closeAllConnections();
-      return new Promise<void>(resolve => server.close(() => resolve()));
+      const closed = new Promise<void>(resolve => server.close(() => resolve()));
+      for (const socket of connections) socket.destroy();
+      return closed;
     });
     return "https://127.0.0.1:" + (server.address() as AddressInfo).port;
   }
@@ -60,7 +67,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
     type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
   }];
   const clients = [{ id: clientId, name: "Example client", is_archived: false }];
-  const upstream = { entries, clients, tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
+  const upstream = { entries, clients, extraProjects: [] as { id: string; name: string; is_archived: boolean; is_billable: boolean; client_id: string | null }[], tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
     reads: [] as string[], wrongKey: false, wrongNonce: false, fail: false };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
@@ -138,8 +145,9 @@ export async function ownerFixture(t: TestContext, organizations = [organization
           meta: { current_page: 1, last_page: 1, per_page: 50, total: upstream.clients.length } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/projects") {
-        return json(res, { data: [{ id: projectId, name: selected === otherOrganization ? "Example project B" : "Example project A", is_archived: false, is_billable: true, client_id: null }],
-          meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
+        const data = [{ id: projectId, name: selected === otherOrganization ? "Example project B" : "Example project A",
+          is_archived: false, is_billable: true, client_id: null }, ...upstream.extraProjects];
+        return json(res, { data, meta: { current_page: 1, last_page: 1, per_page: 50, total: data.length } });
       }
     }
     return res.writeHead(404).end();

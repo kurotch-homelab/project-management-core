@@ -32,9 +32,15 @@ export function summaryRoutes(source: Sources | ((c: Context) => Promise<Sources
   const app = new Hono();
   // A source or storage error may contain transport details. Keep them off the wire and out of logs.
   app.onError((error, c) => error instanceof HTTPException ? error.getResponse() : c.body(null, 503));
+  function selectedClients(c: Context, current: Sources) {
+    const ids = c.req.queries("clientId");
+    if (!ids) return undefined;
+    if (!ids.every(id => current.clients.some(client => client.id === id))) throw new HTTPException(400);
+    return new Set(ids);
+  }
   app.get("/time-summary", async c => {
     const current = await sources(c);
-    const result = await timeSummary(current, c.req.query("include") === "candidates");
+    const result = await timeSummary(current, c.req.query("include") === "candidates", selectedClients(c, current));
     current.checkAccess?.();
     return c.json(result);
   });
@@ -43,7 +49,7 @@ export function summaryRoutes(source: Sources | ((c: Context) => Promise<Sources
     if (months?.length !== 1 || !isContractMonth(months[0])) return c.json({ code: "invalidInput" }, 400);
     if (!store) return c.body(null, 503);
     const current = await sources(c);
-    const result = await monthlyContracts(current, store, months[0]);
+    const result = await monthlyContracts(current, store, months[0], selectedClients(c, current));
     current.checkAccess?.();
     c.header("Cache-Control", "no-store");
     c.header("Contract-Edit-Scope", editScope(current, months[0]));

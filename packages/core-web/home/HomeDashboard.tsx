@@ -28,6 +28,7 @@ function PeriodCard({ period, values, review, onSelect }: {
   const percent = actual.seconds === null ? null : 100 * actual.seconds / baselineSeconds;
   const actualLabel = actual.seconds === null ? "取得できません" : duration(actual.seconds);
   const candidateLabel = candidates.seconds !== null ? duration(candidates.seconds)
+    : candidates.status === "unattributed" ? "取引先別に集計できません"
     : candidates.status === "unconnected" ? "未接続" : "取得できません";
   return (
     <section className="home-period" aria-label={label}>

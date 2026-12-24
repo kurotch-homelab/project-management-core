@@ -138,5 +138,5 @@ export function ownerAccess(env: NodeJS.ProcessEnv) {
       return c.body(null, 204);
     });
   }
-  return { guard, register, sessionTag };
+  return { guard, register, sessionTag, origin: config?.origin };
 }

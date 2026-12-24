@@ -35,6 +35,7 @@ test("installed SDK builds and serves the ordinary home with zero extensions", {
   for (const [path, method, status] of [
     ["/v1/settings/mail", "GET", 401],
     ["/v1/extensions", "GET", 401], ["/v1/settings", "GET", 401], ["/missing", "GET", 404],
+    ["/v1/mcp-settings", "GET", 401], ["/mcp", "POST", 401],
     ["/v1/reports/sample/sample/2030-01", "POST", 401], ["/api/health", "POST", 404], ["/demo", "GET", 404],
   ]) assert.equal((await fetch(origin + path, { method })).status, status, method + " " + path);
 

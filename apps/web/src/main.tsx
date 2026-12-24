@@ -11,6 +11,8 @@ import { OwnerOverview } from "./OwnerOverview";
 import { HttpDemo } from "./HttpDemo";
 import "./styles.css";
 
+const McpSettings = lazy(() => import("@project-management/core-web/mcp")
+  .then(({ McpSettings }) => ({ default: McpSettings })));
 const ClientExtensions = lazy(() => import("@project-management/core-web/extensions")
   .then(({ ClientExtensions }) => ({ default: ClientExtensions })));
 const ProjectDirectory = lazy(() => import("@project-management/core-web/projects")
@@ -40,6 +42,7 @@ createRoot(document.getElementById("root")!).render(
     <header className="app-header">案件管理システム</header>
     <main>
       {settings ? <Settings loginResult={params.get("login")} />
+        : ownerAvailable && params.get("view") === "mcp" ? <Suspense fallback={<p role="status">設定を読み込み中</p>}><McpSettings /></Suspense>
         : extensions ? <Suspense fallback={<p role="status">拡張機能を読み込み中</p>}><ClientExtensions /></Suspense>
         : projects ? <Suspense fallback={<p role="status">案件を読み込み中</p>}><ProjectDirectory /></Suspense>
         : ownerAvailable ? <OwnerOverview params={params} />

@@ -161,3 +161,47 @@ test("unconnected, failed and confirmed empty sources remain distinct", async ()
   assert.equal(noForecast.clients[0].actual.seconds, 100800);
   assert.deepEqual(noForecast.clients[0].forecast, { status: "unavailable", seconds: null, differenceSeconds: null });
 });
+
+test("a selected client receives only confirmed dates, even when global candidates and a different client are available", async () => {
+  const { sources } = await inputs();
+  const all = await timeSummary(sources);
+  assert.ok((all.periods.month.candidates.seconds ?? 0) > 0);
+  const { periods } = await timeSummary(sources, false, new Set(["b"]));
+  for (const period of ["today", "week", "month"] as const) {
+    const expected = all.periods[period].actual.breakdown!.filter(row => row.clientId === "b");
+    assert.deepEqual(periods[period].actual.breakdown, expected);
+    assert.equal(periods[period].actual.seconds, expected.reduce((sum, row) => sum + row.seconds, 0));
+    assert.deepEqual(periods[period].candidates, { status: "unattributed", seconds: null });
+  }
+  const b = new Set(["b"]);
+  const empty: SummarySources = { ...sources, async readDeviceActivity() { return { status: "available", intervals: [] }; } };
+  assert.deepEqual((await timeSummary(empty, false, b)).periods, periods);
+  assert.deepEqual((await timeSummary(empty)).periods.today.candidates, { status: "available", seconds: 0 });
+  for (const failure of [{ readDeviceActivity: unavailable }, { readRecords: unavailable }]) {
+    const failed = await timeSummary({ ...sources, ...failure }, false, b);
+    assert.deepEqual(failed.periods.today.candidates, { status: "unavailable", seconds: null });
+  }
+  const partial: SummarySources = { ...sources, async readRecords(dataset) {
+    return { ...await sources.readRecords(dataset), unavailableClientIds: ["a"] };
+  } };
+  assert.deepEqual((await timeSummary(partial, false, new Set(["b"]))).periods, periods);
+  assert.equal((await timeSummary(partial, false, new Set(["a"]))).periods.month.actual.seconds, null);
+});
+
+test("scoped forecast coverage starts when an overnight record first belongs to the selected client", async () => {
+  const { sources } = await inputs();
+  const { context } = sources;
+  const result = await monthlyContracts({ context, clients: [{ id: "b", name: "B社" }],
+    async readRecords() { return {
+      entries: [{ id: "overnight", projectId: "p", memberId: context.memberId, kind: "work", billable: true,
+        start: "2025-12-22T14:59:59Z", end: "2025-12-22T15:00:01Z" }],
+      projects: [
+        { id: "p", clientId: "a", from: "2025-12-01", untilExclusive: "2025-12-23" },
+        { id: "p", clientId: "b", from: "2025-12-23", untilExclusive: null },
+      ],
+    }; },
+    readDeviceActivity: sources.readDeviceActivity,
+  }, { read: async () => null, save: unavailable }, "2025-12", new Set(["b"]));
+  assert.equal(result.clients[0].actual.seconds, 1);
+  assert.equal(result.clients[0].forecast.status, "noLimits");
+});

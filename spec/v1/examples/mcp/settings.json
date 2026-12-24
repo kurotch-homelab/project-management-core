@@ -1,0 +1,21 @@
+{
+  "enabled": true,
+  "clients": [
+    {
+      "id": "b",
+      "name": "B社"
+    }
+  ],
+  "connections": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "集計アプリ",
+      "clients": [
+        {
+          "clientId": "b",
+          "alias": "Blue"
+        }
+      ]
+    }
+  ]
+}

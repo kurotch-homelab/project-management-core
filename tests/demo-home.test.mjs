@@ -21,9 +21,9 @@ test("the explicit demo home keeps keyboard navigation inside the synthetic demo
     const ownerRequests = [];
     page.on("request", req => {
       const path = new URL(req.url()).pathname;
-      if (path === "/v1/candidates" || path === "/v1/settings" || path.startsWith("/v1/extensions")) ownerRequests.push(path);
+      if (path === "/v1/candidates" || path === "/v1/settings" || path.startsWith("/v1/extensions") || path === "/v1/mcp-settings" || path === "/mcp") ownerRequests.push(path);
     });
-    for (const path of ["/", "/?view=settings", "/demo?view=extensions"]) {
+    for (const path of ["/", "/?view=settings", "/demo?view=extensions", "/demo?view=mcp"]) {
       await page.goto(origin + path);
       const actual = page.getByRole("button", { name: "今月の実績 120h", exact: true });
       await actual.press("Enter");

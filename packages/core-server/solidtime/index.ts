@@ -178,11 +178,17 @@ export async function readSolidtimeCatalog(connection: SolidtimeConnection) {
   return (await loadCatalog(connection)).catalog;
 }
 
-/** Resolve the authenticated member first, then return a complete read of the selected organization. */
-export async function readSolidtime(connection: SolidtimeConnection) {
+/** Confirm this catalog's member before allowing a caller to read their records. */
+export async function openSolidtimeRead(connection: SolidtimeConnection) {
   const { catalog, readEntries } = await loadCatalog(connection);
-  const entries = await readEntries();
-  // Account for every upstream row before selecting intervals for the domain.
-  const calculationEntries = entries.filter(({ start, end }) => start !== end);
-  return { ...catalog, entries, calculationEntries };
+  return { catalog, async records() {
+    const entries = await readEntries();
+    // Account for every upstream row before selecting intervals for the domain.
+    return { entries, calculationEntries: entries.filter(({ start, end }) => start !== end) };
+  } };
+}
+
+export async function readSolidtime(connection: SolidtimeConnection) {
+  const read = await openSolidtimeRead(connection);
+  return { ...read.catalog, ...await read.records() };
 }
