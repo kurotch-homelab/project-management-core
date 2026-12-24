@@ -1,9 +1,5 @@
-/** A local date is already in the scoped aggregation time zone. */
-export interface Membership {
-  clientId: string;
-  from: string;
-  untilExclusive: string | null;
-}
+import { clientOnDate, indexMemberships, type Membership, type ProjectMembership } from "./membership.ts";
+export type { Membership } from "./membership.ts";
 
 export interface ProjectScope {
   connectionId: string;
@@ -87,19 +83,16 @@ export function timeline(changes: SavedHistory["changes"]): (Omit<Membership, "c
 
 /** Attribute the aggregation's billable, local-day slices without dropping the original project or seconds. */
 export function attributeProjectDays(
-  projects: readonly { id: string; clientId: string; from: string; untilExclusive: string | null }[],
+  projects: readonly ProjectMembership[],
   rows: readonly { date: string; projectId: string | null; seconds: number }[],
 ) {
-  const byProject = new Map<string, Membership[]>();
   for (const project of projects) {
     if (!validId(project.id) || !validId(project.clientId) || !validDate(project.from) ||
         (project.untilExclusive !== null && (!validDate(project.untilExclusive) || project.untilExclusive <= project.from))) {
       throw new RangeError("Invalid membership");
     }
-    const periods = byProject.get(project.id) ?? [];
-    periods.push(project);
-    byProject.set(project.id, periods);
   }
+  const byProject = indexMemberships(projects);
   for (const periods of byProject.values()) {
     periods.sort((a, b) => a.from.localeCompare(b.from));
     for (let i = 1; i < periods.length; i++) {
@@ -118,9 +111,8 @@ export function attributeProjectDays(
       previous.seconds += seconds;
       if (!Number.isSafeInteger(previous.seconds)) throw new RangeError("Daily work exceeds safe range");
     } else {
-      const period = projectId === null ? undefined : byProject.get(projectId)?.find(p =>
-        p.from <= date && (p.untilExclusive === null || date < p.untilExclusive));
-      breakdown.set(key, { date, clientId: period?.clientId ?? null, projectId, seconds });
+      const clientId = projectId === null ? null : clientOnDate(byProject.get(projectId), date);
+      breakdown.set(key, { date, clientId, projectId, seconds });
     }
   }
   return [...breakdown.values()];

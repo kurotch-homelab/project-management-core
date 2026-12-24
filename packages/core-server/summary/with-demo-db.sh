@@ -1,0 +1,28 @@
+#!/bin/sh
+# Run from the repository root, after npm run build. All data and sockets are temporary.
+set -eu
+demo_dir=$(mktemp -d /tmp/summary-demo-XXXXXXXX)
+started=false
+pg_tool() {
+  env -i PATH="$PATH" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" LANG=C \
+    PGHOST="$demo_dir" PGPORT=5432 PGUSER=summary_demo PGDATABASE=summary_demo PGPASSFILE=/dev/null "$@"
+}
+cleanup() {
+  if [ "$started" = true ]; then pg_tool pg_ctl -w -D "$demo_dir/data" -m immediate stop >/dev/null; fi
+  rm -rf "$demo_dir"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+export PGHOST="$demo_dir" PGPASSFILE=/dev/null
+unset PGPASSWORD
+pg_tool initdb -D "$demo_dir/data" -U summary_demo -A trust --no-locale -E UTF8 >/dev/null
+printf "\nlisten_addresses = ''\nunix_socket_directories = '%s'\nport = 5432\n" "$demo_dir" >> "$demo_dir/data/postgresql.conf"
+pg_tool pg_ctl -w -D "$demo_dir/data" -l "$demo_dir/postgres.log" start >/dev/null
+started=true
+pg_tool createdb summary_demo
+pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/contracts/001_monthly_contracts.sql >/dev/null
+if [ "$#" -eq 0 ]; then
+  node apps/server/dist/main.js --demo "$demo_dir"
+else
+  "$@"
+fi

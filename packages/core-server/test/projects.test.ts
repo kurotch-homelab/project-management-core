@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { attributeProjectDays, attributeScopedDays, createProjectDemo, createProjectRoutes,
-  projectDirectory, type ProjectChange, type ProjectScope } from "../projects/index.ts";
-import { summarizeBillableTime, type TimeContext, type TimeEntry } from "../../domain/time/index.ts";
+  projectDirectory, readScopedMemberships, type ProjectChange, type ProjectScope } from "../projects/index.ts";
+import { billableTimeByDay, summaryCalendar, summarizeBillableTime, type TimeContext, type TimeEntry } from "@project-management/domain/time";
+import { loadDemoInputs } from "../summary/demo.ts";
+import { summaryRoutes } from "../summary/routes.ts";
 import expected from "../../../spec/v1/examples/projects/directory.json" with { type: "json" };
 import change from "../../../spec/v1/examples/projects/change.json" with { type: "json" };
 import summary from "../../../spec/v1/examples/summary/input.json" with { type: "json" };
@@ -51,15 +53,28 @@ test("a backdated correction preserves subsequent change points and concurrent v
   assert.equal((await projectDirectory(session)).projects[0].periods.length, 3);
 });
 
+test("a stale project version takes precedence when the draft client was removed", async () => {
+  const { session, save } = fixture();
+  session.catalog.clients.push({ id: "c", name: "C社", archived: false });
+  const draft = { ...change, from: "2027-07-11", clientId: "c" };
+  assert.equal((await save(change)).status, 204);
+  session.catalog.clients = session.catalog.clients.filter(client => client.id !== "c");
+  const before = await projectDirectory(session);
+  const stale = await save(draft);
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await stale.json(), { code: "versionConflict" });
+  const current = await save({ ...draft, version: 2 });
+  assert.equal(current.status, 400);
+  assert.deepEqual(await current.json(), { code: "invalidInput" });
+  assert.deepEqual(await projectDirectory(session), before);
+});
+
 test("the same local day keeps unassigned 1h and unknown 6h, with no client allocation", async () => {
   const { session, save } = fixture();
   const date = "2025-12-19";
   const context = { ...summary.context, asOf: date + "T23:59:59+09:00" } as TimeContext;
   const entries = summary.entries as TimeEntry[];
-  const rows = [...new Set(entries.map(e => e.projectId))].flatMap(projectId => {
-    const { today } = summarizeBillableTime(context, entries.filter(e => e.projectId === projectId));
-    return today.actualSeconds ? [{ date: today.startDate, projectId, seconds: today.actualSeconds }] : [];
-  });
+  const rows = billableTimeByDay(context, entries, summaryCalendar(context).today);
   const read = () => attributeScopedDays(session, { scope: session.scope, timeZone: session.timeZone, rows });
   const expectedRows = [
     { date, projectId: "care", clientId: null, seconds: 21600 },
@@ -77,6 +92,44 @@ test("the same local day keeps unassigned 1h and unknown 6h, with no client allo
   const days = await attributeScopedDays(session, { scope: session.scope, timeZone: session.timeZone,
     rows: ["2025-12-17", "2025-12-18", "2025-12-20"].map(date => ({ date, seconds: 1, projectId: "care" })) });
   assert.deepEqual(days.map(row => row.clientId), ["a", null, "b"]);
+});
+
+test("the summary route attributes billable work to a confirmed change from its local effective day", async () => {
+  const { session, save } = fixture();
+  const { sources } = await loadDemoInputs(new URL("../../../spec/v1/examples/", import.meta.url));
+  const { memberId, organizationId, connectionId, timeZone } = sources.context;
+  const scope = { memberId, organizationId, connectionId, userId: session.scope.userId };
+  const api = summaryRoutes({
+    ...sources,
+    async readRecords(dataset) {
+      const { entries } = await sources.readRecords(dataset);
+      return { entries, projects: await readScopedMemberships(session, { scope, timeZone }) };
+    },
+  }, { read: async () => null, save: async () => { throw new Error("Unexpected write"); } });
+  async function readMonth() {
+    const response = await api.request("/time-summary");
+    assert.equal(response.status, 200);
+    return (await response.json()).periods.month;
+  }
+  const before = await readMonth();
+  const day = (row: { date: string }) => row.date === "2025-12-19";
+  assert.deepEqual(before.actual.breakdown.filter(day), [
+    { date: "2025-12-19", projectId: "care", clientId: null, seconds: 21600 },
+    { date: "2025-12-19", projectId: null, clientId: null, seconds: 3600 },
+  ]);
+  assert.equal((await save({ ...change, projectId: "care", from: "2025-12-19" })).status, 204);
+  const after = await readMonth();
+  assert.equal(after.actual.seconds, before.actual.seconds);
+  assert.deepEqual(after.candidates, before.candidates);
+  assert.deepEqual(after.actual.breakdown.filter(day), [
+    { date: "2025-12-19", projectId: "care", clientId: "b", seconds: 21600 },
+    { date: "2025-12-19", projectId: null, clientId: null, seconds: 3600 },
+  ]);
+
+  const history = await session.store.list(scope);
+  session.store.list = async () => [...history, history[0]];
+  await assert.rejects(projectDirectory(session), /Invalid saved project history/);
+  await assert.rejects(readScopedMemberships(session, { scope, timeZone }), /Invalid saved project history/);
 });
 
 test("rejects overlapping or invalid periods and merges split seconds by original project", () => {

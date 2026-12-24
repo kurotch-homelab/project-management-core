@@ -10,6 +10,12 @@
     "src",
     "contracts/index.ts",
     "solidtime/index.ts",
-    "projects/*.ts"
+    "projects/*.ts",
+    "summary/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../domain"
+    }
   ]
 }

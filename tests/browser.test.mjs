@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { checkRemovedClient } from "./project-client-removal.mjs";
 import { checkProjectConflict, checkProjectScopeRecovery } from "./project-history-conflict.mjs";
 import { checkProjectHistory } from "./project-history.mjs";
 import { checkWorkContracts } from "./work-contracts.mjs";
@@ -122,5 +123,9 @@ test("project history in a dedicated single-user fixture", { timeout: 90_000 }, 
         await check(await newPage(t, browser, origin, width, mode), origin);
       });
     }
+  }
+  for (const [width, mode] of [[1280, "light"], [375, "dark"]]) {
+    await t.test(`removed draft client at ${width}px (${mode})`, async t =>
+      checkRemovedClient(t, origin => newPage(t, browser, origin, width, mode)));
   }
 });

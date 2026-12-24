@@ -2,6 +2,7 @@
   "name": "@project-management/core-server",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": {
@@ -19,10 +20,19 @@
     "./projects": {
       "types": "./projects/index.ts",
       "default": "./dist/projects/index.js"
+    },
+    "./summary": {
+      "types": "./summary/routes.ts",
+      "default": "./dist/summary/routes.js"
+    },
+    "./summary/demo": {
+      "types": "./summary/demo.ts",
+      "default": "./dist/summary/demo.js"
     }
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",
+    "@project-management/domain": "0.1.0",
     "hono": "5.0.5",
     "kysely": "0.29.10",
     "pg": "8.23.1"

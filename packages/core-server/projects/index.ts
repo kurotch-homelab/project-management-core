@@ -2,8 +2,8 @@ import { Temporal } from "@js-temporal/polyfill";
 import { Hono } from "hono";
 import { readSolidtimeCatalog } from "../solidtime/index.ts";
 import {
-  attributeProjectDays, checkChange, ProjectError, sameScope, validDate, validScope, timeline,
-  type ProjectScope, type ProjectStore,
+  attributeProjectDays, checkChange, ProjectError, sameScope, validDate, validId, validScope, timeline,
+  type ProjectScope, type ProjectStore, type SavedHistory,
 } from "./history.ts";
 
 export * from "./history.ts";
@@ -27,26 +27,39 @@ function checkSource({ scope, catalog }: ProjectSession) {
   if (!validScope(scope) || !sameScope(scope, catalog)) throw new Error("Project source identity mismatch");
 }
 
-/** The aggregation supplies billable seconds split at local midnight in the same trusted scope and zone. */
-export async function attributeScopedDays(session: ProjectSession, input: {
-  scope: ProjectScope; timeZone: string; rows: Parameters<typeof attributeProjectDays>[1];
-}) {
+async function listHistories({ store, scope }: ProjectSession) {
+  const byProject = new Map<string, SavedHistory>();
+  for (const history of await store.list(scope)) {
+    if (!validId(history.projectId) || byProject.has(history.projectId)) throw new Error("Invalid saved project history");
+    byProject.set(history.projectId, history);
+  }
+  return byProject;
+}
+
+/** Supply only confirmed memberships to a summary source in the same identity and local time zone. */
+export async function readScopedMemberships(session: ProjectSession, input: { scope: ProjectScope; timeZone: string }) {
   checkSource(session);
   if (!validScope(input.scope) || !sameScope(session.scope, input.scope) || session.timeZone !== input.timeZone) {
     throw new Error("Project time source mismatch");
   }
-  const histories = await session.store.list(session.scope);
-  const periods = histories.flatMap(({ projectId, changes }) => timeline(changes).flatMap(period =>
+  const histories = await listHistories(session);
+  return [...histories.values()].flatMap(({ projectId, changes }) => timeline(changes).flatMap(period =>
     period.clientId === null ? [] : [{ ...period, id: projectId, clientId: period.clientId }]));
-  return attributeProjectDays(periods, input.rows);
+}
+
+/** The aggregation supplies billable seconds split at local midnight in the same trusted scope and zone. */
+export async function attributeScopedDays(session: ProjectSession, input: {
+  scope: ProjectScope; timeZone: string; rows: Parameters<typeof attributeProjectDays>[1];
+}) {
+  return attributeProjectDays(await readScopedMemberships(session, input), input.rows);
 }
 
 export async function projectDirectory(session: ProjectSession) {
-  const { scope, catalog, store, asOf, timeZone } = session;
+  const { scope, catalog, asOf, timeZone } = session;
   checkSource(session);
   const localDate = Temporal.Instant.from(asOf).toZonedDateTimeISO(timeZone).toPlainDate().toString();
   if (!validDate(localDate)) throw new RangeError("Local date outside the supported range");
-  const histories = new Map((await store.list(scope)).map(history => [history.projectId, history]));
+  const histories = await listHistories(session);
   const projects = catalog.projects.map(({ id, name, archived, clientId, defaultBillable }) => {
     const history = histories.get(id);
     return { id, name, archived, observedClientId: clientId, defaultBillable,
@@ -70,10 +83,11 @@ export function createProjectRoutes(resolve?: (request: Request) => Promise<Proj
       const input: unknown = await c.req.json().catch(() => null);
       checkChange(session.scope, input);
       const project = directory.projects.find(p => p.id === input.projectId);
-      if (!project || (input.clientId !== null && !directory.clients.some(client => client.id === input.clientId))) {
+      if (!project) throw new ProjectError("invalidInput");
+      if (project.version !== input.version) throw new ProjectError("versionConflict");
+      if (input.clientId !== null && !directory.clients.some(client => client.id === input.clientId)) {
         throw new ProjectError("invalidInput");
       }
-      if (project.version !== input.version) throw new ProjectError("versionConflict");
       const before = project.periods.find(p => p.from <= input.from &&
         (p.untilExclusive === null || input.from < p.untilExclusive));
       if ((before?.clientId ?? null) === input.clientId) throw new ProjectError("invalidInput");

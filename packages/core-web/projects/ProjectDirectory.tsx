@@ -39,8 +39,8 @@ function ProjectEditor({ data, project, draft, close, saved, stale }: {
   const before = onDate(project, from)?.clientId ?? null;
   const next = project.periods.find(period => period.from > from);
   const clientId = target || null;
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && before !== clientId &&
-    (clientId === null || data.clients.some(c => c.id === clientId));
+  const missingClient = clientId !== null && !data.clients.some(c => c.id === clientId);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && before !== clientId && !missingClient;
 
   async function confirm() {
     if (!reviewing || !valid || inFlight.current) return;
@@ -75,10 +75,11 @@ function ProjectEditor({ data, project, draft, close, saved, stale }: {
           <input id="projects-from" className="project-input" type="date" value={from} ref={input}
             onChange={e => setFrom(e.target.value)} />
         </FormField>
-        <FormField label="変更後のクライアント" controlId="projects-client">
+        <FormField label="変更後のクライアント" controlId="projects-client"
+          constraintText={missingClient ? "取込後の一覧から変更先を選び直してください。" : undefined}>
           <select id="projects-client" className="project-input" value={target} onChange={e => setTarget(e.target.value)}>
             <option value="">所属を終了</option>
-            {target && !data.clients.some(c => c.id === target) && <option value={target} disabled>{target}（一覧にありません）</option>}
+            {missingClient && <option value={target} disabled>{target}（一覧にありません）</option>}
             {data.clients.map(c => <option key={c.id} value={c.id}>{clientName(data, c.id)}</option>)}
           </select>
         </FormField>

@@ -4,8 +4,14 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "@project-management/core-server";
 import { createProjectDemo, createProjectRoutes } from "@project-management/core-server/projects";
 
-const demo = process.env.PROJECTS_DEMO === "1" ? createProjectDemo() : null;
-const app = createApp().route("/v1/projects", createProjectRoutes(async () => demo));
+const app = createApp();
+const projects = process.env.PROJECTS_DEMO === "1" ? createProjectDemo() : null;
+app.route("/v1/projects", createProjectRoutes(async () => projects));
+if (process.argv[2] === "--demo") {
+  const { createDemoRoutes } = await import("@project-management/core-server/summary/demo");
+  const examples = new URL("../../../spec/v1/examples/", import.meta.url);
+  app.route("/v1", await createDemoRoutes(examples, process.argv[3] ?? ""));
+}
 const webRoot = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
 app.get("/", serveStatic({ root: webRoot, path: "index.html" }));
