@@ -1,0 +1,16 @@
+{
+  "originalVersion": 1,
+  "current": true,
+  "revisions": [
+    {
+      "revision": 1,
+      "body": "確認作業",
+      "approvedAt": null
+    },
+    {
+      "revision": 2,
+      "body": "# 作業報告\n\n- 確認を完了",
+      "approvedAt": "2025-12-15T10:00:00.000Z"
+    }
+  ]
+}

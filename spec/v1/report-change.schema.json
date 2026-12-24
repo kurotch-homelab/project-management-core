@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReportChange",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "revision",
+        "approved",
+        "body"
+      ],
+      "properties": {
+        "action": {
+          "const": "save"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "approved": {
+          "type": "boolean"
+        },
+        "body": {
+          "type": "string",
+          "pattern": "\\S",
+          "not": {
+            "pattern": "\\u0000"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "revision"
+      ],
+      "properties": {
+        "action": {
+          "const": "approve"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      }
+    }
+  ]
+}

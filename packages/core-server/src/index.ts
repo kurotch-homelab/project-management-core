@@ -27,6 +27,7 @@ import { receiveDeviceEvents } from "../sync/routes.ts";
 export type { AllowedClient as McpAllowedClient, Change as McpChange, Connection as McpConnection } from "../mcp/store.ts";
 export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
+export type { ReportChange, ReportReview } from "../reports/review.ts";
 export type { ReportJob } from "../reports/postgres.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 

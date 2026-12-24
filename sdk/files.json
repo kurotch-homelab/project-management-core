@@ -27,6 +27,7 @@
     "home/summary.ts",
     "projects/ProjectDirectory.tsx",
     "projects/projects.css",
+    "reports/ReportEditor.tsx",
     "settings/ClientExtensions.tsx",
     "settings/McpPreview.tsx",
     "settings/McpSettings.tsx",
@@ -73,6 +74,7 @@
     "registration/store",
     "reports/materials",
     "reports/postgres",
+    "reports/review",
     "reports/routes",
     "solidtime/index",
     "src/index",
@@ -95,6 +97,7 @@
     "projects/001_project_history.sql",
     "registration/001_candidate_registrations.sql",
     "reports/001_report_drafts.sql",
+    "reports/002_report_revisions.sql",
     "sync/001_device_events.sql",
     "sync/002_candidate_scope.sql"
   ],

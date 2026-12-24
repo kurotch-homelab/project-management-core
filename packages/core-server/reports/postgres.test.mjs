@@ -1,3 +1,4 @@
+import "./review-http.test.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
@@ -111,6 +112,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   assert.equal((await disable).status, 204);
   assert.equal((await request(target + "/" + day, "GET", undefined, a)).status, 403);
   assert.equal((await toggle(true, 2, a)).status, 204);
+  assert.equal((await submit(day, ids[0], 3)).status, 409);
   reports.read = read;
   assert.equal((await result(day, queued)).state, "denied");
   assert.equal(inputs.length, beforeDisable + 1);
