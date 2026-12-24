@@ -297,9 +297,12 @@ assert.equal(review.revisions.at(-1).body, save.body);
 for (const invalid of [{ ...approve, body: save.body }, { ...save, revision: 0 }, { ...save, body: "  " }]) {
   assert.equal(ajv.validate("report-change.schema.json", invalid), false);
 }
+const reconciliation = example("registration", "reconciliation", "registration-review");
+assert.equal(ajv.validate("registration-review.schema.json", { ...reconciliation, options: read("examples/registration/review.json").options }), false);
 const samples = [
   ["RegistrationStatus", example("registration", "status", "registration-status")],
   ["RegistrationReview", example("registration", "review", "registration-review")],
+  ["RegistrationReview", reconciliation],
   ["RegistrationConfirmation", example("registration", "confirmation", "registration-confirmation")],
   ["RegistrationReceipt", example("registration", "receipt", "registration-receipt")],
   ["ReportChange", save], ["ReportChange", approve], ["ReportReview", review],

@@ -118,7 +118,14 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await edit.press("Enter");
   const limit = page.getByRole("textbox", { name: "上限（時間）" });
   await limit.fill("2");
-  await save.press("Enter");
+  // A foreground read can temporarily disable saving. Enter must reach the enabled control.
+  const [written] = await Promise.all([
+    page.waitForResponse(r => r.url() === origin + contracts && r.request().method() === "PUT"),
+    save.and(page.locator(":enabled")).press("Enter"),
+  ]);
+  assert.equal(written.status(), 200);
+  const receipt = await written.json();
+  assert.deepEqual([receipt.clientId, receipt.maximumSeconds, receipt.version], [secondClient, 7200, 1]);
   await detail.getByText("6秒超過見込み", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.reload();

@@ -7,7 +7,7 @@ type Scope = Pick<CandidateReport["context"], "memberId" | "connectionId" | "org
 type Pending = Pick<CandidateInterval, "start" | "end"> & { projectId: string; clientId: string };
 export type RegistrationStatus = { enabled: false } | { enabled: true; scope: Scope; pending: Pending[] };
 type Option = { id: string; name: string; clientId: string; clientName: string; confirmation: string };
-type Review = { scope: Scope; state: "available" | "pending" | "confirmed"; options: Option[] };
+type Review = { scope: Scope; state: "available" | "pending" | "confirmed" | "needsReview"; options: Option[] };
 const base = "/v1/registration";
 
 function sameIdentity(a: Scope, b: Omit<Scope, "userId">) {
@@ -91,6 +91,7 @@ export function Registration({ period, row, report, status, refresh, settled }: 
     </>}
     {review?.state === "available" && !review.options.length && <p>この区間に所属が確定した案件がありません。</p>}
     {review?.state === "pending" && <p>結果は保留です。再送を停止しました。</p>}
+    {review?.state === "needsReview" && <p>以前の登録と現在の記録を照合してください。この区間の再送を停止しました。</p>}
     {review?.state === "confirmed" && <p>登録済みです。</p>}
     {message && <p role="status">{message}</p>}
     {message && <Button onClick={refresh}>状態を再取得</Button>}

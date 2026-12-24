@@ -1,0 +1,10 @@
+{
+  "scope": {
+    "connectionId": "connection-a",
+    "organizationId": "organization-a",
+    "memberId": "member-a",
+    "userId": "user-a"
+  },
+  "state": "needsReview",
+  "options": []
+}

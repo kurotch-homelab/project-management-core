@@ -11,7 +11,8 @@ import { ownerHttp } from "../test/owner-http.mjs";
 
 export async function registrationFixture(t) {
   const { pool, url } = await disposableDatabase(t, ["contracts/001_monthly_contracts.sql", "projects/001_project_history.sql",
-    "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "registration/001_candidate_registrations.sql", "mcp/001_permissions.sql"]);
+    "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "registration/001_candidate_registrations.sql",
+    "registration/002_confirmation_evidence.sql", "mcp/001_permissions.sql"]);
   const { env, origin, issuer, web, upstream, certFile } = await ownerFixture(t, [organization, otherOrganization]);
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2025, 11, 24, 12) });
   const companyB = "00000000-0000-4000-8000-000000000008";
@@ -30,6 +31,7 @@ export async function registrationFixture(t) {
     if (fixture.mode === "lost") { res.destroy(); return; }
     upstream.entries.push({ id: entryId, project_id: body.projectId, type: fixture.mode === "break" ? "break" : "work",
       billable: fixture.mode !== "nonbillable", start: body.start, end: body.end });
+    if (fixture.afterReceive) await fixture.afterReceive();
     if (fixture.mode === "unavailable") upstream.fail = true;
     if (fixture.mode === "lostAfterSave") { res.destroy(); return; }
     res.end(JSON.stringify({ entryId }));

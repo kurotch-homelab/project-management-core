@@ -181,7 +181,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/RegistrationReview' }
               examples:
-                sample: { externalValue: ./examples/registration/review.json }
+                available: { externalValue: ./examples/registration/review.json }
+                needsReview: { externalValue: ./examples/registration/reconciliation.json }
         '400': { description: 対象区間または期間が不正 }
         '409': { description: 候補または接続が変更された }
         '401': { $ref: '#/components/responses/Unauthorized' }

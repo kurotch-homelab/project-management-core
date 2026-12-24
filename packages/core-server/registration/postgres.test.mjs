@@ -109,3 +109,37 @@ test("owner confirmation rechecks identity, actual entries and membership before
   await f.select(otherOrganization);
   assert.equal((await f.get(f.root)).pending.length, 0);
 });
+
+test("a newer revision of the same assignment cannot confirm the earlier review", { timeout: 45_000 }, async t => {
+  const f = await registrationFixture(t);
+  f.restart(true);
+  await f.login();
+  const reviewed = await f.review();
+  f.fixture.afterReceive = () => f.assign(clientId, 1);
+  const receipt = await f.post(reviewed);
+  assert.equal(receipt.status, 202);
+  assert.deepEqual(await receipt.json(), { state: "pending" });
+  assert.deepEqual(await f.rows(), [{ project_id: projectId, client_id: clientId, state: "pending" }]);
+  assert.equal((await f.post(reviewed)).status, 409);
+  assert.equal(f.calls.length, 1);
+});
+
+test("an older reservation or a replacement entry cannot establish the original confirmation", { timeout: 45_000 }, async t => {
+  const f = await registrationFixture(t);
+  f.restart(true);
+  await f.login();
+  const reviewed = await f.review();
+  assert.equal((await f.post(reviewed)).status, 200);
+  const url = f.root + "/review?" + new URLSearchParams(f.target());
+  assert.equal((await f.get(url)).state, "confirmed");
+  const entry = f.upstream.entries[0];
+  const original = entry.id;
+  entry.id = randomUUID();
+  assert.equal((await f.get(url)).state, "needsReview");
+  entry.id = original;
+  await f.pool.query("UPDATE candidate_registrations SET confirmed_entry_id=NULL, confirmed_project_version=NULL");
+  const historical = await f.get(url);
+  assert.deepEqual([historical.state, historical.options], ["needsReview", []]);
+  assert.equal((await f.post(reviewed)).status, 409);
+  assert.equal(f.calls.length, 1);
+});

@@ -96,6 +96,7 @@
     "mail/001_owner_mail.sql",
     "projects/001_project_history.sql",
     "registration/001_candidate_registrations.sql",
+    "registration/002_confirmation_evidence.sql",
     "reports/001_report_drafts.sql",
     "reports/002_report_revisions.sql",
     "sync/001_device_events.sql",

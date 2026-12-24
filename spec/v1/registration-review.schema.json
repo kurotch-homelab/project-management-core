@@ -16,7 +16,8 @@
       "enum": [
         "available",
         "pending",
-        "confirmed"
+        "confirmed",
+        "needsReview"
       ]
     },
     "options": {
@@ -58,5 +59,28 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "needsReview",
+              "confirmed",
+              "pending"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ]
 }

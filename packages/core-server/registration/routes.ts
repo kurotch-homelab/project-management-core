@@ -48,10 +48,8 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
   const secret = randomBytes(32);
   app.onError((error, c) => error instanceof HTTPException ? error.getResponse() : c.body(null, 503));
 
-  function choices(s: Session, selected: Target) {
+  function assignments(s: Session, selected: Interval) {
     const { clients, projects, timeZone } = s.directory;
-    const period = candidateReport(s.context, s.activity, s.entries).periods[selected.period];
-    if (!period.intervals.some(row => row.start === selected.start && row.end === selected.end)) throw new HTTPException(409);
     const localDay = (instant: Temporal.Instant) => instant.toZonedDateTimeISO(timeZone).toPlainDate().toString();
     const first = localDay(Temporal.Instant.from(selected.start));
     const last = localDay(Temporal.Instant.from(selected.end).subtract({ seconds: 1 }));
@@ -59,10 +57,24 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
       const membership = project.periods.find(p => p.from <= first && (p.untilExclusive === null || p.untilExclusive > last));
       const client = clients.find(c => c.id === membership?.clientId);
       if (project.archived || !client || client.archived) return [];
+      return [{ id: project.id, name: project.name, version: project.version, clientId: client.id, clientName: client.name }];
+    });
+  }
+
+  function matchesReceipt(s: Session, selected: Interval, entryId: string, projectId: string, clientId: string, version: number) {
+    return assignments(s, selected).some(p => p.id === projectId && p.clientId === clientId && p.version === version) &&
+      s.entries.some(row => row.id === entryId && row.memberId === s.context.memberId && row.projectId === projectId &&
+        row.start === selected.start && row.end === selected.end && row.kind === "work" && row.billable === true);
+  }
+
+  function choices(s: Session, selected: Target) {
+    const period = candidateReport(s.context, s.activity, s.entries).periods[selected.period];
+    if (!period.intervals.some(row => row.start === selected.start && row.end === selected.end)) throw new HTTPException(409);
+    return assignments(s, selected).map(project => {
       const proof = [s.stamp, scopeKey(s), selected.period, period.startDate, period.endDateExclusive, selected.start,
-        selected.end, client.id, client.name, project.id, project.name, project.version];
+        selected.end, project.clientId, project.clientName, project.id, project.name, project.version];
       const confirmation = createHmac("sha256", secret).update(JSON.stringify(proof)).digest("hex");
-      return [{ id: project.id, name: project.name, version: project.version, clientId: client.id, clientName: client.name, confirmation }];
+      return { ...project, confirmation };
     });
   }
 
@@ -81,7 +93,12 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
     const previous = await store.previous(scopeKey(s), selected);
     const options = previous ? [] : choices(s, selected);
     s.check();
-    return c.json({ scope: s.directory.scope, state: previous ?? "available", options });
+    let state: "available" | "pending" | "confirmed" | "needsReview" = previous?.state ?? "available";
+    if (previous?.state === "confirmed" && !(previous.exact && previous.entryId && previous.version !== null &&
+        matchesReceipt(s, selected, previous.entryId, previous.projectId, previous.clientId, Number(previous.version)))) {
+      state = "needsReview";
+    }
+    return c.json({ scope: s.directory.scope, state, options });
   });
   app.post("/confirm", bodyLimit({ maxSize: 2048 }), async c => {
     if (!mock || !store) return c.body(null, 403);
@@ -105,10 +122,10 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
       const after = await session(c);
       s.check();
       after.check();
-      if (scopeKey(after) === key && after.entries.some(row => row.id === entryId && row.memberId === after.context.memberId &&
-          row.projectId === option.id && row.start === start && row.end === end && row.kind === "work" && row.billable === true)) {
-        await store.confirm(key, selected);
-        s.check();
+      if (scopeKey(after) === key && after.stamp === s.stamp &&
+          matchesReceipt(after, selected, entryId, option.id, option.clientId, option.version) &&
+          await store.confirm(key, after.directory.scope, selected, option, entryId, after.check)) {
+        after.check();
         return c.json({ state: "confirmed" });
       }
     } catch (error) {
