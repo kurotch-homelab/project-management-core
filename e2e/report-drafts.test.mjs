@@ -39,15 +39,23 @@ test("the server saves an original after the requesting browser closes", { timeo
     return generate(input);
   };
   const endpoint = fixture.origin + target + "/" + day;
+  const receipt = Promise.withResolvers();
+  fixture.web.on("request", (req, res) => {
+    if (req.method === "POST" && fixture.origin + req.url === endpoint) {
+      res.once("finish", () => receipt.resolve(res.statusCode));
+    }
+  });
+  const create = page.getByRole("button", { name: "下書きを作成", exact: true, disabled: false });
   let id;
   try {
-    const [accepted] = await Promise.all([
-      page.waitForResponse(r => r.url() === endpoint && r.request().method() === "POST"),
-      page.getByRole("button", { name: "下書きを作成", exact: true, disabled: false }).press("Enter"),
+    await create.waitFor();
+    const [request] = await Promise.all([
+      page.waitForRequest(r => r.url() === endpoint && r.method() === "POST"),
+      create.click(),
     ]);
-    assert.equal(accepted.status(), 202);
-    id = accepted.request().postDataJSON().id;
+    id = request.postDataJSON().id;
     assert.match(id, /^[a-f0-9-]{36}$/i);
+    assert.equal(await withDeadline(receipt.promise, "Server did not finish the report receipt"), 202);
     await withDeadline(entered.promise, "Generator did not receive the accepted request");
     await withDeadline(owner.context.close(), "Requesting browser context did not close");
     const { rows } = await pool.query(`SELECT j.state, count(o.job_id)::int AS originals
