@@ -145,10 +145,27 @@ const secondDevice = {...original, deviceId: "demo-other"};
 assert.deepEqual(receive(rejected, secondDevice, secondDevice.deviceId),
   {protocolVersion: 1, deviceId: secondDevice.deviceId, receivedThrough: 1});
 
-for (const bad of [expired.response, old.response, invalid.response, conflict.response,
-  {...receipt, deviceId: "demo-other"}, {...receipt, protocolVersion: 0},
-  {...receipt, receivedThrough: 4}, {...receipt, receivedThrough: -1}, {...receipt, receivedThrough: 1.5}]) {
-  assert.equal(acknowledge(local, 1, bad), 1);
+const replies = read("examples/reply-validation.json");
+const partial = acknowledge(local, 0, example(replies.partial, 200));
+assert.equal(partial, 1);
+let confirmed = partial;
+for (const response of replies.advancing) {
+  const next = acknowledge(local, confirmed, example(response, 200));
+  assert.equal(next, confirmed + 1);
+  confirmed = next;
+}
+assert.equal(confirmed, 3);
+for (const response of replies.ignoredReceipts) {
+  assert.equal(acknowledge(local, partial, example(response, 200)), partial);
+}
+for (const response of replies.invalid) {
+  for (const schema of Object.values(responseSchemas)) {
+    assert.equal(ajv.validate("sync#/$defs/" + schema, response), false, JSON.stringify(response));
+  }
+  assert.equal(acknowledge(local, partial, response), partial);
+}
+for (const response of [expired.response, old.response, invalid.response, conflict.response]) {
+  assert.equal(acknowledge(local, partial, response), partial);
 }
 // A permissive generated type (for example, unknown) must not silently pass the fixture check.
 typeChecks.push(

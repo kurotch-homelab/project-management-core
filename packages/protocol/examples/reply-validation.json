@@ -1,0 +1,36 @@
+{
+  "partial": {"protocolVersion": 10e-1, "deviceId": "demo-device", "receivedThrough": 0.01e2},
+  "advancing": [
+    {"receivedThrough": 2, "deviceId": "demo-device", "protocolVersion": 1e0},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 3.0}
+  ],
+  "ignoredReceipts": [
+    {"protocolVersion": 1, "deviceId": "demo-other", "receivedThrough": 3},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 4},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 1},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 0}
+  ],
+  "invalid": [
+    null,
+    [],
+    {},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 3, "extra": true},
+    {"deviceId": "demo-device", "receivedThrough": 3},
+    {"protocolVersion": 1, "receivedThrough": 3},
+    {"protocolVersion": 1, "deviceId": "demo-device"},
+    {"protocolVersion": 2, "deviceId": "demo-device", "receivedThrough": 3},
+    {"protocolVersion": "1", "deviceId": "demo-device", "receivedThrough": 3},
+    {"protocolVersion": 1, "deviceId": 3, "receivedThrough": 3},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": "3"},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 2.5},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": -1},
+    {"protocolVersion": 1, "deviceId": "demo-device", "receivedThrough": 9007199254740992},
+    {"code": "credentialExpired"},
+    {"protocolVersion": 0, "code": "unsupportedVersion"},
+    {"protocolVersion": "1", "code": "credentialExpired"},
+    {"protocolVersion": 1, "code": "credentialExpired", "extra": true},
+    {"protocolVersion": 1, "code": "unsupportedVersion", "receivedThrough": 3},
+    {"protocolVersion": 1, "code": false},
+    {"protocolVersion": 1, "code": "unknown"}
+  ]
+}
