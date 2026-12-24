@@ -1,4 +1,14 @@
 import type { operations } from "./api";
+import type { CandidateReport as CandidateView } from "./candidate-view";
+
+type CandidateReport = operations["getOwnerCandidates"]["responses"][200]["content"]["application/json"];
+export function candidateView(report: CandidateReport): CandidateView { return report; }
+export function candidateSeconds(report: CandidateReport, period: "today" | "week" | "month"): number | null {
+  return report.periods[period].seconds;
+}
+export function deviceLag(device: CandidateReport["devices"][number]): number | null {
+  return device.lagSeconds;
+}
 
 type Summary = operations["getTimeSummary"]["responses"][200]["content"]["application/json"];
 type Monthly = operations["getMonthlyContracts"]["responses"][200]["content"]["application/json"];

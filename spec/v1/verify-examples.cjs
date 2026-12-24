@@ -12,7 +12,7 @@ const api = require("yaml").parse(fs.readFileSync(path.join(__dirname, "openapi.
 assert.ok(api.paths["/v1/settings"].put.responses["409"]);
 assert.ok(api.components.responses.ConnectionSettings.headers.ETag);
 assert.deepEqual(api.paths["/auth/logout"].post.security, []);
-for (const path of ["/v1/settings", "/v1/time-summary", "/v1/monthly-contracts", "/v1/projects"]) {
+for (const path of ["/v1/settings", "/v1/candidates", "/v1/time-summary", "/v1/monthly-contracts", "/v1/projects"]) {
   for (const operation of Object.values(api.paths[path])) {
     assert.deepEqual(operation.security ?? api.security, [{ ownerSession: [] }]);
   }
@@ -260,7 +260,24 @@ assert.deepEqual(unavailable.screenMonths, []);
 for (const invalid of [{enabled: false}, {screenMonths: ["2025-12"]}, {screenGrantsUnavailable: false}]) {
   assert.equal(ajv.validate("extension-directory.schema.json", {...extensionDirectory, extensions: [{...unavailable, ...invalid}]}), false);
 }
+const reports = ["available", "empty", "unconnected"].map(name => example("candidates", name, "candidate-report"));
+for (const report of reports) {
+  for (const device of report.devices) {
+    assert.equal((Date.parse(report.context.asOf) - Date.parse(device.latestCapture)) / 1000, device.lagSeconds);
+  }
+  for (const period of Object.values(report.periods)) {
+    assert.equal(period.seconds, report.status === "unconnected" ? null : period.intervals.reduce((sum, row) =>
+      sum + (Date.parse(row.end) - Date.parse(row.start)) / 1000, 0));
+  }
+}
+const [available, empty, unconnected] = reports;
+for (const invalid of [{ ...empty, devices: [] }, { ...unconnected, periods: empty.periods },
+  { ...available, devices: [{ ...available.devices[0], eventId: "sample" }] }]) {
+  assert.equal(ajv.validate("candidate-report.schema.json", invalid), false);
+}
+
 const samples = [
+  ...reports.map(report => ["CandidateReport", report]),
   ["ExtensionDirectory", extensionDirectory],
   ["ExtensionDirectory", example("extensions", "empty", "extension-directory")],
   ["ExtensionUpdate", example("extensions", "update", "extension-update")],

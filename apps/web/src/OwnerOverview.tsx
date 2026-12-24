@@ -4,13 +4,14 @@ import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
 import { Dashboard, type HomeSummary } from "@project-management/core-web/home";
+import type { CandidateReport } from "@project-management/core-web/candidates";
 import { WorkPage, type WorkSource } from "@project-management/core-web/work";
 import { httpSource, HttpError, request, type ReportScope } from "./reportApi";
 
 type Summary = HomeSummary & { context: ReportScope };
 type Directory = { scope: ReportScope; clients: Named[]; projects: Named[] };
 type Named = { id: string; name: string };
-type Panel = { kind: "ready"; key: string; summary: Summary; source: WorkSource }
+type Panel = { kind: "ready"; key: string; summary: Summary; candidates: CandidateReport | null; source: WorkSource }
   | { kind: "loading" | "guest" | "unconnected" | "failed" };
 
 function sameScope(a: ReportScope, b: ReportScope) {
@@ -27,6 +28,7 @@ async function selection() {
 export function OwnerOverview({ params }: { params: URLSearchParams }) {
   const [panel, setPanel] = useState<Panel>({ kind: "loading" });
   const [checking, setChecking] = useState(true);
+  const home = params.get("view") !== "work";
   const latest = useRef(0);
   const refresh = useCallback(async () => {
     const version = ++latest.current;
@@ -43,6 +45,20 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
         if (error instanceof HttpError && error.status === 503) return null;
         throw error;
       });
+      const candidates = home ? await request<CandidateReport>("/v1/candidates").then(result => result.data).catch(error => {
+        if (error instanceof HttpError && [401, 409].includes(error.status)) throw error;
+        return null;
+      }) : null;
+      if (candidates && (!sameScope(candidates.context, summary.context) ||
+          candidates.context.timeZone !== summary.context.timeZone)) throw new Error("Candidate scope changed");
+      // A midnight rollover or failed read must not attach candidates to the wrong cards.
+      const matching = candidates && (["today", "week", "month"] as const).every(period =>
+        candidates.periods[period].startDate === summary.periods[period].startDate) ? candidates : null;
+      if (home) {
+        for (const period of ["today", "week", "month"] as const) {
+          summary.periods[period].candidates = { status: matching?.status ?? "unavailable", seconds: matching?.periods[period].seconds ?? null };
+        }
+      }
       if (selected.organization !== summary.context.organizationId ||
           (directory && !sameScope(directory.data.scope, summary.context)) ||
           (await selection()).tag !== selected.tag) throw new Error("Scope changed");
@@ -91,13 +107,13 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
       };
       const { organizationId, memberId, connectionId } = summary.context;
       setPanel({ kind: "ready", key: JSON.stringify([selected.tag, organizationId, memberId, connectionId]),
-        summary, source });
+        summary, candidates: matching, source });
     } catch (error) {
       if (current()) setPanel({ kind: error instanceof HttpError && error.status === 401 ? "guest" : "failed" });
     } finally {
       if (current()) setChecking(false);
     }
-  }, []);
+  }, [home]);
 
   useEffect(() => {
     void refresh();
@@ -138,7 +154,7 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
           {panel.summary.periods.month.actual.seconds === null && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
             請求実績を取得できません。
           </Alert>}
-          <Dashboard key={currentMonth} summary={panel.summary} source={panel.source} owner />
+          <Dashboard key={currentMonth} summary={panel.summary} source={panel.source} owner candidateReport={panel.candidates} retryCandidates={refresh} />
           <Button href="?demo">稼働デモを開く</Button>
         </>}
     </div>

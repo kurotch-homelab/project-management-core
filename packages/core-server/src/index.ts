@@ -11,6 +11,8 @@ import { extensionRoutes } from "../extensions/routes.ts";
 import { extensionStore } from "../extensions/postgres.ts";
 import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { ownerAccess } from "../auth/owner.ts";
+import { candidateReport } from "../sync/candidates.ts";
+import { readScopedActivity } from "../sync/activity.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
@@ -107,7 +109,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     access.check();
     return { ...projectSession(catalog), access };
   }));
-  app.route("/v1", summaryRoutes(async c => {
+  async function reportSources(c: Context) {
     const access = requestScope(c);
     const connection = await settings.selectedConnection();
     access.check();
@@ -120,11 +122,13 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     access.check();
     const { memberId, organizationId, connectionId, clients } = snapshot;
     const session = historyStore && projectSession(snapshot);
+    const context = { memberId, organizationId, connectionId, asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      timeZone: "Asia/Tokyo", weekStartsOn: "monday" as const };
     return {
       editIdentity: [snapshot.userId, access.stamp],
       checkAccess: access.check,
-      context: { memberId, organizationId, connectionId, asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-        timeZone: "Asia/Tokyo", weekStartsOn: "monday" },
+      context,
+      entries: records?.calculationEntries,
       clients,
       async readRecords() {
         const projects = session ? await readScopedMemberships(session, session) : [];
@@ -132,8 +136,20 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
         return { entries: snapshot.calculationEntries, projects,
           archivedProjectIds: new Set(snapshot.projects.filter(p => p.archived).map(p => p.id)) };
       },
-      async readDeviceActivity() { return { status: "unconnected" }; },
+      readDeviceActivity: () => readScopedActivity(pool, { issuer: issuer!, subject: subject!, userId: snapshot.userId }, context),
     };
-  }, store));
+  }
+  app.get("/v1/candidates", async c => {
+    try {
+      const source = await reportSources(c);
+      const activity = await source.readDeviceActivity();
+      const report = candidateReport(source.context, activity, source.entries!);
+      source.checkAccess();
+      return c.json(report);
+    } catch (error) {
+      return error instanceof HTTPException ? error.getResponse() : c.body(null, 503);
+    }
+  });
+  app.route("/v1", summaryRoutes(reportSources, store));
   return app;
 }

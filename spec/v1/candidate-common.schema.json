@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Device": {
+      "type": "object", "additionalProperties": false, "required": ["number", "latestCapture", "lagSeconds"],
+      "properties": {
+        "number": {"type": "integer", "minimum": 1},
+        "latestCapture": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Instant"}, {"type": "null"}]},
+        "lagSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]}
+      },
+      "if": {"properties": {"latestCapture": {"type": "null"}}},
+      "then": {"properties": {"lagSeconds": {"type": "null"}}}, "else": {"properties": {"lagSeconds": {"type": "integer"}}}
+    },
+    "Period": {
+      "type": "object", "additionalProperties": false, "required": ["startDate", "endDateExclusive", "seconds", "intervals"],
+      "properties": {
+        "startDate": {"$ref": "./common.schema.json#/$defs/Date"}, "endDateExclusive": {"$ref": "./common.schema.json#/$defs/Date"},
+        "seconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]},
+        "intervals": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["start", "end", "seconds"],
+          "properties": {"start": {"$ref": "./common.schema.json#/$defs/Instant"}, "end": {"$ref": "./common.schema.json#/$defs/Instant"}, "seconds": {"type": "integer", "minimum": 1}}}}
+      }
+    }
+  }
+}

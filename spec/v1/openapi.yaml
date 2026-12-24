@@ -82,6 +82,23 @@ paths:
           description: JSON 以外のリクエスト
         '503':
           description: 本人の所属確認または保存に失敗
+  /v1/candidates:
+    get:
+      operationId: getOwnerCandidates
+      summary: 本人の端末ごとの同期状況と同じ基準時の期間別候補を確認する
+      responses:
+        '200':
+          description: 連続受領分の最終取得時刻、端末別遅延、登録済み時間を除いた候補
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CandidateReport' }
+              examples:
+                available: { externalValue: ./examples/candidates/available.json }
+                empty: { externalValue: ./examples/candidates/empty.json }
+                unconnected: { externalValue: ./examples/candidates/unconnected.json }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: 読み取り中に接続設定が変わった }
+        '503': { description: 所属・登録済み時間・端末情報を確認できない }
   /v1/time-summary:
     get:
       operationId: getTimeSummary
@@ -327,6 +344,8 @@ components:
       in: cookie
       name: __Host-owner
   schemas:
+    CandidateReport:
+      $ref: ./candidate-report.schema.json
     ExtensionDirectory: { $ref: './extension-directory.schema.json' }
     ExtensionUpdate: { $ref: './extension-update.schema.json' }
     ExtensionResult: { $ref: './extension-result.schema.json' }
