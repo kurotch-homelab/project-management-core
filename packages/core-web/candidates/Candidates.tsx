@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import Header from "@cloudscape-design/components/header";
+import { Registration, type RegistrationStatus } from "./Registration";
 import { DetailPanel } from "../src/DetailPanel";
 import { duration } from "../src/duration";
 import { periods, type Period } from "../home/summary";
@@ -47,7 +48,11 @@ export function CandidateStatus({ report, retry }: { report: CandidateReport | n
   </>;
 }
 
-function CandidateDetail({ row, timeZone, onBack }: { row?: CandidateInterval; timeZone: string; onBack: () => void }) {
+function CandidateDetail({ row, report, period, status, refresh, onBack }: {
+  row?: CandidateInterval; report: CandidateReport; period: Period; status?: RegistrationStatus | null; refresh: () => void; onBack: () => void;
+}) {
+  const timeZone = report.context.timeZone;
+  const [outcome, setOutcome] = useState("");
   return <DetailPanel title="未登録候補の詳細" onBack={onBack}>
     {row ? <dl className="home-facts">
       <dt>開始</dt><dd>{local(row.start, timeZone)}</dd>
@@ -55,15 +60,20 @@ function CandidateDetail({ row, timeZone, onBack }: { row?: CandidateInterval; t
       <dt>候補時間</dt><dd>{duration(row.seconds)}</dd>
       <dt>時間帯</dt><dd>{timeZone}</dd>
     </dl> : <p>この候補は更新されました。</p>}
+    {outcome && <p role="status">{outcome}</p>}
+    {row && (status?.enabled ? <Registration period={period} row={row} report={report} status={status}
+      refresh={refresh} settled={message => { setOutcome(message); refresh(); }} />
+      : <p>{status === null ? "時間登録の状態を取得できません。" : status ? "時間登録は無効です。" : "登録設定を確認中"}</p>)}
   </DetailPanel>;
 }
 
-export function CandidatePanel({ selection, report, retry, onBack }: {
+export function CandidatePanel({ selection, report, status, retry, onBack }: {
+  status?: RegistrationStatus | null;
   selection: OpenCandidate; report: CandidateReport | null; retry: () => void; onBack: () => void;
 }) {
   const [period, setPeriod] = useState<Period>("period" in selection ? selection.period : "month");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  if ("id" in selection && report) return <CandidateDetail timeZone={report.context.timeZone}
+  if ("id" in selection && report) return <CandidateDetail key={selection.id} report={report} status={status} refresh={retry} period="month"
     row={report.periods.month.intervals.find(row => identity(row) === selection.id)} onBack={onBack} />;
   const page = report?.periods[period];
   return <DetailPanel title={periods[period] + "の未登録候補"} onBack={onBack}>
@@ -74,8 +84,8 @@ export function CandidatePanel({ selection, report, retry, onBack }: {
       <p>{page.startDate} から · {page.intervals.length}件 · 合計 {duration(page.seconds!)}</p>
       {page.intervals.length === 0 ? <p>この期間の候補はありません。</p> :
         <CandidateRows rows={page.intervals} timeZone={report.context.timeZone} onSelect={setSelectedId} />}
-      {selectedId && <CandidateDetail row={page.intervals.find(row => identity(row) === selectedId)}
-        timeZone={report.context.timeZone} onBack={() => setSelectedId(null)} />}
+      {selectedId && <CandidateDetail key={selectedId} row={page.intervals.find(row => identity(row) === selectedId)}
+        report={report} status={status} refresh={retry} period={period} onBack={() => setSelectedId(null)} />}
     </>}
     <CandidateStatus report={report} retry={retry} />
   </DetailPanel>;

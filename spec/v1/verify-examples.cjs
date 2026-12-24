@@ -12,7 +12,7 @@ const api = require("yaml").parse(fs.readFileSync(path.join(__dirname, "openapi.
 assert.ok(api.paths["/v1/settings"].put.responses["409"]);
 assert.ok(api.components.responses.ConnectionSettings.headers.ETag);
 assert.deepEqual(api.paths["/auth/logout"].post.security, []);
-for (const path of ["/v1/settings", "/v1/settings/mail", "/v1/settings/mail/{kind}", "/v1/candidates", "/v1/time-summary", "/v1/monthly-contracts", "/v1/projects"]) {
+for (const path of ["/v1/settings", "/v1/settings/mail", "/v1/settings/mail/{kind}", "/v1/candidates", "/v1/registration", "/v1/registration/review", "/v1/registration/confirm", "/v1/time-summary", "/v1/monthly-contracts", "/v1/projects"]) {
   for (const operation of Object.values(api.paths[path])) {
     assert.deepEqual(operation.security ?? api.security, [{ ownerSession: [] }]);
   }
@@ -290,6 +290,10 @@ const original = reportHistory.jobs[0].original;
 assert.equal(ajv.validate("report-history.schema.json", {jobs: [{...reportHistory.jobs[0], state: "failed", original}]}), false);
 assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), materials: []}), false);
 const samples = [
+  ["RegistrationStatus", example("registration", "status", "registration-status")],
+  ["RegistrationReview", example("registration", "review", "registration-review")],
+  ["RegistrationConfirmation", example("registration", "confirmation", "registration-confirmation")],
+  ["RegistrationReceipt", example("registration", "receipt", "registration-receipt")],
   ["TimeSummary", combined],
   ...reports.map(report => ["CandidateReport", report]),
   ["ReportRequest", example("reports", "request", "report-request")],

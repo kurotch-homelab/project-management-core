@@ -6,6 +6,7 @@ import Icon from "@cloudscape-design/components/icon";
 import { CandidateRows, Details, type Selection } from "./Details";
 import { candidatesIn, duration, summary as exampleSummary, type Client } from "./demo";
 import { CandidatePanel, CandidateRows as OwnerCandidateRows, CandidateStatus, type CandidateReport } from "../candidates/Candidates";
+import { PendingRegistrations, useRegistration } from "../candidates/Registration";
 import { ClientDetails } from "../work/WorkPage";
 import { periods, type HomeSummary, type Period, type PeriodSummary } from "./summary";
 import { demoWorkSource } from "../work/demo";
@@ -109,6 +110,7 @@ export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean;
 export function Dashboard({ summary, source, example = false, owner = false, candidateReport = null, retryCandidates }: {
   summary: HomeSummary; source: WorkSource; example?: boolean; owner?: boolean; candidateReport?: CandidateReport | null; retryCandidates?: () => void;
 }) {
+  const registration = useRegistration(owner ? candidateReport : null);
   const month = summary.periods.month.startDate.slice(0, 7);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [ownerSelection, setOwnerSelection] = useState<{ period: Period } | { id: string } | null>(null);
@@ -172,6 +174,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
             <OwnerCandidateRows rows={candidateReport.periods.month.intervals.slice(0, 3)} timeZone={candidateReport.context.timeZone}
               onSelect={id => setOwnerSelection({ id })} />)}
           <CandidateStatus report={candidateReport} retry={retryCandidates} />
+          <PendingRegistrations status={registration} timeZone={summary.context.timeZone} />
         </Container>}
         {example && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
           <CandidateRows items={monthCandidates.slice(0, 3)}
@@ -181,7 +184,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
       <div><Button href={workUrl}>稼働一覧を開く</Button>{" "}
         {!example && <Button href={workUrl + "&filter=adjust"}>要調整を開く</Button>}
       </div>
-      {ownerSelection && retryCandidates && <CandidatePanel selection={ownerSelection} report={candidateReport} retry={retryCandidates}
+      {ownerSelection && retryCandidates && <CandidatePanel selection={ownerSelection} report={candidateReport} status={registration} retry={retryCandidates}
         onBack={() => setOwnerSelection(null)} />}
       {!example && (selectedClient || (owner && selectedId !== null && !data)) ? <ClientDetails key={selectedId} client={selectedClient} source={source} readFailed={failed} refreshing={refreshing}
         onBack={() => { returnFocus.current = selectedRow.current ?? listHeading.current; setSelection(null); }}
