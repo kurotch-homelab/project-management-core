@@ -108,7 +108,7 @@ export function Dashboard({ summary, source, example = false }: {
 }) {
   const month = summary.periods.month.startDate.slice(0, 7);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const { data, failed, refresh } = useMonthlyWork(source, month);
+  const { data, failed, refreshing, refresh } = useMonthlyWork(source, month);
   const selectedClient = selection?.kind === "client" && data?.clients.find(
     row => row.contract.clientId === selection.client.contract.clientId);
   const monthCandidates = example ? candidatesIn("month") : [];
@@ -154,7 +154,7 @@ export function Dashboard({ summary, source, example = false }: {
       <div><Button href={workUrl}>稼働一覧を開く</Button>{" "}
         {!example && <Button href={workUrl + "&filter=adjust"}>要調整を開く</Button>}
       </div>
-      {!example && selectedClient ? <ClientDetails client={selectedClient} source={source} readFailed={failed}
+      {!example && selectedClient ? <ClientDetails client={selectedClient} source={source} readFailed={failed} refreshing={refreshing}
         onBack={() => setSelection(null)} onRefresh={refresh} onSave={refresh} />
         : selection && <Details selection={selection} summary={summary} example={example} onBack={() => setSelection(null)} />}
     </div>

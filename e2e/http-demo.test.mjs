@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { createInterface } from "node:readline";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { chromium } from "playwright-core";
+import { colorScheme, contextFor, socket, startDemo, width } from "./http-demo.fixture.mjs";
 import summary from "../spec/v1/examples/summary/response.json" with { type: "json" };
 import unconnected from "../spec/v1/examples/summary/unconnected.json" with { type: "json" };
 import december from "../spec/v1/examples/contracts/response.json" with { type: "json" };
@@ -12,9 +10,6 @@ import update from "../spec/v1/examples/contracts/update.json" with { type: "jso
 import saved from "../spec/v1/examples/contracts/saved.json" with { type: "json" };
 import { button, company, dialog } from "../tests/work-contracts.mjs";
 
-const width = Number(process.env.DEMO_WIDTH);
-const colorScheme = process.env.DEMO_SCHEME;
-const socket = process.env.PGHOST;
 const summaryPath = "/v1/time-summary";
 const contractsPath = "/v1/monthly-contracts";
 const monthPath = contractsPath + "?month=2025-12";
@@ -25,22 +20,6 @@ function databaseRows() {
     FROM public.monthly_contracts ORDER BY client_id, month`;
   return execFileSync("psql", ["-XAt", "-v", "ON_ERROR_STOP=1", "-h", socket, "-p", "5432",
     "-U", "summary_demo", "-d", "summary_demo", "-c", sql], { encoding: "utf8" }).trim().split("\n");
-}
-
-async function contextFor(browser, t, origin) {
-  const context = await browser.newContext({
-    viewport: { width, height: 800 }, colorScheme, locale: "ja-JP", serviceWorkers: "block",
-  });
-  context.setDefaultTimeout(10_000);
-  t.after(() => context.close());
-  const external = [];
-  await context.route("**/*", route => {
-    if (new URL(route.request().url()).origin === origin) return route.continue();
-    external.push(route.request().url());
-    return route.abort();
-  });
-  t.after(() => assert.deepEqual(external, []));
-  return context;
 }
 
 async function home(page, origin, navigate, expected) {
@@ -104,20 +83,18 @@ async function putFromEditor(page, editor, origin, expectedChange, expectedStatu
 }
 
 test(`HTTP contract demo at ${width}px (${colorScheme})`, { timeout: 90_000 }, async t => {
-  assert.match(socket ?? "", /^\/tmp\/summary-demo-[A-Za-z0-9]+$/, "run with npm run test:e2e");
-  const server = spawn(process.execPath, ["apps/server/dist/main.js", "--demo", socket], {
-    env: { ...process.env, PORT: "0" }, stdio: ["ignore", "pipe", "inherit"],
-  });
-  const closed = once(server, "exit");
-  t.after(async () => { server.kill(); await closed; });
-  const { value: origin } = await createInterface({ input: server.stdout })[Symbol.asyncIterator]().next();
-  assert.match(origin ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  t.after(() => browser.close());
-  const context = await contextFor(browser, t, origin);
+  const { browser, context, origin, holdRead } = await startDemo(t);
   const page = await context.newPage();
 
   await home(page, origin, () => page.goto(origin), december);
+  assert.equal(page.url(), origin + "/demo");
+  const [projectRead] = await Promise.all([
+    page.waitForResponse(origin + "/v1/projects"),
+    page.getByRole("link", { name: "案件の所属を開く" }).press("Enter"),
+  ]);
+  assert.equal(projectRead.status(), 503);
+  await page.getByText("案件の読み取り元が未接続です。").waitFor();
+  await home(page, origin, () => page.getByRole("link", { name: "ホームへ戻る" }).click(), december);
   assert.equal(page.url(), origin + "/demo");
   const font = await checkJapaneseFont(page);
   t.diagnostic(`Chromium ${browser.version()}${font ? ", " + font : ""}`);
@@ -135,12 +112,21 @@ test(`HTTP contract demo at ${width}px (${colorScheme})`, { timeout: 90_000 }, a
   const stale = await editA(peer);
   await stale.getByLabel("下限（時間）").fill("38");
 
+  const held = holdRead(monthPath);
   await editor.getByLabel("下限（時間）").fill("37");
   const stored = await putFromEditor(page, editor, origin, update, 200);
   assert.deepEqual(await stored.json(), saved);
   const detail = dialog(page, "A社 · 2025-12 の内訳");
-  await detail.getByText("契約内", { exact: true }).waitFor();
+  assert.equal(await held.captured, 200);
+  await editor.waitFor({ state: "detached" });
+  const edit = button(detail, "月別契約を編集");
+  assert.ok(await edit.isDisabled(), "version 1 must not reopen after the version 2 PUT");
   await page.keyboard.press("Escape");
+  await detail.waitFor({ state: "detached" });
+  const trigger = button(page, "A社の内訳");
+  assert.ok(await trigger.evaluate(el => el === document.activeElement));
+  held.deliver();
+  await trigger.waitFor({ state: "detached" });
   const heading = page.getByRole("heading", { name: "クライアント別の稼働" });
   await page.waitForFunction(el => el === document.activeElement, await heading.elementHandle());
   assert.ok(await filter.isChecked());

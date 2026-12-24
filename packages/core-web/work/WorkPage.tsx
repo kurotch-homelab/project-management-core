@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import Checkbox from "@cloudscape-design/components/checkbox";
@@ -46,8 +46,9 @@ function Metrics({ client }: { client: ClientWork }) {
   );
 }
 
-export function ClientDetails({ client, source, readFailed, onBack, onRefresh, onSave }: {
-  client: ClientWork; source: WorkSource; readFailed: boolean; onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
+export function ClientDetails({ client, source, readFailed, refreshing, onBack, onRefresh, onSave }: {
+  client: ClientWork; source: WorkSource; readFailed: boolean; refreshing: boolean;
+  onBack(): void; onRefresh(): Promise<boolean>; onSave(): void;
 }) {
   const [editing, setEditing] = useState<ClientWork | null>(null);
   const projectInputId = useId();
@@ -65,7 +66,8 @@ export function ClientDetails({ client, source, readFailed, onBack, onRefresh, o
         {!readFailed && isUndetermined(client) && <Button onClick={onRefresh}>再試行</Button>}
       </div>
       <Metrics client={client} />
-      <Button onClick={() => setEditing(client)}>月別契約を編集</Button>
+      {refreshing && <p role="status">月別契約を再取得中</p>}
+      <Button disabled={refreshing || readFailed} onClick={() => setEditing(client)}>月別契約を編集</Button>
       <h3>案件・日別の請求実績</h3>
       {rows === null ? <Alert type="error">
         {client.clientName}の請求実績を取得できません。
@@ -90,11 +92,17 @@ export function ClientDetails({ client, source, readFailed, onBack, onRefresh, o
 }
 
 function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: boolean; source: WorkSource }) {
-  const { data, failed, refresh } = useMonthlyWork(source, month);
+  const { data, failed, refreshing, refresh } = useMonthlyWork(source, month);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const trigger = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Native dialog dismissal restores the trigger. A later read can remove that focused row.
+  const restoreFocusOnRemoval = useCallback((node: HTMLButtonElement | null) => {
+    if (node) return () => {
+      if (node === document.activeElement) heading.current?.focus();
+    };
+  }, []);
   const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
   const visible = filtered?.visible ?? data?.clients;
   const client = data?.clients.find((item) => item.contract.clientId === selected);
@@ -113,7 +121,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
         : <ul className="home-list">{visible.map((item) => (
           <li key={item.contract.clientId} className="work-row">
             <div className="work-row-head">
-              <button type="button" className="work-client" aria-label={`${item.clientName}の内訳`}
+              <button ref={restoreFocusOnRemoval} type="button" className="work-client" aria-label={`${item.clientName}の内訳`}
                 onClick={(event) => { trigger.current = event.currentTarget; setSelected(item.contract.clientId); }}>
                 {item.clientName}
               </button>
@@ -122,7 +130,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
             <Metrics client={item} />
           </li>
         ))}</ul>}
-      {client && <ClientDetails client={client} source={source} readFailed={failed} onRefresh={refresh}
+      {client && <ClientDetails client={client} source={source} readFailed={failed} refreshing={refreshing} onRefresh={refresh}
         onSave={() => { setNotice(`${client.clientName} · ${month} の契約を保存しました。`); refresh(); }}
         onBack={() => {
           setSelected(null);
