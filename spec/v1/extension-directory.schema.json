@@ -5,43 +5,48 @@
   "additionalProperties": false,
   "required": ["clients", "clientId", "extensions", "history"],
   "properties": {
-    "clients": { "type": "array", "items": { "$ref": "#/$defs/Client" } },
     "clientId": { "oneOf": [{ "$ref": "./common.schema.json#/$defs/Id" }, { "type": "null" }] },
-    "extensions": { "type": "array", "items": { "$ref": "#/$defs/Setting" } },
-    "history": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/History" } }
-  },
-  "$defs": {
-    "Client": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "name"],
-      "properties": {
-        "id": { "$ref": "./common.schema.json#/$defs/Id" },
-        "name": { "type": "string" }
+    "clients": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "$ref": "./common.schema.json#/$defs/Id" },
+          "name": { "type": "string" }
+        }
       }
     },
-    "Setting": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "name", "enabled", "version", "screenMonths"],
-      "properties": {
-        "id": { "$ref": "./common.schema.json#/$defs/Id" },
-        "name": { "type": "string" },
-        "enabled": { "type": "boolean" },
-        "version": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
-        "screenMonths": { "type": "array", "items": { "$ref": "./common.schema.json#/$defs/Month" } }
+    "extensions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "enabled", "version", "screenMonths"],
+        "properties": {
+          "id": { "$ref": "./common.schema.json#/$defs/Id" },
+          "name": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "version": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "screenMonths": { "type": "array", "items": { "$ref": "./common.schema.json#/$defs/Month" } }
+        }
       }
     },
-    "History": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "extensionId", "month", "surface", "state"],
-      "properties": {
-        "id": { "type": "string", "format": "uuid" },
-        "extensionId": { "$ref": "./common.schema.json#/$defs/Id" },
-        "month": { "$ref": "./common.schema.json#/$defs/Month" },
-        "surface": { "type": "string", "enum": ["screen", "api", "job"] },
-        "state": { "type": "string", "enum": ["queued", "completed", "denied", "failed"] }
+    "history": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "extensionId", "month", "surface", "state"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "extensionId": { "$ref": "./common.schema.json#/$defs/Id" },
+          "month": { "$ref": "./common.schema.json#/$defs/Month" },
+          "surface": { "type": "string", "enum": ["screen", "api", "job"] },
+          "state": { "type": "string", "enum": ["queued", "completed", "denied", "failed"] }
+        }
       }
     }
   }

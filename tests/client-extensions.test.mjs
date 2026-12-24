@@ -67,6 +67,9 @@ test("client extension settings work by keyboard in the owner app", async t => {
       await open.press("Enter");
       await page.getByText("実績 120 秒", { exact: true }).waitFor();
       assert.equal(await page.getByText("実績 60 秒", { exact: true }).count(), 0);
+      await page.reload();
+      await open.waitFor();
+      assert.equal(await client.inputValue(), secondClient);
       await actual.press("Space");
       await page.getByText("設定を保存しました。").waitFor();
       await client.selectOption(clientId);

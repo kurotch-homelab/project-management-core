@@ -22,7 +22,7 @@ export function ClientExtensions() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const active = useRef<AbortController | null>(null);
   const ready = useRef(false);
-  const selected = useRef<string | null>(null);
+  const selected = useRef<string | null>(typeof history.state?.extensionClient === "string" ? history.state.extensionClient : null);
   const focus = useRef<string | null>(null);
   const section = useRef<HTMLElement>(null);
 
@@ -39,6 +39,10 @@ export function ClientExtensions() {
     suspend();
     const controller = new AbortController();
     active.current = controller;
+    function remember(clientId: string | null) {
+      selected.current = clientId;
+      if (history.state?.extensionClient !== clientId) history.replaceState({ ...history.state, extensionClient: clientId }, "");
+    }
     const read = (client: string | null) => fetch(endpoint + (client ? "?" + new URLSearchParams({ clientId: client }) : ""),
       { cache: "no-store", signal: controller.signal });
     try {
@@ -46,7 +50,7 @@ export function ClientExtensions() {
       if (response.status === 404 && selected.current) response = await read(null);
       if (response.status === 401) {
         if (!controller.signal.aborted) {
-          selected.current = null;
+          remember(null);
           setMessage("拡張機能を表示するには接続設定でログインしてください。");
         }
         return;
@@ -55,7 +59,7 @@ export function ClientExtensions() {
       const data: ExtensionDirectory = await response.json();
       if (controller.signal.aborted) return;
       const stamp = response.headers.get("Extension-View-Scope");
-      selected.current = data.clientId;
+      remember(data.clientId);
       ready.current = true;
       setView({ ...data, stamp });
       setMessage(note);
