@@ -9,7 +9,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import Table from "@cloudscape-design/components/table";
 import Toggle from "@cloudscape-design/components/toggle";
 import { McpPreview } from "./McpPreview";
-import type { AllowedClient, Change, Connection } from "../../core-server/mcp/store";
+import type { McpAllowedClient as AllowedClient, McpChange as Change, McpConnection as Connection } from "@project-management/core-server";
 
 type Directory = { enabled: boolean; clients: { id: string; name: string }[]; connections: Connection[]; tag: string };
 const endpoint = "/v1/mcp-settings";

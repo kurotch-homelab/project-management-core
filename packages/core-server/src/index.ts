@@ -15,6 +15,7 @@ import { digest, permissions } from "../mcp/store.ts";
 import { ownerAccess } from "../auth/owner.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
+export type { AllowedClient as McpAllowedClient, Change as McpChange, Connection as McpConnection } from "../mcp/store.ts";
 export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 

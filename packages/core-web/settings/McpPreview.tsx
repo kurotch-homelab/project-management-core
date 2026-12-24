@@ -5,7 +5,7 @@ import { assessmentLabel } from "../work/assessment";
 import type { MonthlyWork } from "../work/contracts";
 import { periods, type HomeSummary } from "../home/summary";
 import { duration } from "../src/duration";
-import type { AllowedClient } from "../../core-server/mcp/store";
+import type { McpAllowedClient as AllowedClient } from "@project-management/core-server";
 
 export function McpPreview({ clients, tag }: { clients: AllowedClient[]; tag: string }) {
   const [alias, setAlias] = useState(clients[0]?.alias);
