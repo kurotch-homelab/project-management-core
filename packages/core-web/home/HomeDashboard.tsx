@@ -5,6 +5,7 @@ import Header from "@cloudscape-design/components/header";
 import Icon from "@cloudscape-design/components/icon";
 import { CandidateRows, Details, type Selection } from "./Details";
 import { candidatesIn, duration, summary as exampleSummary, type Client } from "./demo";
+import { CandidatePanel, CandidateRows as OwnerCandidateRows, CandidateStatus, type CandidateReport } from "../candidates/Candidates";
 import { ClientDetails } from "../work/WorkPage";
 import { periods, type HomeSummary, type Period, type PeriodSummary } from "./summary";
 import { demoWorkSource } from "../work/demo";
@@ -17,8 +18,8 @@ export type { HomeSummary } from "./summary";
 
 const defaultSource = demoWorkSource();
 
-function PeriodCard({ period, values, example, onSelect }: {
-  period: Period; values: PeriodSummary; example: boolean; onSelect: (selection: Selection) => void;
+function PeriodCard({ period, values, review, onSelect }: {
+  period: Period; values: PeriodSummary; review: boolean; onSelect: (selection: Selection) => void;
 }) {
   const baselineId = useId();
   const { actual, baselineSeconds, candidates } = values;
@@ -43,7 +44,7 @@ function PeriodCard({ period, values, example, onSelect }: {
           <span>稼働率<strong>{percent.toLocaleString("ja-JP", { maximumFractionDigits: 1 })}%</strong></span>
         </div>}
       </div>
-      {example ? <button type="button" className="home-row home-pending" aria-label={`${label}の未登録 ${candidateLabel}`}
+      {review ? <button type="button" className="home-row home-pending" aria-label={`${label}の未登録 ${candidateLabel}`}
         onClick={() => onSelect({ kind: "candidates", period })}>
         未登録 <strong>{candidateLabel}</strong><Icon name="angle-right" />
       </button> : <div className="home-pending home-candidate-total">未登録 <strong>{candidateLabel}</strong></div>}
@@ -106,11 +107,16 @@ export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean;
   return <Dashboard summary={exampleSummary} source={source} example />;
 }
 
-export function Dashboard({ summary, source, example = false, owner = false }: {
-  summary: HomeSummary; source: WorkSource; example?: boolean; owner?: boolean;
+export function Dashboard({ summary, source, example = false, owner = false, candidateReport = null, retryCandidates }: {
+  summary: HomeSummary; source: WorkSource; example?: boolean; owner?: boolean; candidateReport?: CandidateReport | null; retryCandidates?: () => void;
 }) {
   const month = summary.periods.month.startDate.slice(0, 7);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [ownerSelection, setOwnerSelection] = useState<{ period: Period } | { id: string } | null>(null);
+  function select(item: Selection) {
+    if (owner && item.kind === "candidates") setOwnerSelection({ period: item.period });
+    else setSelection(item);
+  }
   const selectedRow = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const listHeading = useRef<HTMLSpanElement>(null);
@@ -124,6 +130,7 @@ export function Dashboard({ summary, source, example = false, owner = false }: {
   const selectedId = selection?.kind === "client" ? selection.client.contract.clientId : null;
   const selectedClient = data?.clients.find(row => row.contract.clientId === selectedId);
   const monthCandidates = example ? candidatesIn("month") : [];
+  const count = example ? monthCandidates.length : candidateReport?.status === "available" ? candidateReport.periods.month.intervals.length : null;
   const workUrl = example ? "?demo&view=work" : `${owner ? "/" : "/demo"}?view=work&month=${encodeURIComponent(month)}`;
   const title = owner ? "" : example ? "ブラウザー内デモ · " : "一時 DB のデモ · ";
   const updatedAt = new Intl.DateTimeFormat("ja-JP", {
@@ -133,19 +140,19 @@ export function Dashboard({ summary, source, example = false, owner = false }: {
   return (
     <div className="home-dashboard">
       <Header variant="h1" description={`${title}更新 ${updatedAt}（${summary.context.timeZone === "Asia/Tokyo" ? "日本時間" : summary.context.timeZone}）`}
-        actions={example && <button type="button" className="home-review" onClick={() => setSelection({ kind: "candidates", period: "month" })}>
-          未登録を確認（{monthCandidates.length}件）<Icon name="arrow-right" />
+        actions={(example || owner) && <button type="button" className="home-review" onClick={() => select({ kind: "candidates", period: "month" })}>
+          未登録を確認{count !== null && `（${count}件）`}<Icon name="arrow-right" />
         </button>}>
         稼働の概要
       </Header>
       <Container header={<Header variant="h2">稼働時間</Header>}>
         <div className="home-periods">
           {(["today", "week", "month"] as const).map((period) => (
-            <PeriodCard key={period} period={period} values={summary.periods[period]} example={example} onSelect={setSelection} />
+            <PeriodCard key={period} period={period} values={summary.periods[period]} review={example || owner} onSelect={select} />
           ))}
         </div>
       </Container>
-      <div className={example ? "home-lower" : undefined}>
+      <div className={example || owner ? "home-lower" : undefined}>
         <Container header={<Header variant="h2" description={owner ? month : `${month} · 契約のデモ例`}>
           <span ref={listHeading} tabIndex={-1}>クライアント別の稼働上限</span>
         </Header>}>
@@ -161,6 +168,12 @@ export function Dashboard({ summary, source, example = false, owner = false }: {
               </ul>
             )}
         </Container>
+        {owner && retryCandidates && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
+          {candidateReport?.status === "available" && (count === 0 ? <p>今月の候補はありません。</p> :
+            <OwnerCandidateRows rows={candidateReport.periods.month.intervals.slice(0, 3)} timeZone={candidateReport.context.timeZone}
+              onSelect={id => setOwnerSelection({ id })} />)}
+          <CandidateStatus report={candidateReport} retry={retryCandidates} />
+        </Container>}
         {example && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
           <CandidateRows items={monthCandidates.slice(0, 3)}
             onSelect={(candidate) => setSelection({ kind: "candidate", candidate })} />
@@ -169,6 +182,8 @@ export function Dashboard({ summary, source, example = false, owner = false }: {
       <div><Button href={workUrl}>稼働一覧を開く</Button>{" "}
         {!example && <Button href={workUrl + "&filter=adjust"}>要調整を開く</Button>}
       </div>
+      {ownerSelection && retryCandidates && <CandidatePanel selection={ownerSelection} report={candidateReport} retry={retryCandidates}
+        onBack={() => setOwnerSelection(null)} />}
       {!example && (selectedClient || (owner && selectedId !== null && !data)) ? <ClientDetails key={selectedId} client={selectedClient} source={source} readFailed={failed} refreshing={refreshing}
         onBack={() => { returnFocus.current = selectedRow.current ?? listHeading.current; setSelection(null); }}
         onRefresh={refresh} onSave={refresh} />

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash, randomBytes } from "node:crypto";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
 import { deliverOwnerSummary } from "@project-management/core-server/mail";
@@ -72,6 +73,36 @@ for (const weekly of [false, true]) for (const monthly of [false, true]) {
     assert.deepEqual(await ledger(), mailbox.map(() => ({ state: "accepted" })));
   });
 }
+
+test("completed week and month read only the owner's device seconds inside each period", async t => {
+  const { owner, pool, env, change, mailbox, deliver } = await setup(t);
+  await owner.login();
+  await owner.request("/v1/settings", "PUT", { organizationId: organization });
+  const { scope } = await (await owner.request("/v1/projects")).json();
+  for (const [deviceId, org, times] of [
+    ["owner-device", organization, ["2025-11-30T15:00:00Z", "2025-12-21T15:00:00Z",
+      "2025-12-24T11:00:00Z", "2025-12-28T15:00:00Z", "2025-12-31T15:00:00Z"]],
+    ["other-device", otherOrganization, ["2025-12-23T15:00:00Z"]],
+  ]) {
+    const token = randomBytes(32).toString("base64url");
+    await pool.query(`INSERT INTO sync_devices (device_id,credential_digest,display_number,owner_issuer,
+      owner_subject,connection_id,organization_id,user_id,member_id) VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8)`,
+    [deviceId, createHash("sha256").update(token).digest(), env.OIDC_ISSUER, env.OIDC_OWNER_SUBJECT,
+      scope.connectionId, org, scope.userId, scope.memberId]);
+    const events = times.map((capturedAt, i) => ({ position: i + 1, eventId: "sample-" + i, capturedAt }));
+    const synced = await owner.request("/v1/device-events", "POST", { protocolVersion: 1, deviceId, events },
+      { Cookie: "", Authorization: "Bearer " + token });
+    assert.equal(synced.status, 200);
+    assert.equal((await synced.json()).receivedThrough, times.length);
+  }
+  for (const [kind, seconds] of [["weekly", 1], ["monthly", 3]]) {
+    assert.equal((await change(kind, true)).status, 200);
+    assert.equal(await deliver(kind), "accepted");
+    const message = mailbox.at(-1);
+    assert.match(message.text, /登録済みの請求可能時間　1分/);
+    assert.ok(message.text.includes("未登録の候補時間　" + seconds + "秒"));
+  }
+});
 
 test("definite rejection retries, unknown replies stay reserved, and disabling takes effect during a read", async t => {
   const { owner, change, mailbox, accept, deliver, pool, env, upstream, holdMembership, ledger } = await setup(t);

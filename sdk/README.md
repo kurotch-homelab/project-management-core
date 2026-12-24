@@ -28,7 +28,7 @@ npm start
 
 ## 非発行の検証
 
-一般ユーザーの使い捨て Linux 環境に Python 3.9 以降、Skopeo、OpenSSL、指定の Node・npm、Chromium とその共有ライブラリを用意します。検証するコミットのクリーンなチェックアウトで実行します。
+一般ユーザーの使い捨て Linux 環境に Python 3.9 以降、Skopeo、OpenSSL、PostgreSQL のサーバー・クライアントツール、指定の Node・npm、Chromium とその共有ライブラリを用意します。検証するコミットのクリーンなチェックアウトで実行します。
 
 ```sh
 npm ci
@@ -36,8 +36,14 @@ npx --no-install playwright-core install --only-shell chromium
 sh sdk/verify.sh /tmp/core-sdk.tar
 ```
 
-インストール済みブラウザーの実行パスは `CHROMIUM_PATH` に指定できます。検証はイメージの全層、OCI 記述子、パッケージ内部を公開ファイル一覧とビルド入力に照合します。ソースマップと埋め込みソースを拒否し、削除前の層やアーカイブ内に架空ファイルを置いた対照試験も行います。検査した層を空ディレクトリに展開し、ローカルパッケージの解決先を確認してから Web とサーバーをビルドします。実際のループバック HTTP とブラウザーで通常のホーム、認証前の応答、模擬ログイン後の空の拡張一覧、未定義 API、表示失敗からの再確認を試します。
+インストール済みブラウザーの実行パスは `CHROMIUM_PATH` に指定できます。検証はイメージの全層、OCI 記述子、パッケージ内部を公開ファイル一覧とビルド入力に照合します。ソースマップと埋め込みソースを拒否し、削除前の層やアーカイブ内に架空ファイルを置いた対照試験も行います。検査した層を空ディレクトリに展開し、ローカルパッケージの解決先を確認してから Web とサーバーをビルドします。実際のループバック HTTP とブラウザーで通常のホーム、認証前の応答、模擬ログイン後の空の拡張一覧、未定義 API、表示失敗からの再確認を試します。梱包した SQL を空の一時 PostgreSQL に適用し、模擬ログイン後に合成端末からの同期、端末別の遅延、重複をまとめた候補の表示と閲覧時の書き込み 0 件も確認します。テスト用ドライバーは OCI の外で実行します。
 
 ## 正式リリース
 
 リポジトリの正式な published リリースで `vX.Y.Z`、本体の版、リリース参照、タグのコミット、main の履歴が一致した場合に、検証済みアーカイブを発行ジョブに渡します。発行側は転送後の SHA-256 とタグの現在位置を照合し、同じ OCI ダイジェストで `ghcr.io/kurotch-homelab/project-management-core-sdk:X.Y.Z` にコピーします。イメージラベルと `/sdk.json` に版、元コミット、拡張 API 版を記録します。
+
+発行ジョブは照合した tar の外側にある OCI ファイルだけを新しいディレクトリに書き出します。一般ユーザーの権限で `oci:<directory>:core-sdk` から manifest と圧縮済みの層を転送します。同じ版の発行は直列に実行し、レジストリのタグが同じ manifest を指していれば転送済みとして扱います。異なるダイジェストがある場合や存在確認に失敗した場合は停止します。
+
+### v0.1.0 の検査済み配布物を再送する
+
+リポジトリの **Actions → Core SDK → Run workflow** で `main` を選びます。対象は [v0.1.0](https://github.com/kurotch-homelab/project-management-core/releases/tag/v0.1.0) の [元の release 実行](https://github.com/kurotch-homelab/project-management-core/actions/runs/51631837454) が保存した `checked-core-sdk` に固定されています。再送時は正式リリースの現存、元コミットとタグ、main 履歴、当時の本体の版、verify の成功、artifact の出所と有効期限を確認します。転送時に元の tar と manifest の SHA-256 を照合します。artifact の期限切れや削除で照合できない場合は再送を終了します。

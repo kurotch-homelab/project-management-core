@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CandidateReport",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["context", "status", "devices", "periods"],
+  "properties": {
+    "context": {"$ref": "./common.schema.json#/$defs/Context"},
+    "status": {"enum": ["available", "unconnected"]},
+    "devices": {"type": "array", "items": {"$ref": "./candidate-common.schema.json#/$defs/Device"}},
+    "periods": {
+      "type": "object", "additionalProperties": false, "required": ["today", "week", "month"],
+      "properties": {
+        "today": {"$ref": "./candidate-common.schema.json#/$defs/Period"}, "week": {"$ref": "./candidate-common.schema.json#/$defs/Period"}, "month": {"$ref": "./candidate-common.schema.json#/$defs/Period"}
+      }
+    }
+  },
+  "if": {"properties": {"status": {"const": "unconnected"}}},
+  "then": {"properties": {
+    "devices": {"type": "array", "maxItems": 0},
+    "periods": {"type": "object", "additionalProperties": {"type": "object", "properties": {
+      "seconds": {"type": "null"}, "intervals": {"type": "array", "maxItems": 0}
+    }}}
+  }},
+  "else": {"properties": {
+    "devices": {"type": "array", "minItems": 1},
+    "periods": {"type": "object", "additionalProperties": {"type": "object", "properties": {"seconds": {"type": "integer"}}}}
+  }}
+}

@@ -1,0 +1,32 @@
+{
+  "context": {
+    "memberId": "member-self",
+    "organizationId": "demo-org",
+    "connectionId": "demo-source",
+    "asOf": "2025-12-24T12:00:00Z",
+    "timeZone": "Asia/Tokyo",
+    "weekStartsOn": "monday"
+  },
+  "status": "unconnected",
+  "devices": [],
+  "periods": {
+    "today": {
+      "startDate": "2025-12-24",
+      "endDateExclusive": "2025-12-25",
+      "seconds": null,
+      "intervals": []
+    },
+    "week": {
+      "startDate": "2025-12-22",
+      "endDateExclusive": "2025-12-29",
+      "seconds": null,
+      "intervals": []
+    },
+    "month": {
+      "startDate": "2025-12-01",
+      "endDateExclusive": "2026-01-01",
+      "seconds": null,
+      "intervals": []
+    }
+  }
+}

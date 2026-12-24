@@ -1,0 +1,61 @@
+{
+  "context": {
+    "memberId": "member-self",
+    "organizationId": "demo-org",
+    "connectionId": "demo-source",
+    "asOf": "2025-12-24T12:00:00Z",
+    "timeZone": "Asia/Tokyo",
+    "weekStartsOn": "monday"
+  },
+  "status": "available",
+  "devices": [
+    {
+      "number": 1,
+      "latestCapture": "2025-12-24T11:00:01Z",
+      "lagSeconds": 3599
+    },
+    {
+      "number": 2,
+      "latestCapture": "2025-12-24T11:00:00Z",
+      "lagSeconds": 3600
+    }
+  ],
+  "periods": {
+    "today": {
+      "startDate": "2025-12-24",
+      "endDateExclusive": "2025-12-25",
+      "seconds": 2,
+      "intervals": [
+        {
+          "start": "2025-12-24T11:00:00Z",
+          "end": "2025-12-24T11:00:02Z",
+          "seconds": 2
+        }
+      ]
+    },
+    "week": {
+      "startDate": "2025-12-22",
+      "endDateExclusive": "2025-12-29",
+      "seconds": 2,
+      "intervals": [
+        {
+          "start": "2025-12-24T11:00:00Z",
+          "end": "2025-12-24T11:00:02Z",
+          "seconds": 2
+        }
+      ]
+    },
+    "month": {
+      "startDate": "2025-12-01",
+      "endDateExclusive": "2026-01-01",
+      "seconds": 2,
+      "intervals": [
+        {
+          "start": "2025-12-24T11:00:00Z",
+          "end": "2025-12-24T11:00:02Z",
+          "seconds": 2
+        }
+      ]
+    }
+  }
+}

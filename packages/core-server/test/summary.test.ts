@@ -166,7 +166,7 @@ test("a selected client receives only confirmed dates, even when global candidat
   const { sources } = await inputs();
   const all = await timeSummary(sources);
   assert.ok((all.periods.month.candidates.seconds ?? 0) > 0);
-  const { periods } = await timeSummary(sources, new Set(["b"]));
+  const { periods } = await timeSummary(sources, false, new Set(["b"]));
   for (const period of ["today", "week", "month"] as const) {
     const expected = all.periods[period].actual.breakdown!.filter(row => row.clientId === "b");
     assert.deepEqual(periods[period].actual.breakdown, expected);
@@ -175,17 +175,17 @@ test("a selected client receives only confirmed dates, even when global candidat
   }
   const b = new Set(["b"]);
   const empty: SummarySources = { ...sources, async readDeviceActivity() { return { status: "available", intervals: [] }; } };
-  assert.deepEqual((await timeSummary(empty, b)).periods, periods);
+  assert.deepEqual((await timeSummary(empty, false, b)).periods, periods);
   assert.deepEqual((await timeSummary(empty)).periods.today.candidates, { status: "available", seconds: 0 });
   for (const failure of [{ readDeviceActivity: unavailable }, { readRecords: unavailable }]) {
-    const failed = await timeSummary({ ...sources, ...failure }, b);
+    const failed = await timeSummary({ ...sources, ...failure }, false, b);
     assert.deepEqual(failed.periods.today.candidates, { status: "unavailable", seconds: null });
   }
   const partial: SummarySources = { ...sources, async readRecords(dataset) {
     return { ...await sources.readRecords(dataset), unavailableClientIds: ["a"] };
   } };
-  assert.deepEqual((await timeSummary(partial, new Set(["b"]))).periods, periods);
-  assert.equal((await timeSummary(partial, new Set(["a"]))).periods.month.actual.seconds, null);
+  assert.deepEqual((await timeSummary(partial, false, new Set(["b"]))).periods, periods);
+  assert.equal((await timeSummary(partial, false, new Set(["a"]))).periods.month.actual.seconds, null);
 });
 
 test("scoped forecast coverage starts when an overnight record first belongs to the selected client", async () => {

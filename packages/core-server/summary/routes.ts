@@ -40,7 +40,7 @@ export function summaryRoutes(source: Sources | ((c: Context) => Promise<Sources
   }
   app.get("/time-summary", async c => {
     const current = await sources(c);
-    const result = await timeSummary(current, selectedClients(c, current));
+    const result = await timeSummary(current, c.req.query("include") === "candidates", selectedClients(c, current));
     current.checkAccess?.();
     return c.json(result);
   });

@@ -17,6 +17,7 @@ import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { mcpRoutes, permissionRoutes } from "../mcp/routes.ts";
 import { digest, permissions } from "../mcp/store.ts";
 import { ownerAccess } from "../auth/owner.ts";
+import { candidateReport } from "../sync/candidates.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
 export type { AllowedClient as McpAllowedClient, Change as McpChange, Connection as McpConnection } from "../mcp/store.ts";
@@ -144,7 +145,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       if (writing) throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
       throw new Error("Connection unavailable");
     }
-    const source = await ownerSummarySource(connection, historyStore, { catalogOnly: !withRecords });
+    const source = await ownerSummarySource(connection, historyStore, { catalogOnly: !withRecords, pool, owner: { issuer: issuer!, subject: subject! } });
     access.check();
     const { connectionId, organizationId, memberId } = source.context;
     const scope = digest(JSON.stringify([issuer, subject, env.OIDC_CLIENT_ID, connectionId, organizationId, source.userId, memberId]));
@@ -161,9 +162,21 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       if (revision !== settings.revision()) throw new HTTPException(403);
     } }, false);
   }, owner.origin, secrets));
-  app.route("/v1", summaryRoutes(async c => {
+  async function reportSources(c: Context) {
     const writing = c.req.method === "PUT";
     return (await summaryAccess(c, requestScope(c), !writing, writing)).source;
-  }, store));
+  }
+  app.get("/v1/candidates", async c => {
+    try {
+      const source = await reportSources(c);
+      const activity = await source.readDeviceActivity();
+      const report = candidateReport(source.context, activity, source.entries!);
+      source.checkAccess();
+      return c.json(report);
+    } catch (error) {
+      return error instanceof HTTPException ? error.getResponse() : c.body(null, 503);
+    }
+  });
+  app.route("/v1", summaryRoutes(reportSources, store));
   return app;
 }

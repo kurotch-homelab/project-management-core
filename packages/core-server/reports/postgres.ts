@@ -41,8 +41,9 @@ export function reportStore(pool: Pool) {
         if (await setting(db, target) !== version) throw new HTTPException(409);
         authorize();
         const args = [...params(target), id];
+        // A replay can collide with both the request key and the period-qualified key.
         await db.query(`INSERT INTO public.report_jobs (scope,client_id,extension_id,period,id,setting_version)
-          VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (scope,client_id,extension_id,id) DO NOTHING`, [...args, version]);
+          VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [...args, version]);
         const { rowCount } = await db.query("SELECT 1 FROM public.report_jobs WHERE " + jobKey + " AND setting_version=$6", [...args, version]);
         if (!rowCount) throw new HTTPException(409);
         authorize();

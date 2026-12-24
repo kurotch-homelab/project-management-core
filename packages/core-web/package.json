@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/ServiceStatus.tsx",
+    "./candidates": "./candidates/Candidates.tsx",
     "./home": "./home/HomeDashboard.tsx",
     "./work": "./work/index.ts",
     "./extensions": "./settings/ClientExtensions.tsx",

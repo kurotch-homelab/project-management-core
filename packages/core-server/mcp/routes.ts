@@ -146,7 +146,7 @@ export function mcpRoutes(store: Store, contracts: ContractStore | undefined, re
     let data;
     if (params.name === "get_work_summary" && keys(args, "period") && periods.some(p => p === args.period)) {
       const period = args.period as typeof periods[number];
-      const summary = await timeSummary(source, new Set(allowed.map(c => c.clientId)));
+      const summary = await timeSummary(source, false, new Set(allowed.map(c => c.clientId)));
       const { startDate, endDateExclusive, baselineSeconds, actual, candidates } = summary.periods[period];
       data = { aliases, asOf, period, startDate, endDateExclusive, actualSeconds: actual.seconds, candidates, baselineSeconds,
         utilizationPercent: actual.seconds === null ? null : 100 * actual.seconds / baselineSeconds };
