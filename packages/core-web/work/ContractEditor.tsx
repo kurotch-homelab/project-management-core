@@ -38,7 +38,7 @@ export function ContractEditor({ client, source, readFailed, onBack, onSaved, on
     pending.current = true;
     setStatus("saving");
     try {
-      await source.saveContract({ ...contract, minimumSeconds: low, maximumSeconds: high });
+      await source.saveContract({ ...contract, minimumSeconds: low, maximumSeconds: high }, client.editScope);
       onSaved();
     } catch (error) {
       setStatus(error instanceof VersionConflict ? "conflict" : "error");
@@ -75,7 +75,7 @@ export function ContractEditor({ client, source, readFailed, onBack, onSaved, on
           <Input value={maximum} disabled={busy} onChange={({ detail }) => setMaximum(detail.value)} />
         </FormField>
         {conflict && <Alert type="warning" header="契約の版が競合しました">
-          別の編集が先に保存されました。入力を破棄して最新の契約を確認してください。
+          編集元の版または接続先が変わりました。入力を破棄して最新の契約を確認してください。
           <div><Button formAction="none" onClick={reloadAfterConflict} loading={status === "reloading"} disabled={readFailed}>
             最新版を読み直す
           </Button></div>

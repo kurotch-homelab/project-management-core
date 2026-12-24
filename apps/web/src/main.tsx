@@ -5,6 +5,8 @@ import "@cloudscape-design/global-styles/index.css";
 import { ServiceStatus } from "@project-management/core-web";
 import { HomeDashboard } from "@project-management/core-web/home";
 import { demoMonth, demoWorkSource, WorkPage } from "@project-management/core-web/work";
+import { Settings } from "@project-management/core-web/settings";
+import Button from "@cloudscape-design/components/button";
 import { HttpDemo } from "./HttpDemo";
 import "./styles.css";
 
@@ -19,28 +21,28 @@ updateMode();
 colorScheme.addEventListener("change", updateMode);
 
 const params = new URLSearchParams(location.search);
-const demo = params.has("demo");
-const projects = params.get("view") === "projects";
+const demoMode = document.querySelector<HTMLMetaElement>('meta[name="demo-mode"]')?.content;
+const demo = Boolean(demoMode) || params.has("demo");
+const httpDemo = Boolean(demoMode) && location.pathname === "/demo";
+const projectsAvailable = !demo || httpDemo || demoMode === "projects";
+const settings = !demo && params.get("view") === "settings";
+const projects = projectsAvailable && params.get("view") === "projects";
 const work = demo && params.get("view") === "work";
 const stateExample = work && params.get("sample") === "states";
-
-function Content() {
-  if (projects) return <Suspense fallback={<p role="status">案件を読み込み中</p>}><ProjectDirectory /></Suspense>;
-  if (location.pathname === "/demo") return <HttpDemo params={params} />;
-  if (work) return <WorkPage source={demoWorkSource(stateExample)} initialMonth={demoMonth}
-    demo={stateExample ? "states" : "normal"} />;
-  return <HomeDashboard demo={demo} />;
-}
 
 createRoot(document.getElementById("root")!).render(
   <>
     <header className="app-header">案件管理システム</header>
     <main>
-      <Content />
+      {settings ? <Settings loginResult={params.get("login")} /> : projects ? <Suspense fallback={<p role="status">案件を読み込み中</p>}><ProjectDirectory /></Suspense>
+        : httpDemo ? <HttpDemo params={params} />
+        : work ? <WorkPage source={demoWorkSource(stateExample)} initialMonth={demoMonth} demo={stateExample ? "states" : "normal"} />
+        : <HomeDashboard demo={demo} />}
       <ServiceStatus />
       <nav aria-label="案件メニュー">
-        {projects ? <a href={location.pathname === "/demo" ? "/demo" : demo ? "?demo" : "/"}>ホームへ戻る</a>
-          : <a href={demo ? "?demo&view=projects" : "?view=projects"}>案件の所属を開く</a>}
+        {projectsAvailable && (projects ? <a href={httpDemo ? "/demo" : demo ? "?demo" : "?"}>ホームへ戻る</a>
+          : <a href={demo && !httpDemo ? "?demo&view=projects" : "?view=projects"}>案件の所属を開く</a>)}
+        {!demo && !settings && <Button href="?view=settings">接続設定</Button>}
       </nav>
     </main>
   </>,

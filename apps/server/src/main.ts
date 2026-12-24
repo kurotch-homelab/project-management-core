@@ -1,23 +1,34 @@
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { createApp } from "@project-management/core-server";
+import { createApp, publicApp } from "@project-management/core-server";
 import { createProjectDemo, createProjectRoutes } from "@project-management/core-server/projects";
 
-const webRoot = fileURLToPath(new URL("../../web/dist/", import.meta.url));
-const index = serveStatic({ root: webRoot, path: "index.html" });
-const app = createApp();
-const projects = process.env.PROJECTS_DEMO === "1" ? createProjectDemo() : null;
-app.route("/v1/projects", createProjectRoutes(async () => projects));
-if (process.argv[2] === "--demo") {
+const summaryDemo = process.argv[2] === "--demo";
+const projectsDemo = process.env.PROJECTS_DEMO === "1";
+const demo = summaryDemo || projectsDemo;
+const app = demo ? publicApp() : createApp(process.env);
+if (demo) {
+  const projects = projectsDemo ? createProjectDemo() : null;
+  app.route("/v1/projects", createProjectRoutes(async () => projects));
+  const html = await readFile(new URL("../../web/dist/index.html", import.meta.url), "utf8");
+  const mode = projectsDemo ? "projects" : "summary";
+  const demoHtml = html.replace("<head>", `<head><meta name="demo-mode" content="${mode}">`);
+  if (summaryDemo) app.get("/demo", c => c.html(demoHtml));
+  app.get("/", c => {
+    const url = new URL(c.req.url);
+    return summaryDemo && !url.searchParams.has("demo") ? c.redirect("/demo" + url.search) : c.html(demoHtml);
+  });
+}
+if (summaryDemo) {
   const { createDemoRoutes } = await import("@project-management/core-server/summary/demo");
   const examples = new URL("../../../spec/v1/examples/", import.meta.url);
   app.route("/v1", await createDemoRoutes(examples, process.argv[3] ?? ""));
-  app.get("/demo", index);
-  app.get("/", (c, next) => new URL(c.req.url).search ? next() : c.redirect("/demo"));
 }
+const webRoot = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
-app.get("/", index);
+app.get("/", serveStatic({ root: webRoot, path: "index.html" }));
 app.get("/assets/*", serveStatic({ root: webRoot }));
 
 const hostname = "127.0.0.1";

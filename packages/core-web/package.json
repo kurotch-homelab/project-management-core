@@ -8,6 +8,7 @@
     ".": "./src/ServiceStatus.tsx",
     "./home": "./home/HomeDashboard.tsx",
     "./work": "./work/index.ts",
+    "./settings": "./settings/Settings.tsx",
     "./projects": "./projects/ProjectDirectory.tsx"
   },
   "dependencies": {

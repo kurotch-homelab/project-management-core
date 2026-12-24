@@ -9,6 +9,7 @@ import states from "../spec/v1/examples/contracts/states.json" with { type: "jso
 import update from "../spec/v1/examples/contracts/update.json" with { type: "json" };
 import saved from "../spec/v1/examples/contracts/saved.json" with { type: "json" };
 import { button, company, dialog } from "../tests/work-contracts.mjs";
+import { checkProjectHistory } from "../tests/project-history.mjs";
 
 const summaryPath = "/v1/time-summary";
 const contractsPath = "/v1/monthly-contracts";
@@ -28,6 +29,8 @@ async function home(page, origin, navigate, expected) {
   ]);
   assert.deepEqual(await time.json(), summary);
   assert.deepEqual(await month.json(), expected);
+  const editScope = await month.headerValue("Contract-Edit-Scope");
+  assert.match(editScope, /^[0-9a-f]{64}$/);
   for (const [period, hours, rate] of [["今日", "8h", "88.9%"], ["今週", "17h", "27%"], ["今月", "120h", "43%"]]) {
     await button(page, `${period}の実績 ${hours}`).waitFor();
     await page.getByRole("region", { name: period }).getByText(rate, { exact: true }).waitFor();
@@ -39,6 +42,7 @@ async function home(page, origin, navigate, expected) {
   await b.getByText("3h超過見込み").waitFor();
   await b.getByText("実績 16h").waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  return editScope;
 }
 
 async function checkJapaneseFont(page) {
@@ -86,7 +90,7 @@ test(`HTTP contract demo at ${width}px (${colorScheme})`, { timeout: 90_000 }, a
   const { browser, context, origin, holdRead } = await startDemo(t);
   const page = await context.newPage();
 
-  await home(page, origin, () => page.goto(origin), december);
+  const editScope = await home(page, origin, () => page.goto(origin), december);
   assert.equal(page.url(), origin + "/demo");
   const [projectRead] = await Promise.all([
     page.waitForResponse(origin + "/v1/projects"),
@@ -116,6 +120,7 @@ test(`HTTP contract demo at ${width}px (${colorScheme})`, { timeout: 90_000 }, a
   await editor.getByLabel("下限（時間）").fill("37");
   const stored = await putFromEditor(page, editor, origin, update, 200);
   assert.deepEqual(await stored.json(), saved);
+  assert.equal(await stored.request().headerValue("Contract-Edit-Scope"), editScope);
   const detail = dialog(page, "A社 · 2025-12 の内訳");
   assert.equal(await held.captured, 200);
   await editor.waitFor({ state: "detached" });
@@ -198,7 +203,7 @@ test(`HTTP contract demo at ${width}px (${colorScheme})`, { timeout: 90_000 }, a
     await button(fresh, "再試行").press("Enter");
     await fresh.getByText("月別契約を取得できません。").waitFor();
     assert.equal(await button(fresh, "A社の案件内訳").count(), 0);
-    await fresh.route(origin + monthPath, r => r.fulfill({ json: states }), { times: 1 });
+    await fresh.route(origin + monthPath, r => r.fulfill({ json: states, headers: { "Contract-Edit-Scope": editScope } }), { times: 1 });
     await button(fresh, "再試行").press("Enter");
     const today = fresh.getByRole("region", { name: "今日" });
     await button(today, "今日の実績 0h").waitFor();
@@ -211,4 +216,27 @@ test(`HTTP contract demo at ${width}px (${colorScheme})`, { timeout: 90_000 }, a
     await button(fresh, "A社の案件内訳").getByText("予測準備中").first().waitFor();
     await button(fresh, "B社の案件内訳").getByText("取得できません").first().waitFor();
   });
+});
+
+test(`the projects demo and HTTP contract demo keep their own navigation at ${width}px (${colorScheme})`, async t => {
+  const { context, origin } = await startDemo(t, { projects: true });
+  const page = await context.newPage();
+  const summaries = [];
+  page.on("request", req => {
+    if (req.url() === origin + summaryPath || req.url().startsWith(origin + contractsPath)) summaries.push(req.url());
+  });
+  await checkProjectHistory(page, origin);
+  assert.deepEqual(summaries, [], "the browser-only home reads its local example");
+  await page.goto(origin + "/demo");
+  await button(page, "今月の実績 120h").waitFor();
+  const [directory] = await Promise.all([
+    page.waitForResponse(origin + "/v1/projects"),
+    page.getByRole("link", { name: "案件の所属を開く" }).press("Enter"),
+  ]);
+  assert.equal(directory.status(), 200);
+  await page.getByText("2025-12-20 から 終了日なし　B社（b）", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "ホームへ戻る" }).press("Enter");
+  await button(page, "今月の実績 120h").waitFor();
+  assert.equal(page.url(), origin + "/demo");
+  assert.equal(await page.getByRole("link", { name: "接続設定" }).count(), 0);
 });

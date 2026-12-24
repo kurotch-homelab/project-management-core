@@ -64,10 +64,10 @@ async function gatedOrigin(t, upstream) {
   };
 }
 
-export async function startDemo(t) {
+export async function startDemo(t, { projects = false } = {}) {
   assert.match(socket ?? "", /^\/tmp\/summary-demo-[A-Za-z0-9]+$/, "run with npm run test:e2e");
   const server = spawn(process.execPath, ["apps/server/dist/main.js", "--demo", socket], {
-    env: { ...process.env, PORT: "0" }, stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, PORT: "0", PROJECTS_DEMO: projects ? "1" : "0" }, stdio: ["ignore", "pipe", "inherit"],
   });
   const closed = once(server, "exit");
   t.after(async () => { server.kill(); await closed; });
