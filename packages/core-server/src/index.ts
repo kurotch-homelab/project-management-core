@@ -112,10 +112,11 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore) {
       clients,
       async readRecords() {
         const projects = session ? await readScopedMemberships(session, session) : [];
-        return { entries: (records ?? await readSolidtime(connection)).calculationEntries, projects };
+        const snapshot = records ?? await readSolidtime(connection);
+        return { entries: snapshot.calculationEntries, projects,
+          archivedProjectIds: new Set(snapshot.projects.filter(p => p.archived).map(p => p.id)) };
       },
       async readDeviceActivity() { return { status: "unconnected" }; },
-      async readForecast() { return { status: "unavailable", seconds: null }; },
     };
   }, store));
   return app;

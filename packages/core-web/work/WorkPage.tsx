@@ -120,7 +120,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
     const id = returnToClient.current;
     if (selected !== null || id === null) return;
     returnToClient.current = null;
-    if (document.activeElement === document.body) (rowButtons.current.get(id) ?? heading.current)?.focus();
+    (rowButtons.current.get(id) ?? heading.current)?.focus();
   }, [selected]);
   const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
   const visible = filtered?.visible ?? data?.clients;
@@ -167,7 +167,7 @@ export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo
   function updateFilter(nextMonth: string, nextAdjustOnly: boolean) {
     setMonth(nextMonth);
     setAdjustOnly(nextAdjustOnly);
-    if (demo === "http") {
+    if (!demo || demo === "http") {
       const url = new URL(location.href);
       url.searchParams.set("month", nextMonth);
       if (nextAdjustOnly) url.searchParams.set("filter", "adjust");

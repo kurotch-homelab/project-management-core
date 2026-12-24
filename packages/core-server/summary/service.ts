@@ -1,3 +1,5 @@
+import { Temporal } from "@js-temporal/polyfill";
+import { forecastMonth } from "@project-management/domain/forecast";
 import { findUnregisteredTime } from "@project-management/domain/candidates";
 import { evaluateMonthlyContract, type MonthlyTotals } from "@project-management/domain/contracts";
 import {
@@ -10,6 +12,7 @@ import type { createMonthlyContractStore } from "../contracts/index.ts";
 interface Records {
   entries: readonly TimeEntry[];
   projects: readonly ProjectMembership[];
+  archivedProjectIds?: ReadonlySet<string>;
   unavailableClientIds?: readonly string[];
 }
 
@@ -22,7 +25,7 @@ export interface SummarySources {
   clients: readonly { id: string; name: string }[];
   readRecords(dataset: "summary" | "contracts"): Promise<Records>;
   readDeviceActivity(): Promise<DeviceActivity>;
-  readForecast(clientId: string, month: string): Promise<MonthlyTotals["forecast"]>;
+  readForecast?(clientId: string, month: string): Promise<MonthlyTotals["forecast"]>;
 }
 
 export type ContractStore = Pick<ReturnType<typeof createMonthlyContractStore>, "read" | "save">;
@@ -65,11 +68,36 @@ export async function timeSummary(sources: SummarySources) {
   return { context, periods: { today: period(calendar.today), week: period(calendar.week), month: period(calendar.month) } };
 }
 
+// A complete read covers the interval from the first observed record. Earlier empty days
+// have no evidence of coverage. Only the last two completed weeks can affect the trend.
+function currentMonthWork(context: TimeContext, records: Records, today: string, month: string) {
+  const day = Temporal.PlainDate.from(today);
+  const earliest = records.entries.reduce((first, entry) => {
+    if (entry.memberId !== context.memberId) return first;
+    const start = Temporal.Instant.from(entry.start);
+    return Temporal.Instant.compare(start, first) < 0 ? start : first;
+  }, Temporal.Instant.from(context.asOf));
+  const observed = earliest.toZonedDateTimeISO(context.timeZone).toPlainDate().toString();
+  const windowStart = day.subtract({ days: 14 }).toString();
+  const historyFrom = observed > windowStart ? observed : windowStart;
+  const monthStart = month + "-01";
+  const range = { startDate: historyFrom < monthStart ? historyFrom : monthStart,
+    endDateExclusive: day.add({ days: 1 }).toString() };
+  const breakdown = attribute(billableTimeByDay(context, records.entries, range), records.projects);
+  const projects = records.projects.filter(p => !records.archivedProjectIds?.has(p.id));
+  const result = forecastMonth({ month, today, historyFrom, projects, breakdown, absentDates: [],
+    unavailableClientIds: records.unavailableClientIds });
+  return { rows: breakdown.filter(row => row.date >= monthStart),
+    forecasts: new Map(result.clients.map(row => [row.clientId, row.forecast])) };
+}
+
 export async function monthlyContracts(sources: SummarySources, store: ContractStore, month: string) {
   const { context } = sources;
-  const currentMonth = summaryCalendar(context).today.startDate.slice(0, 7);
+  const today = summaryCalendar(context).today.startDate;
+  const currentMonth = today.slice(0, 7);
   const records = await sources.readRecords("contracts").catch(() => null);
-  const rows = records && attribute(billableTimeByDay(context, records.entries, { month }), records.projects);
+  const trend = month === currentMonth && records && !sources.readForecast ? currentMonthWork(context, records, today, month) : null;
+  const rows = trend?.rows ?? (records && attribute(billableTimeByDay(context, records.entries, { month }), records.projects));
   const clients = await Promise.all(sources.clients.map(async ({ id: clientId, name: clientName }) => {
     const key = { clientId, month };
     const contract = await store.read(context, key) ?? { ...key, minimumSeconds: null, maximumSeconds: null, version: 0 };
@@ -77,7 +105,8 @@ export async function monthlyContracts(sources: SummarySources, store: ContractS
     let forecast: MonthlyTotals["forecast"];
     if (work.status === "unavailable") forecast = { status: "unavailable", seconds: null };
     else if (month < currentMonth) forecast = { status: "pastMonth", seconds: null };
-    else forecast = await sources.readForecast(clientId, month).catch(() => ({ status: "unavailable", seconds: null } as const));
+    else if (sources.readForecast) forecast = await sources.readForecast(clientId, month).catch(() => ({ status: "unavailable", seconds: null } as const));
+    else forecast = trend?.forecasts.get(clientId) ?? { status: "preparing", seconds: null };
     return {
       clientName, contract, actual: work,
       ...evaluateMonthlyContract(contract, { ...key, actualSeconds: work.seconds, forecast }),

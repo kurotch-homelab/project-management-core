@@ -78,6 +78,11 @@ export function useConnectionSettings(loginResult: string | null) {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ organizationId: panel.kind === "ready" ? panel.choice || null : null }),
       });
+      if (response.ok) {
+        const changes = new BroadcastChannel("owner-connection");
+        changes.postMessage("changed");
+        changes.close();
+      }
       if (!mounted.current) return;
       if (action === "logout" && response.ok) {
         ++version.current;

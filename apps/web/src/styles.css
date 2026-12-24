@@ -3,6 +3,8 @@ body {
   background: #f3f6fa;
 }
 
+.owner-reports[hidden] dialog { display: none; }
+
 .app-header {
   padding: 12px clamp(16px, 4vw, 48px);
   background: #101e31;

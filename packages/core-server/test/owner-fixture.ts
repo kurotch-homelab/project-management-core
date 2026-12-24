@@ -55,7 +55,12 @@ export async function ownerFixture(t: TestContext, organizations = [organization
     SOLIDTIME_API_BASE_URL: issuer + "/api/", SOLIDTIME_ORGANIZATION_IDS: organizations.join(","),
     SOLIDTIME_SELECTION_FILE: join(dir, "selection.json"),
   };
-  const upstream = { tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
+  const entries = [{
+    id: "00000000-0000-4000-8000-000000000005", project_id: projectId as string | null,
+    type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
+  }];
+  const clients = [{ id: clientId, name: "Example client", is_archived: false }];
+  const upstream = { entries, clients, tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
     reads: [] as string[], wrongKey: false, wrongNonce: false, fail: false };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
@@ -123,15 +128,12 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       }
       const selected = organizations.find(id => url.pathname.startsWith("/api/organizations/" + id + "/"));
       if (url.pathname === "/api/organizations/" + selected + "/time-entries") {
-        assert.equal(url.searchParams.get("member_id"), member);
-        return json(res, { data: [{
-          id: "00000000-0000-4000-8000-000000000005", organization_id: selected, user_id: user,
-          project_id: projectId, type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
-        }], meta: { total: 1 } });
+        assert.equal(url.searchParams.get("member_id"), upstream.member);
+        const data = upstream.entries.map(entry => ({ ...entry, organization_id: selected, user_id: upstream.user }));
+        return json(res, { data, meta: { total: data.length } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/clients") {
-        return json(res, { data: [{ id: clientId, name: "Example client", is_archived: false }],
-          meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 } });
+        return json(res, { data: upstream.clients, meta: { current_page: 1, last_page: 1, per_page: 50, total: upstream.clients.length } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/projects") {
         return json(res, { data: [{ id: projectId, name: selected === otherOrganization ? "Example project B" : "Example project A", is_archived: false, is_billable: true, client_id: null }],

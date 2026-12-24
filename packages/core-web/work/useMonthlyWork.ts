@@ -17,8 +17,10 @@ export function useMonthlyWork(source: WorkSource | null, month: string) {
       setFailed(false);
       return true;
     } catch {
-      // Keep the last successful read so an open detail and its draft stay mounted.
-      if (latestRequest.current === request) setFailed(true);
+      if (latestRequest.current === request) {
+        if (source.owner) setData(null);
+        setFailed(true);
+      }
       return false;
     } finally {
       if (latestRequest.current === request) setRefreshing(false);
@@ -26,7 +28,7 @@ export function useMonthlyWork(source: WorkSource | null, month: string) {
   }, [source, month]);
 
   useEffect(() => {
-    setData(null);
+    if (!source?.owner) setData(null);
     setFailed(false);
     if (!source) { setRefreshing(false); return; }
     void refresh();

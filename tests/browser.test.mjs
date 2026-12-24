@@ -16,6 +16,9 @@ function unexpectedApiRequests(context, projects) {
   context.on("request", request => {
     const { pathname } = new URL(request.url());
     if (!pathname.startsWith("/v1/")) return;
+    const view = new URL(request.frame().url());
+    if (pathname === "/v1/settings" && request.method() === "GET" && view.pathname === "/" &&
+        !view.search && !projects) return;
     if (projects && pathname === "/v1/projects" && ["GET", "PUT"].includes(request.method())
       && new URL(request.frame().url()).searchParams.get("view") === "projects") return;
     unexpected.push(`${request.method()} ${pathname}`);

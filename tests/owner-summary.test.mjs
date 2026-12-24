@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Pool } from "pg";
+import { chromium } from "playwright-core";
+import { ownerFixture, clientId, projectId, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
+import { foreground, holdResponse } from "./foreground.mjs";
+import { serveOwner } from "./owner-server.mjs";
+
+const contracts = "/v1/monthly-contracts";
+const december = contracts + "?month=2025-12";
+const secondClient = "00000000-0000-4000-8000-000000000010";
+const tokenName = "Contract-Edit-Scope";
+function entries() {
+  const intervals = [
+    ["2025-11-30T14:59:59Z", "2025-11-30T15:00:02Z"],
+    ["2025-12-15T04:00:00Z", "2025-12-15T05:00:00Z"],
+    ["2025-12-22T04:00:00Z", "2025-12-22T05:00:00Z"],
+    ["2025-12-23T14:59:58Z", "2025-12-23T15:00:03Z"],
+    ["2025-12-24T01:00:00Z", "2025-12-24T01:00:07Z"],
+    ["2025-12-24T02:00:00Z", "2025-12-24T03:00:00Z"],
+    ["2025-12-24T04:00:00Z", "2025-12-24T05:00:00Z"],
+  ];
+  return intervals.map(([start, end], i) => ({
+    id: "00000000-0000-4000-8000-" + String(i + 20).padStart(12, "0"),
+    project_id: i === 4 ? null : projectId, billable: i !== 5, type: i === 6 ? "break" : "work", start, end,
+  })).reverse();
+}
+
+test("owner signs in, attributes work and edits forecasts against an empty contract database", async t => {
+  const fixture = await ownerFixture(t, [organization, otherOrganization]);
+  const { origin, issuer, upstream, env } = fixture;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2025, 11, 24, 12) });
+  assert.ok(process.env.PGHOST?.startsWith("/"));
+  const database = new URL("postgresql://summary_demo@localhost/summary_demo");
+  database.searchParams.set("host", process.env.PGHOST);
+  const pool = new Pool({ connectionString: database.href });
+  t.after(() => pool.end());
+  for (const table of ["monthly_contracts", "project_history"]) {
+    assert.equal((await pool.query("SELECT 1 FROM " + table)).rowCount, 0);
+  }
+  upstream.entries = entries();
+  upstream.clients.push({ id: secondClient, name: "取引先サンプル", is_archived: false });
+  const { output } = await serveOwner(t, fixture, { database: database.href,
+    nodeArgs: ["--import", "./tests/owner-summary-clock.mjs"] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: Number(process.env.OWNER_WIDTH ?? 1280), height: 800 },
+    colorScheme: process.env.OWNER_SCHEME ?? "light", locale: "ja-JP", ignoreHTTPSErrors: true, serviceWorkers: "block" });
+  context.setDefaultTimeout(10000);
+  const external = [];
+  await context.route("**/*", route => {
+    if ([origin, issuer].includes(new URL(route.request().url()).origin)) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on("console", msg => output.push(msg.text()));
+  const get = path => context.request.get(origin + path);
+  const put = (path, data, headers = {}) => context.request.put(origin + path, { data, headers: { Origin: origin, ...headers } });
+  async function denied() {
+    for (const path of ["/v1/time-summary", december]) assert.equal((await get(path)).status(), 401);
+    assert.equal((await put(contracts, {})).status(), 401);
+  }
+  await denied();
+  await page.goto(origin);
+  await page.getByRole("link", { name: "接続設定" }).press("Enter");
+  const login = page.getByRole("button", { name: "ログイン", exact: true });
+  upstream.subject = "example-other";
+  await login.press("Enter");
+  await page.getByText("このアカウントではログインできません。").waitFor();
+  await denied();
+  upstream.subject = env.OIDC_OWNER_SUBJECT;
+  await login.press("Enter");
+  const choices = page.getByRole("combobox", { name: "接続する組織" });
+  await choices.selectOption(organization);
+  await page.getByRole("button", { name: "保存", exact: true }).press("Enter");
+  await page.getByText("接続設定を保存しました。").waitFor();
+  assert.equal((await context.request.post(origin + "/v1/device-events", { data: {} })).status(), 401);
+  const directory = await (await get("/v1/projects")).json();
+  for (const [version, from, target] of [
+    [0, "2025-11-30", clientId], [1, "2025-12-01", null],
+    [2, "2025-12-02", clientId], [3, "2025-12-20", secondClient],
+  ]) {
+    assert.equal((await put("/v1/projects", { scope: directory.scope, projectId, version, from, clientId: target })).status(), 204);
+  }
+  const periods = (await (await get("/v1/time-summary")).json()).periods;
+  assert.deepEqual(Object.values(periods).map(p => p.actual.seconds), [10, 3612, 7214]);
+  assert.deepEqual(periods.month.candidates, { status: "unconnected", seconds: null });
+  const previous = await (await get(contracts + "?month=2025-11")).json();
+  assert.deepEqual(previous.clients.map(c => [c.actual.seconds, c.forecast.status]), [[1, "pastMonth"], [0, "pastMonth"]]);
+  await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
+  const actual = page.getByRole("button", { name: "今月の実績 2h14秒", exact: true });
+  await actual.waitFor();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("DOM.enable");
+  await cdp.send("CSS.enable");
+  const { root } = await cdp.send("DOM.getDocument");
+  const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".home-period h3" });
+  const { fonts } = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
+  assert.ok(fonts.some(f => f.glyphCount > 0 && !/lastresort/i.test(f.familyName)), "Japanese period heading has rendered glyphs");
+  await cdp.detach();
+  await actual.press("Enter");
+  const details = page.getByRole("dialog", { name: "今月の実績内訳" });
+  await details.getByText("案件未割当", { exact: true }).waitFor();
+  await details.getByText("所属履歴不明・Example project A").waitFor();
+  await page.keyboard.press("Escape");
+  assert.ok(await actual.evaluate(el => el === document.activeElement));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const homeRow = page.getByRole("button", { name: "取引先サンプルの案件内訳" });
+  await homeRow.press("Enter");
+  const detail = page.getByRole("dialog", { name: "取引先サンプル · 2025-12 の内訳" });
+  const edit = detail.getByRole("button", { name: "月別契約を編集" });
+  const save = page.getByRole("button", { name: "契約を保存" });
+  await edit.press("Enter");
+  const limit = page.getByRole("textbox", { name: "上限（時間）" });
+  await limit.fill("2");
+  await save.press("Enter");
+  await detail.getByText("6秒超過見込み", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await homeRow.getByText("6秒超過見込み").waitFor();
+  const read = await get(december);
+  const { clients } = await read.json();
+  assert.deepEqual(clients.map(c => [c.actual.seconds, c.forecast.seconds]), [[3600, 3600], [3605, 7206]]);
+  assert.equal(clients[1].contract.version, 1);
+  assert.deepEqual((await pool.query("SELECT organization_id, client_id, month, maximum_seconds, version FROM monthly_contracts")).rows,
+    [{ organization_id: organization, client_id: secondClient, month: "2025-12", maximum_seconds: "7200", version: "1" }]);
+
+  await page.getByRole("link", { name: "要調整を開く" }).press("Enter");
+  const workRow = page.getByRole("button", { name: "取引先サンプルの内訳" });
+  await workRow.press("Enter");
+  await edit.press("Enter");
+  await limit.fill("3");
+  const peer = await context.newPage();
+  await peer.goto(origin + "/?view=settings");
+  assert.equal((await put(contracts, { ...clients[1].contract, maximumSeconds: 7000 },
+    { [tokenName]: read.headers()[tokenName.toLowerCase()] })).status(), 200);
+  await page.bringToFront();
+  await foreground(page, "focus");
+  const conflict = page.waitForResponse(r => r.url() === origin + contracts && r.request().method() === "PUT");
+  await save.press("Enter");
+  assert.equal((await conflict).status(), 409);
+  await page.getByText("契約の版が競合しました").waitFor();
+  assert.equal(await limit.inputValue(), "3");
+  await page.getByText("編集元の版 1").waitFor();
+  await page.getByRole("button", { name: "最新版を読み直す" }).press("Enter");
+  await page.getByRole("dialog", { name: "取引先サンプル · 2025-12 の契約編集" }).waitFor({ state: "detached" });
+  await detail.getByText("3分26秒超過見込み", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await detail.waitFor({ state: "detached" });
+  assert.ok(await workRow.evaluate(el => el === document.activeElement));
+  await page.getByRole("checkbox", { name: "要調整" }).press("Space");
+  await page.getByLabel("対象月").fill("2025-11");
+  await page.getByText("確定実績").first().waitFor();
+  assert.match(page.url(), /month=2025-11/);
+  await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
+  await homeRow.waitFor();
+
+  async function choose(id) {
+    await peer.getByRole("combobox", { name: "接続する組織" }).selectOption(id);
+    await peer.getByRole("button", { name: "保存", exact: true }).press("Enter");
+    await peer.getByText("接続設定を保存しました。").waitFor();
+  }
+  const delayed = await holdResponse(page, origin + "/v1/time-summary", "GET");
+  await foreground(page, "focus");
+  assert.equal(await delayed.captured, 200);
+  upstream.entries = [];
+  await choose(otherOrganization);
+  await page.getByRole("button", { name: "今月の実績 0h", exact: true }).waitFor();
+  await homeRow.getByText("予測準備中").first().waitFor();
+  await delayed.release();
+  assert.equal(await actual.count(), 0);
+  assert.equal((await (await get(december)).json()).clients[1].contract.version, 0);
+  assert.equal((await put(contracts, clients[1].contract, { [tokenName]: read.headers()[tokenName.toLowerCase()] })).status(), 409);
+  await choose("");
+  await page.getByText(/solidtime は未接続です/).waitFor();
+  assert.equal(await homeRow.count(), 0);
+  await choose(organization);
+  await homeRow.waitFor();
+  upstream.fail = true;
+  await foreground(page, "pageshow");
+  const retry = page.getByRole("button", { name: "再試行" });
+  await retry.waitFor();
+  assert.equal(await homeRow.count(), 0);
+  assert.equal(await page.getByRole("button", { name: /今月の実績/ }).count(), 0);
+  upstream.fail = false;
+  upstream.entries = entries();
+  await retry.press("Enter");
+  await actual.waitFor();
+  const member = upstream.member;
+  upstream.member = "00000000-0000-4000-8000-000000000091";
+  await page.bringToFront();
+  await foreground(page, "visibilitychange");
+  await homeRow.getByText("予測準備中").first().waitFor();
+  const otherMember = await (await get(december)).json();
+  assert.ok(otherMember.clients.every(c => c.contract.version === 0 && c.actual.seconds === 0));
+  assert.equal((await put(contracts, clients[1].contract, { [tokenName]: read.headers()[tokenName.toLowerCase()] })).status(), 409);
+  upstream.member = member;
+  const expectedUser = upstream.user;
+  upstream.user = otherOrganization;
+  assert.equal((await get("/v1/time-summary")).status(), 503);
+  upstream.user = expectedUser;
+  await peer.getByRole("button", { name: "ログアウト" }).press("Enter");
+  await page.getByText(/本人確認のためログインしてください/).waitFor();
+  await denied();
+  assert.equal(await homeRow.count(), 0);
+  assert.deepEqual(external, []);
+  output.push(await page.content());
+  for (const secret of [env.SOLIDTIME_TOKEN, env.OIDC_CLIENT_SECRET, "fixture-access-token"]) {
+    assert.ok(output.every(line => !line.includes(secret)), "credential on a public surface");
+  }
+});

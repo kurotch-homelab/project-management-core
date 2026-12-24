@@ -103,8 +103,8 @@ export function HomeDashboard({ demo, source = defaultSource }: { demo: boolean;
   return <Dashboard summary={exampleSummary} source={source} example />;
 }
 
-export function Dashboard({ summary, source, example = false }: {
-  summary: HomeSummary; source: WorkSource; example?: boolean;
+export function Dashboard({ summary, source, example = false, owner = false }: {
+  summary: HomeSummary; source: WorkSource; example?: boolean; owner?: boolean;
 }) {
   const month = summary.periods.month.startDate.slice(0, 7);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -112,15 +112,15 @@ export function Dashboard({ summary, source, example = false }: {
   const selectedClient = selection?.kind === "client" && data?.clients.find(
     row => row.contract.clientId === selection.client.contract.clientId);
   const monthCandidates = example ? candidatesIn("month") : [];
-  const workUrl = example ? "?demo&view=work" : `/demo?view=work&month=${encodeURIComponent(month)}`;
-  const title = example ? "ブラウザー内デモ" : "一時 DB のデモ";
+  const workUrl = example ? "?demo&view=work" : `${owner ? "/" : "/demo"}?view=work&month=${encodeURIComponent(month)}`;
+  const title = owner ? "" : example ? "ブラウザー内デモ · " : "一時 DB のデモ · ";
   const updatedAt = new Intl.DateTimeFormat("ja-JP", {
     timeZone: summary.context.timeZone, dateStyle: "medium", timeStyle: "short",
   }).format(new Date(summary.context.asOf));
 
   return (
     <div className="home-dashboard">
-      <Header variant="h1" description={`${title} · 更新 ${updatedAt}（${summary.context.timeZone === "Asia/Tokyo" ? "日本時間" : summary.context.timeZone}）`}
+      <Header variant="h1" description={`${title}更新 ${updatedAt}（${summary.context.timeZone === "Asia/Tokyo" ? "日本時間" : summary.context.timeZone}）`}
         actions={example && <button type="button" className="home-review" onClick={() => setSelection({ kind: "candidates", period: "month" })}>
           未登録を確認（{monthCandidates.length}件）<Icon name="arrow-right" />
         </button>}>
@@ -134,7 +134,7 @@ export function Dashboard({ summary, source, example = false }: {
         </div>
       </Container>
       <div className={example ? "home-lower" : undefined}>
-        <Container header={<Header variant="h2" description={`${month} · 契約のデモ例`}>クライアント別の稼働上限</Header>}>
+        <Container header={<Header variant="h2" description={owner ? month : `${month} · 契約のデモ例`}>クライアント別の稼働上限</Header>}>
           {failed && <p role="alert">月別契約を取得できません。{data && "前回取得した内容を表示しています。"}
             <Button onClick={refresh}>再試行</Button></p>}
           {!data ? !failed && <p role="status">月別契約を読み込み中</p> : (
@@ -156,7 +156,7 @@ export function Dashboard({ summary, source, example = false }: {
       </div>
       {!example && selectedClient ? <ClientDetails client={selectedClient} source={source} readFailed={failed} refreshing={refreshing}
         onBack={() => setSelection(null)} onRefresh={refresh} onSave={refresh} />
-        : selection && <Details selection={selection} summary={summary} example={example} onBack={() => setSelection(null)} />}
+        : selection && (selection.kind !== "client" || !owner) && <Details selection={selection} summary={summary} example={example} source={source} onBack={() => setSelection(null)} />}
     </div>
   );
 }

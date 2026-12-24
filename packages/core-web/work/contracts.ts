@@ -27,6 +27,9 @@ export interface MonthlyWork {
 export interface WorkSource {
   readMonth(month: string): Promise<MonthlyWork>;
   saveContract(change: Contract, editScope?: string): Promise<Contract>;
+  /** Owner data must be cleared when a fresh read fails. */
+  owner?: boolean;
+  clientName?(id: string | null): string;
   projectName(id: string | null): string;
 }
 
