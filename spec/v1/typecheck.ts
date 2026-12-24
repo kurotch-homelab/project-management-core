@@ -72,3 +72,9 @@ export function endMembership({ scope, projects }: Directory, from: string): Cha
   const project = projects[0];
   return { scope, projectId: project.id, clientId: null, version: project.version, from };
 }
+
+type Mail = operations["getMailPreferences"]["responses"][200]["content"]["application/json"];
+type MailWrite = operations["putMailPreference"];
+export function toggleMail(mail: Mail, kind: MailWrite["parameters"]["path"]["kind"]): MailWrite["requestBody"]["content"]["application/json"] {
+  return { enabled: !mail[kind] };
+}

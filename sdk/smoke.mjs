@@ -33,7 +33,7 @@ test("installed SDK builds and serves the ordinary home with zero extensions", {
   assert.equal(health.status, 200);
   assert.equal(await health.text(), "ok");
   for (const [path, method, status] of [
-    ["/v1/extensions", "GET", 401], ["/v1/settings", "GET", 401], ["/missing", "GET", 404],
+    ["/v1/settings/mail", "GET", 401], ["/v1/extensions", "GET", 401], ["/v1/settings", "GET", 401], ["/missing", "GET", 404],
     ["/api/health", "POST", 404], ["/demo", "GET", 404],
   ]) assert.equal((await fetch(origin + path, { method })).status, status, method + " " + path);
 
@@ -77,6 +77,7 @@ test("signed-in SDK consumer sees an empty extension directory", { timeout: 30_0
   await serveOwner(t, fixture);
   const owner = ownerHttp(fixture.origin);
   await owner.login();
+  assert.equal((await owner.request("/v1/settings/mail")).status, 503);
   const directory = await owner.request("/v1/extensions");
   assert.equal(directory.status, 200);
   assert.deepEqual(await directory.json(), { clients: [], clientId: null, extensions: [], history: [] });
