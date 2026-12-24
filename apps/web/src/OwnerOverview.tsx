@@ -55,6 +55,7 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
         projectName: id => id === null ? "案件未割当" : projects.get(id) ?? id,
         clientName: id => id === null ? "所属履歴不明" : clients.get(id) ?? id,
         async saveContract(change, editScope) {
+          if (!current()) throw new HttpError(409);
           try {
             return await httpSource.saveContract(change, editScope);
           } catch (error) {
@@ -63,16 +64,26 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
           }
         },
         async readMonth(month) {
-          try {
-            const result = await httpSource.readMonth(month);
-            if (!sameScope(result.context, summary.context) || (await selection()).tag !== selected.tag) {
-              throw new HttpError(409);
-            }
-            return result;
-          } catch (error) {
-            if (current() && error instanceof HttpError && [401, 409].includes(error.status)) void refresh();
-            throw error;
+          const read = await httpSource.readMonth(month).then(
+            result => ({ result, scope: result.context }),
+            async error => {
+              if (!current()) throw error;
+              // A failed monthly response has no scope. Verify the owner and
+              // membership independently before keeping an open draft.
+              const verified = error instanceof HttpError && [401, 409].includes(error.status)
+                ? null : await request<Summary>("/v1/time-summary").catch(() => null);
+              return { error, scope: verified?.data.context };
+            },
+          );
+          if (!current()) throw new HttpError(409);
+          if (!read.scope || !sameScope(read.scope, summary.context) ||
+              (await selection().catch(() => null))?.tag !== selected.tag) {
+            if (current()) void refresh();
+            throw new HttpError(409);
           }
+          if (!current()) throw new HttpError(409);
+          if ("error" in read) throw read.error;
+          return read.result;
         },
       };
       const { organizationId, memberId, connectionId } = summary.context;

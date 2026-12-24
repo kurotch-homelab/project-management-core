@@ -1,28 +1,38 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
-import Input from "@cloudscape-design/components/input";
+import Input, { type InputProps } from "@cloudscape-design/components/input";
 import { DetailPanel } from "../src/DetailPanel";
 import { VersionConflict, type ClientWork, type WorkSource } from "./contracts";
 import { limitInput, parseLimit } from "./limit";
 
+export type EditTarget = Pick<ClientWork, "clientName" | "contract" | "editScope">;
+
 interface Props {
-  client: ClientWork;
+  client: EditTarget;
   source: WorkSource;
   readFailed: boolean;
+  readPending: boolean;
   onBack(): void;
   onSaved(): void;
   onRefresh(): Promise<boolean>;
 }
 
-export function ContractEditor({ client, source, readFailed, onBack, onSaved, onRefresh }: Props) {
+export function ContractEditor({ client, source, readFailed, readPending, onBack, onSaved, onRefresh }: Props) {
   const { contract } = client;
   const [minimum, setMinimum] = useState(limitInput(contract.minimumSeconds));
   const [maximum, setMaximum] = useState(limitInput(contract.maximumSeconds));
   const [attempted, setAttempted] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "conflict" | "reloading" | "error">("idle");
   const pending = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const upperLimit = useRef<InputProps.Ref>(null);
+  useLayoutEffect(() => {
+    const dialog = form.current?.closest("dialog");
+    if (source.owner && !readPending && dialog && !dialog.closest("[hidden]") &&
+        (dialog === document.activeElement || !dialog.contains(document.activeElement))) upperLimit.current?.focus();
+  }, [source, readPending, readFailed]);
   const busy = status === "saving" || status === "reloading";
   const conflict = status === "conflict" || status === "reloading";
   const low = parseLimit(minimum);
@@ -34,7 +44,7 @@ export function ContractEditor({ client, source, readFailed, onBack, onSaved, on
   async function save(event: FormEvent) {
     event.preventDefault();
     setAttempted(true);
-    if (low === undefined || high === undefined || maximumError || pending.current || readFailed || conflict) return;
+    if (low === undefined || high === undefined || maximumError || pending.current || readPending || readFailed || conflict) return;
     pending.current = true;
     setStatus("saving");
     try {
@@ -48,7 +58,7 @@ export function ContractEditor({ client, source, readFailed, onBack, onSaved, on
   }
 
   async function reloadAfterConflict() {
-    if (pending.current) return;
+    if (pending.current || readPending || readFailed) return;
     pending.current = true;
     setStatus("reloading");
     try {
@@ -62,8 +72,9 @@ export function ContractEditor({ client, source, readFailed, onBack, onSaved, on
   return (
     <DetailPanel title={`${client.clientName} · ${contract.month} の契約編集`}
       onBack={() => { if (!pending.current) onBack(); }}>
-      <form className="work-form" onSubmit={save}>
-        {readFailed && <Alert type="error" action={<Button formAction="none" onClick={onRefresh}>再試行</Button>}>
+      <form ref={form} className="work-form" onSubmit={save}>
+        {readPending && <p role="status">最新の契約を確認中</p>}
+        {readFailed && <Alert type="error" action={<Button formAction="none" disabled={readPending} onClick={onRefresh}>再試行</Button>}>
           最新の契約を取得できません。編集中の値を保持しています。
         </Alert>}
         <p>編集元の版 {contract.version}</p>
@@ -72,16 +83,16 @@ export function ContractEditor({ client, source, readFailed, onBack, onSaved, on
           <Input value={minimum} disabled={busy} onChange={({ detail }) => setMinimum(detail.value)} />
         </FormField>
         <FormField label="上限（時間）" errorText={attempted ? maximumError : undefined}>
-          <Input value={maximum} disabled={busy} onChange={({ detail }) => setMaximum(detail.value)} />
+          <Input ref={upperLimit} value={maximum} disabled={busy} onChange={({ detail }) => setMaximum(detail.value)} />
         </FormField>
         {conflict && <Alert type="warning" header="契約の版が競合しました">
           編集元の版または接続先が変わりました。入力を破棄して最新の契約を確認してください。
-          <div><Button formAction="none" onClick={reloadAfterConflict} loading={status === "reloading"} disabled={readFailed}>
+          <div><Button formAction="none" onClick={reloadAfterConflict} loading={status === "reloading"} disabled={readPending || readFailed}>
             最新版を読み直す
           </Button></div>
         </Alert>}
         {status === "error" && <Alert type="error">契約を保存できません。再度保存してください。</Alert>}
-        <div><Button variant="primary" formAction="submit" loading={status === "saving"} disabled={readFailed || conflict}>
+        <div><Button variant="primary" formAction="submit" loading={status === "saving"} disabled={readPending || readFailed || conflict}>
           契約を保存
         </Button></div>
       </form>

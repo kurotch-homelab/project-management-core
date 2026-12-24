@@ -3,6 +3,7 @@ import test from "node:test";
 import { Pool } from "pg";
 import { chromium } from "playwright-core";
 import { ownerFixture, clientId, projectId, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
+import { checkOwnerDraft } from "./owner-contract-draft.mjs";
 import { foreground, holdResponse } from "./foreground.mjs";
 import { serveOwner } from "./owner-server.mjs";
 
@@ -126,19 +127,25 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   assert.deepEqual((await pool.query("SELECT organization_id, client_id, month, maximum_seconds, version FROM monthly_contracts")).rows,
     [{ organization_id: organization, client_id: secondClient, month: "2025-12", maximum_seconds: "7200", version: "1" }]);
 
+  const peer = await context.newPage();
+  await peer.goto(origin + "/?view=settings");
+  for (const view of ["work", "home"]) {
+    const draftId = "00000000-0000-4000-8000-" + (view === "work" ? "000000000101" : "000000000102");
+    upstream.clients.push({ id: draftId, name: "契約確認用", is_archived: false });
+    await checkOwnerDraft({ page, peer, pool, origin, clientId: draftId, view });
+    upstream.clients.pop();
+  }
   await page.getByRole("link", { name: "要調整を開く" }).press("Enter");
   const workRow = page.getByRole("button", { name: "取引先サンプルの内訳" });
   await workRow.press("Enter");
   await edit.press("Enter");
   await limit.fill("3");
-  const peer = await context.newPage();
-  await peer.goto(origin + "/?view=settings");
   assert.equal((await put(contracts, { ...clients[1].contract, maximumSeconds: 7000 },
     { [tokenName]: read.headers()[tokenName.toLowerCase()] })).status(), 200);
   await page.bringToFront();
   await foreground(page, "focus");
   const conflict = page.waitForResponse(r => r.url() === origin + contracts && r.request().method() === "PUT");
-  await save.press("Enter");
+  await save.and(page.locator(":enabled")).press("Enter");
   assert.equal((await conflict).status(), 409);
   await page.getByText("契約の版が競合しました").waitFor();
   assert.equal(await limit.inputValue(), "3");
@@ -150,9 +157,41 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await detail.waitFor({ state: "detached" });
   assert.ok(await workRow.evaluate(el => el === document.activeElement));
   await page.getByRole("checkbox", { name: "要調整" }).press("Space");
+  // Changing month and client while the previous month is still on the wire
+  // must not reuse the previous input, version or report.
+  const oldLimit = "5:43:21";
+  const oldEditor = page.getByRole("dialog", { name: "取引先サンプル · 2025-12 の契約編集" });
+  const openDraft = async row => {
+    await row.press("Enter");
+    await edit.and(page.locator(":enabled")).press("Enter");
+    await limit.fill(oldLimit);
+  };
+  const assertNoDraft = async () => {
+    await oldEditor.waitFor({ state: "detached" });
+    await page.waitForFunction(oldValue =>
+      Array.from(document.querySelectorAll("input")).every(input => input.value !== oldValue), oldLimit);
+  };
+  await openDraft(workRow);
+  const oldMonth = await holdResponse(page, origin + december, "GET");
+  await page.evaluate(() => window.dispatchEvent(new Event("storage")));
+  assert.equal(await oldMonth.captured, 200);
+  await page.keyboard.press("Escape");
+  await oldEditor.waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await detail.waitFor({ state: "detached" });
   await page.getByLabel("対象月").fill("2025-11");
   await page.getByText("確定実績").first().waitFor();
+  await oldMonth.release();
   assert.match(page.url(), /month=2025-11/);
+  await page.getByRole("button", { name: "Example clientの内訳" }).press("Enter");
+  await page.getByRole("button", { name: "月別契約を編集" }).press("Enter");
+  await page.getByRole("dialog", { name: "Example client · 2025-11 の契約編集" })
+    .getByText("編集元の版 0").waitFor();
+  assert.equal(await limit.inputValue(), "");
+  await assertNoDraft();
+  await page.keyboard.press("Escape");
+  await limit.waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
   await homeRow.waitFor();
 
@@ -161,6 +200,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
     await peer.getByRole("button", { name: "保存", exact: true }).press("Enter");
     await peer.getByText("接続設定を保存しました。").waitFor();
   }
+  await openDraft(homeRow);
   const delayed = await holdResponse(page, origin + "/v1/time-summary", "GET");
   await foreground(page, "focus");
   assert.equal(await delayed.captured, 200);
@@ -169,12 +209,15 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await page.getByRole("button", { name: "今月の実績 0h", exact: true }).waitFor();
   await homeRow.getByText("予測準備中").first().waitFor();
   await delayed.release();
+  await assertNoDraft();
   assert.equal(await actual.count(), 0);
   assert.equal((await (await get(december)).json()).clients[1].contract.version, 0);
   assert.equal((await put(contracts, clients[1].contract, { [tokenName]: read.headers()[tokenName.toLowerCase()] })).status(), 409);
+  await openDraft(homeRow);
   await choose("");
   await page.getByText(/solidtime は未接続です/).waitFor();
   assert.equal(await homeRow.count(), 0);
+  await assertNoDraft();
   await choose(organization);
   await homeRow.waitFor();
   upstream.fail = true;
@@ -187,22 +230,40 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   upstream.entries = entries();
   await retry.press("Enter");
   await actual.waitFor();
-  const member = upstream.member;
-  upstream.member = "00000000-0000-4000-8000-000000000091";
+  await openDraft(homeRow);
+  // A monthly 503 carries no identity. Change membership without a window
+  // event: retrying that same failed read must discard the former member's draft.
+  await pool.query("ALTER TABLE monthly_contracts RENAME TO offline_contracts");
   await page.bringToFront();
   await foreground(page, "visibilitychange");
+  const draftRetry = oldEditor.getByRole("button", { name: "再試行" });
+  await draftRetry.waitFor();
+  const member = upstream.member;
+  upstream.member = "00000000-0000-4000-8000-000000000091";
+  await draftRetry.press("Enter");
+  await assertNoDraft();
+  await page.getByText("月別契約を取得できません。", { exact: false }).waitFor();
+  await pool.query("ALTER TABLE offline_contracts RENAME TO monthly_contracts");
+  await retry.press("Enter");
   await homeRow.getByText("予測準備中").first().waitFor();
   const otherMember = await (await get(december)).json();
   assert.ok(otherMember.clients.every(c => c.contract.version === 0 && c.actual.seconds === 0));
   assert.equal((await put(contracts, clients[1].contract, { [tokenName]: read.headers()[tokenName.toLowerCase()] })).status(), 409);
+  await openDraft(homeRow);
   upstream.member = member;
   const expectedUser = upstream.user;
   upstream.user = otherOrganization;
   assert.equal((await get("/v1/time-summary")).status(), 503);
+  await foreground(page, "focus");
+  await retry.waitFor();
+  await assertNoDraft();
   upstream.user = expectedUser;
+  await retry.press("Enter");
+  await openDraft(homeRow);
   await peer.getByRole("button", { name: "ログアウト" }).press("Enter");
   await page.getByText(/本人確認のためログインしてください/).waitFor();
   await denied();
+  await assertNoDraft();
   assert.equal(await homeRow.count(), 0);
   assert.deepEqual(external, []);
   output.push(await page.content());

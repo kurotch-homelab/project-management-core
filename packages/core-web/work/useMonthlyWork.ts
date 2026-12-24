@@ -5,6 +5,7 @@ export function useMonthlyWork(source: WorkSource | null, month: string) {
   const [data, setData] = useState<MonthlyWork | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [completedSource, setCompletedSource] = useState<WorkSource | null>(null);
   const latestRequest = useRef(0);
   const refresh = useCallback(async () => {
     if (!source) return false;
@@ -23,13 +24,18 @@ export function useMonthlyWork(source: WorkSource | null, month: string) {
       }
       return false;
     } finally {
-      if (latestRequest.current === request) setRefreshing(false);
+      if (latestRequest.current === request) {
+        setCompletedSource(source);
+        setRefreshing(false);
+      }
     }
   }, [source, month]);
 
   useEffect(() => {
-    if (!source?.owner) setData(null);
-    setFailed(false);
+    if (!source?.owner) {
+      setData(null);
+      setFailed(false);
+    }
     if (!source) { setRefreshing(false); return; }
     void refresh();
     const restored = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
@@ -41,5 +47,5 @@ export function useMonthlyWork(source: WorkSource | null, month: string) {
       window.removeEventListener("storage", refresh);
     };
   }, [source, refresh]);
-  return { data, failed, refreshing, refresh };
+  return { data, failed, refreshing: refreshing || (!!source?.owner && completedSource !== source), refresh };
 }
