@@ -8,6 +8,7 @@ import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, rea
 import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
 import { readSolidtime } from "../solidtime/index.ts";
 import { ownerAccess } from "../auth/owner.ts";
+import { receiveDeviceEvents } from "../sync/routes.ts";
 
 // Shared by the ordinary server and the explicitly selected, synthetic demo process.
 export function publicApp() {
@@ -37,6 +38,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore) {
   app.use("/auth/*", privateHeaders);
   app.use("/v1/*", privateHeaders);
   owner.register(app);
+  app.post("/v1/device-events", receiveDeviceEvents(pool));
   app.use("/v1/*", owner.guard);
 
   function settingsResponse(c: Context, { revision, selection }: Awaited<ReturnType<typeof settings.status>>) {

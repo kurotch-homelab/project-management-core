@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { isAbsolute } from "node:path";
 import { getRequestListener } from "@hono/node-server";
@@ -8,6 +9,7 @@ import { ownerFixture, clientId, projectId, organization, otherOrganization } fr
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
+import { Pool } from "pg";
 
 async function server(t, { args = [], projects = false, startupLines = [] } = {}) {
   const trace = "./packages/extension-api/test/trace-registration.mjs";
@@ -173,6 +175,33 @@ test("the ordinary owner routes save contracts under the selected membership in 
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), { ...input, version: 1 });
   const url = origin + "/v1/monthly-contracts?month=2025-12";
+  // Exercise device credentials against the same live owner routes, membership, and saved contract.
+  const db = new Pool({ connectionString: database.href });
+  t.after(() => db.end());
+  const token = randomBytes(32).toString("base64url");
+  const deviceId = "owner-route-check";
+  await db.query("INSERT INTO public.sync_devices (device_id, credential_digest) VALUES ($1, $2)",
+    [deviceId, createHash("sha256").update(token).digest()]);
+  const deviceHeaders = { Authorization: "Bearer " + token, Origin: origin, "Content-Type": "application/json" };
+  const batch = JSON.stringify({ protocolVersion: 1, deviceId, events: [
+    { eventId: "example", position: 1, capturedAt: "2025-12-01T09:01:00Z" },
+  ] });
+  const sync = origin + "/v1/device-events";
+  assert.equal((await fetch(sync, { method: "POST", headers: deviceHeaders, body: batch })).status, 200);
+  assert.equal((await fetch(sync, { method: "POST", headers, body: batch })).status, 401);
+  const edits = { ...input, version: 1, maximumSeconds: 3600 };
+  const putHeaders = { ...deviceHeaders, "Contract-Edit-Scope": scope };
+  const beforeDenied = upstream.reads.length;
+  for (const path of ["/v1/settings", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
+    assert.equal((await fetch(origin + path, { headers: deviceHeaders })).status, 401);
+  }
+  assert.equal((await fetch(url, { method: "PUT", headers: putHeaders, body: JSON.stringify(edits) })).status, 401);
+  assert.equal((await fetch(origin + "/v1/settings", { method: "PUT", headers: deviceHeaders,
+    body: JSON.stringify({ organizationId: null }) })).status, 401);
+  assert.equal((await fetch(url, { method: "PUT", headers: { ...putHeaders, Cookie: headers.Cookie, Origin: "https://other.example.test" },
+    body: JSON.stringify(edits) })).status, 403);
+  assert.equal(upstream.reads.length, beforeDenied);
+  assert.equal(JSON.parse(await readFile(env.SOLIDTIME_SELECTION_FILE, "utf8")), organization);
   const monthly = await (await fetch(url, { headers })).json();
   assert.equal(monthly.context.organizationId, organization);
   assert.deepEqual(monthly.clients[0].contract, { ...input, version: 1 });
