@@ -4,8 +4,10 @@ import { createInterface } from "node:readline";
 
 function startupAddress(child, output, timeoutMs) {
   const lines = createInterface({ input: child.stdout });
+  const probe = new AbortController();
   return new Promise((resolve, reject) => {
     function finish() {
+      probe.abort();
       clearTimeout(timer);
       lines.off("line", firstLine);
       child.off("exit", exited);
@@ -13,15 +15,26 @@ function startupAddress(child, output, timeoutMs) {
     }
     function exited() { finish(); reject(new Error("Owner server exited before startup")); }
     function failed() { finish(); reject(new Error("Owner server could not start")); }
-    function firstLine(line) {
-      finish();
+    async function firstLine(line) {
       const match = /^http:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(line);
       if (!match || Number(match[1]) < 1 || Number(match[1]) > 65535) {
+        finish();
         reject(new Error("Owner server returned an invalid startup address"));
         return;
       }
       lines.on("line", message => output.push(message));
-      resolve(line);
+      try {
+        const response = await fetch(line + "/api/health", { redirect: "error", signal: probe.signal });
+        if (response.status === 200 && await response.text() === "ok") {
+          finish();
+          resolve(line);
+          return;
+        }
+      } catch {
+        if (probe.signal.aborted) return;
+      }
+      finish();
+      reject(new Error("Owner server health check failed"));
     }
     const timer = setTimeout(() => {
       finish();

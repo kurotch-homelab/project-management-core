@@ -24,7 +24,7 @@ export function ContractEditor({ client, source, readFailed, readPending, onBack
   const [minimum, setMinimum] = useState(limitInput(contract.minimumSeconds));
   const [maximum, setMaximum] = useState(limitInput(contract.maximumSeconds));
   const [attempted, setAttempted] = useState(false);
-  const [status, setStatus] = useState<"idle" | "saving" | "conflict" | "reloading" | "unconfirmed" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "saving" | "conflict" | "reloading" | "unconfirmed" | "interrupted" | "error">("idle");
   const pending = useRef(false);
   // A PUT can finish after a new source is installed or the editor is closed.
   const live = useRef<Pick<Props, "onRefresh" | "onSaved"> | null>(null);
@@ -79,7 +79,7 @@ export function ContractEditor({ client, source, readFailed, readPending, onBack
     setStatus("saving");
     try {
       if (source.owner && !await confirmTarget()) {
-        setStatus("idle");
+        if (live.current) setStatus("interrupted");
         return;
       }
       await source.saveContract({ ...contract, minimumSeconds: low, maximumSeconds: high }, client.editScope);
@@ -128,6 +128,9 @@ export function ContractEditor({ client, source, readFailed, readPending, onBack
           <div><Button formAction="none" onClick={reloadAfterConflict} loading={status === "reloading"} disabled={readPending || readFailed}>
             最新版を読み直す
           </Button></div>
+        </Alert>}
+        {status === "interrupted" && !readFailed && !readPending && <Alert type="warning">
+          保存前の確認が完了せず、契約は保存されていません。「契約を保存」で再試行してください。
         </Alert>}
         {status === "error" && <Alert type="error">契約を保存できません。再度保存してください。</Alert>}
         <div><Button variant="primary" formAction="submit" loading={status === "saving"} disabled={busy || readPending || readFailed || conflict || unconfirmed}>
