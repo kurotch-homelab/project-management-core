@@ -37,3 +37,7 @@ curl -i http://127.0.0.1:3000/api/health
 - [実装と検証](docs/project-management/DEVELOPMENT.md)にはAPIの入出力、試験データ、端末同期の確認方法があります。
 
 個別の変更内容と完了条件は[Issues](https://github.com/kurotch-homelab/project-management-core/issues)を参照してください。実装時の注意点は[AGENTS.md](AGENTS.md)にまとめています。
+
+## ライセンス
+
+本体のオリジナル部分には [MIT License](LICENSE) を適用します。第三者のコード、依存パッケージ、フォントなどには、それぞれの著作権表示とライセンス条件が適用されます。

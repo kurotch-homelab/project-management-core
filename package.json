@@ -2,6 +2,7 @@
   "name": "@project-management/workspace",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "workspaces": [
     "apps/*",
