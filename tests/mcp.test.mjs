@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash, randomBytes } from "node:crypto";
+import { Pool } from "pg";
 import { projectFixture } from "./owner-project-fixture.mjs";
 import { revalidate } from "./foreground.mjs";
 import { clientId, projectId, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
@@ -91,7 +93,7 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   assert.deepEqual(list.result.tools.map(t => t.name), ["get_work_summary", "get_client_forecast"]);
   assert.deepEqual(list.result.tools[1].inputSchema.properties.alias.enum, ["Blue"]);
   assert.equal((await client.rpc("tools/call", { name: "set_contract", arguments: {} })).error.code, -32602);
-  async function compare() {
+  async function compare(candidateStatus) {
     const periods = (await (await owner.get("/v1/time-summary?clientId=" + clientId)).json()).periods;
     const result = [];
     for (const [index, period] of ["today", "week", "month"].entries()) {
@@ -100,8 +102,9 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
       assert.equal(data.actualSeconds, [600, 2400, 6000][index]);
       assert.deepEqual(data, { aliases: ["Blue"], asOf: "2025-12-24T12:00:00Z", period,
         startDate: web.startDate, endDateExclusive: web.endDateExclusive, actualSeconds: web.actual.seconds,
-        candidates: { status: "unconnected", seconds: null }, baselineSeconds: web.baselineSeconds,
+        candidates: web.candidates, baselineSeconds: web.baselineSeconds,
         utilizationPercent: 100 * web.actual.seconds / web.baselineSeconds });
+      assert.deepEqual(data.candidates, { status: candidateStatus, seconds: null });
       result.push(data);
     }
     const { clients: [web] } = await (await owner.get(monthPath + "&clientId=" + clientId)).json();
@@ -111,7 +114,7 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
       remainingToMaximumSeconds: web.remainingToMaximumSeconds, forecast: web.forecast });
     return [...result, data];
   }
-  const before = await compare();
+  await compare("unconnected");
   await page.getByRole("button", { name: "集計を確認" }).press("Enter");
   const preview = page.getByRole("region", { name: "共有範囲の集計" });
   await preview.getByText(/今日.*実績 10分/).waitFor();
@@ -120,25 +123,57 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   await preview.getByText("2025-12-24T12:00:00Z").waitFor();
   await preview.getByText(/Blue.*2025-12 月末見込み/).waitFor();
   await preview.getByText(/今日.*未登録候補 端末未接続/).waitFor();
-  // The loopback owner source has no device. Exercise the other published
-  // candidate states using the same scoped HTTP document and visible preview.
-  await page.reload();
-  await page.route("**/v1/time-summary?*", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    data.periods.today.candidates = { status: "unattributed", seconds: null };
-    data.periods.week.candidates = { status: "unavailable", seconds: null };
-    await route.fulfill({ response, json: data });
-  }, { times: 1 });
-  await page.getByRole("button", { name: "集計を確認" }).press("Enter");
-  await preview.getByText(/今日.*未登録候補 取引先別に集計できません/).waitFor();
-  await preview.getByText(/今週.*未登録候補 取得できません/).waitFor();
+  async function checkPreview(label) {
+    await page.reload();
+    await page.getByRole("button", { name: "集計を確認" }).press("Enter");
+    await preview.getByText(label).waitFor();
+  }
+  const db = new Pool({ connectionString: f.database.href, statement_timeout: 8000 });
+  t.after(() => db.end());
+  const deviceToken = randomBytes(32).toString("base64url");
+  const scope = directory.scope;
+  await db.query(`INSERT INTO sync_devices (device_id, credential_digest, owner_issuer, owner_subject,
+    connection_id, organization_id, user_id, member_id, display_number) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1)`,
+    ["sample-device", createHash("sha256").update(deviceToken).digest(), f.issuer, env.OIDC_OWNER_SUBJECT,
+      scope.connectionId, scope.organizationId, scope.userId, scope.memberId]);
+  const get = async path => {
+    const response = await owner.get(path);
+    assert.equal(response.status(), 200);
+    return response.json();
+  };
+  const withDetails = "/v1/time-summary?include=candidates";
+  const before = await compare("unattributed");
+  assert.equal((await get(withDetails)).candidateReport.periods.today.seconds, 0);
+  await checkPreview(/今日.*未登録候補 取引先別に集計できません/);
+  const sync = await fetch(origin + "/v1/device-events", { method: "POST", signal: AbortSignal.timeout(10_000),
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + deviceToken },
+    body: JSON.stringify({ protocolVersion: 1, deviceId: "sample-device", events: [
+      { position: 1, eventId: "during-work", capturedAt: "2025-12-24T00:00:01Z" },
+      { position: 2, eventId: "outside-work", capturedAt: "2025-12-24T05:00:00Z" },
+    ] }) });
+  assert.equal(sync.status, 200);
+  const report = await get("/v1/candidates");
+  assert.equal(report.periods.today.seconds, 1);
+  assert.equal(report.devices.length, 1);
+  assert.deepEqual((await get(withDetails)).candidateReport, report);
+  assert.ok(!Object.hasOwn(await get(withDetails + "&clientId=" + clientId), "candidateReport"));
+  assert.deepEqual(await compare("unattributed"), before);
+  // Only this test's disposable database is used. Actuals stay readable if
+  // device observations cannot be retrieved.
+  await db.query("ALTER TABLE device_events RENAME TO offline_events");
+  try {
+    await compare("unavailable");
+    await checkPreview(/今日.*未登録候補 取得できません/);
+  } finally {
+    await db.query("ALTER TABLE offline_events RENAME TO device_events");
+  }
   const a = exampleId(41);
   upstream.clients.push({ id: a, name: "架空A社", is_archived: false });
   upstream.extraProjects.push({ id: exampleId(42), name: "架空案件", client_id: a, is_archived: false, is_billable: true });
   await grant(exampleId(42), a);
   upstream.entries.push(entry(43, exampleId(42), "2025-11-01", 14400), entry(44, exampleId(42), "2025-12-24", 28800));
-  assert.deepEqual(await compare(), before);
+  assert.deepEqual(await compare("unattributed"), before);
+  assert.equal((await get(withDetails)).candidateReport.periods.today.seconds, 0);
   assert.equal((await (await owner.get("/v1/time-summary")).json()).periods.today.actual.seconds, 36600);
   const write = async input => owner.put(endpoint, input, { "If-Match": (await owner.get(endpoint)).headers().etag });
   const view = await (await owner.get(endpoint)).json();
@@ -168,6 +203,7 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   assert.equal((await client.rpc("tools/call", { name: "get_client_forecast", arguments: { alias: "Blue" } })).error.code, -32602);
   assert.equal((await client.call("get_client_forecast", { alias: "Sky" })).alias, "Sky");
   await owner.select(otherOrganization);
+  assert.equal((await get("/v1/candidates")).status, "unconnected");
   assert.equal((await client.post("tools/list", {})).status, 403);
   assert.equal(await revalidate(page, "pageshow", origin + endpoint), 200);
   assert.equal(await toggle.isChecked(), false);
@@ -199,7 +235,18 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   t.after(() => other.context.close());
   assert.deepEqual((await (await other.get(endpoint)).json()).connections, []);
   assert.equal((await second.post("tools/list", {})).status, 403);
+  assert.equal((await (await other.get("/v1/candidates")).json()).status, "unconnected");
   env.OIDC_OWNER_SUBJECT = upstream.subject = originalSubject;
+  const primary = env.SOLIDTIME_API_BASE_URL;
+  env.SOLIDTIME_API_BASE_URL = f.issuer + "/secondary/api/";
+  f.restart(true);
+  const secondary = await f.session(375);
+  t.after(() => secondary.context.close());
+  await secondary.select(organization);
+  assert.deepEqual((await (await secondary.get(endpoint)).json()).connections, []);
+  assert.equal((await (await secondary.get("/v1/candidates")).json()).status, "unconnected");
+  assert.equal((await second.post("tools/list", {})).status, 403);
+  env.SOLIDTIME_API_BASE_URL = primary;
   f.restart(true);
   const restored = await f.session(Number(process.env.OWNER_WIDTH ?? 375), process.env.OWNER_SCHEME ?? "dark");
   t.after(() => restored.context.close());
