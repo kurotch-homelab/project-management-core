@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
+import { checkSettings } from "./settings.mjs";
 import { chromium } from "playwright-core";
 import { checkWorkContracts } from "./work-contracts.mjs";
 import { checkDraftRecovery, checkExampleIsolation, checkUndetermined } from "./work-contract-refresh.mjs";
@@ -102,3 +103,5 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
     });
   }
 });
+
+test("owner settings on the built server", { timeout: 90_000 }, checkSettings);

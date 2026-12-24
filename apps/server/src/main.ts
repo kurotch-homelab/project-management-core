@@ -3,7 +3,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "@project-management/core-server";
 
-const app = createApp();
+const app = createApp(process.env);
 const webRoot = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
 app.get("/", serveStatic({ root: webRoot, path: "index.html" }));

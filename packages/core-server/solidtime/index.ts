@@ -2,6 +2,7 @@ interface SolidtimeConnection {
   /** Trusted server-side configuration, including the /api/v1 prefix. */
   apiBaseUrl: string;
   organizationId: string;
+  expectedUserId?: string;
   token: string;
 }
 
@@ -131,11 +132,10 @@ async function readCollection<T extends { id: string }>(
   }
 }
 
-/** Resolve the authenticated member first, then return a complete read of the selected organization. */
-export async function readSolidtime({ apiBaseUrl, organizationId: selectedOrganization, token }: SolidtimeConnection) {
-  const read = makeReader(apiBaseUrl, token);
+async function resolveIdentity(read: Read, selectedOrganization: string, expectedUserId?: string) {
   const organizationId = id(selectedOrganization);
   const userId = id(object((await read("users/me")).data).id);
+  if (expectedUserId !== undefined) requireResponse(userId === id(expectedUserId));
   const { data, links, meta } = await read("users/me/memberships");
   requireResponse(Array.isArray(data));
   // This endpoint returns all memberships in one response in v0.25.0.
@@ -145,6 +145,19 @@ export async function readSolidtime({ apiBaseUrl, organizationId: selectedOrgani
   if (matches.length !== 1) throw new Error("Unable to identify solidtime membership");
   const memberId = id(matches[0].id);
 
+  return { organizationId, userId, memberId };
+}
+
+/** Check the credential and membership without reading any work records. */
+export async function checkSolidtimeMembership(connection: SolidtimeConnection) {
+  const read = makeReader(connection.apiBaseUrl, connection.token);
+  await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
+}
+
+/** Resolve the authenticated member first, then return a complete read of the selected organization. */
+export async function readSolidtime({ apiBaseUrl, organizationId: selectedOrganization, token, expectedUserId }: SolidtimeConnection) {
+  const read = makeReader(apiBaseUrl, token);
+  const { organizationId, userId, memberId } = await resolveIdentity(read, selectedOrganization, expectedUserId);
   // Only projected fields leave the adapter. Reject a credential echoed in one of those fields.
   function publicFields<T extends Row>(row: T): T {
     requireResponse(!Object.values(row).some(value => typeof value === "string" && value.includes(token)));

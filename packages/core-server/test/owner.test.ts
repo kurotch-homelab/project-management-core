@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import { access, readFile } from "node:fs/promises";
+import test from "node:test";
+import { getRequestListener } from "@hono/node-server";
+import { createApp } from "../src/index.ts";
+import { organization, ownerFixture } from "./owner-fixture.ts";
+
+test("only a verified owner can configure and read the selected solidtime membership over HTTP", async t => {
+  const { web, origin, issuer, env, upstream } = await ownerFixture(t);
+  const logs: unknown[][] = [];
+  t.mock.method(console, "error", (...args: unknown[]) => logs.push(args));
+  t.mock.method(console, "log", (...args: unknown[]) => logs.push(args));
+  let app = createApp(env);
+  const summaryExample = JSON.parse(await readFile(new URL("../../../spec/v1/examples/summary/response.json", import.meta.url), "utf8"));
+  const readsFromDisk = t.mock.method(fs, "readFile");
+  const settingReads = () => readsFromDisk.mock.calls.filter(call => call.arguments[0] === env.SOLIDTIME_SELECTION_FILE).length;
+  let aggregateCalls = 0;
+  // A stand-in for a downstream handler. The real reader supplies only the authorized membership.
+  app.get("/v1/time-summary", async c => {
+    aggregateCalls++;
+    const result = await c.var.readSolidtime();
+    return c.json({ ...summaryExample, context: {
+      ...summaryExample.context, organizationId: result.organizationId, memberId: result.memberId,
+    } });
+  });
+  web.on("request", getRequestListener(request => app.fetch(request)));
+  const surfaces: string[] = [];
+  async function request(path: string, init?: RequestInit) {
+    const response = await fetch(new URL(path, origin), { redirect: "manual", ...init });
+    surfaces.push(response.url, response.headers.get("location") ?? "", await response.clone().text(),
+      ...response.headers.getSetCookie());
+    return response;
+  }
+  function cookie(response: Response, name: string) {
+    return response.headers.getSetCookie().find(value => value.startsWith(name + "="))?.split(";")[0] ?? "";
+  }
+  async function callback() {
+    const start = await request("/auth/login", { method: "POST", headers: { Origin: origin } });
+    assert.equal(start.status, 303);
+    const location = start.headers.get("location")!;
+    assert.equal(new URL(location).origin, issuer);
+    const authorize = await request(location);
+    assert.equal(authorize.status, 302);
+    return { path: authorize.headers.get("location")!, flow: cookie(start, "__Host-login") };
+  }
+  async function login() {
+    const { path, flow } = await callback();
+    return request(path, { headers: { Cookie: flow } });
+  }
+  function save(session: string, value: unknown, source = origin) {
+    return request("/v1/settings", { method: "PUT", headers: {
+      Cookie: session, Origin: source, "Content-Type": "application/json",
+    }, body: JSON.stringify(value) });
+  }
+  async function rejected(session = "") {
+    for (const path of ["/v1/settings", "/v1/time-summary", "/v1/monthly-contracts?month=2025-12"]) {
+      const res = await request(path, { headers: { Cookie: session, "X-User": env.OIDC_OWNER_SUBJECT } });
+      assert.equal(res.status, 401);
+      assert.equal(res.headers.get("cache-control"), "no-store");
+    }
+    assert.equal((await save(session, { organizationId: organization })).status, 401);
+  }
+
+  await rejected();
+  await rejected("__Host-owner=example-owner");
+  const initial = await callback();
+  const wrongState = new URL(initial.path);
+  wrongState.searchParams.set("state", "different");
+  assert.match((await request(wrongState.href, { headers: { Cookie: initial.flow } })).headers.get("location")!, /login=denied/);
+  assert.match((await request(initial.path, { headers: { Cookie: initial.flow } })).headers.get("location")!, /login=denied/);
+  for (const failure of ["other", "expired", "issuer", "signature", "nonce"]) {
+    upstream.subject = failure === "other" ? "example-other" : env.OIDC_OWNER_SUBJECT;
+    upstream.tokenIssuer = failure === "issuer" ? "https://other.example.test" : issuer;
+    upstream.ttl = failure === "expired" ? -120 : 3600;
+    upstream.wrongKey = failure === "signature";
+    upstream.wrongNonce = failure === "nonce";
+    const denied = await login();
+    assert.match(denied.headers.get("location")!, /login=denied/);
+    assert.equal(cookie(denied, "__Host-owner"), "");
+    await rejected();
+  }
+  assert.deepEqual(upstream.reads, []);
+  assert.equal(aggregateCalls, 0);
+  assert.equal(settingReads(), 0);
+  await assert.rejects(access(env.SOLIDTIME_SELECTION_FILE), { code: "ENOENT" });
+
+  upstream.wrongNonce = false;
+  const signedIn = await login();
+  assert.equal(signedIn.headers.get("location"), "/?view=settings");
+  const session = cookie(signedIn, "__Host-owner");
+  assert.match(session, /^__Host-owner=.+/);
+  const flags = signedIn.headers.getSetCookie().find(v => v.startsWith(session))!;
+  for (const flag of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"]) assert.ok(flags.includes(flag));
+  const headers = { Cookie: session };
+  assert.deepEqual(await (await request("/v1/settings", { headers })).json(), { organizations: [organization], organizationId: null });
+
+  for (const source of ["", "https://other.example.test"]) {
+    assert.equal((await save(session, { organizationId: organization }, source)).status, 403);
+    assert.equal((await request("/auth/logout", { method: "POST", headers: { ...headers, Origin: source } })).status, 403);
+  }
+  for (const value of [{ organizationId: "other" }, { organizationId: organization, apiBaseUrl: issuer }, { token: "ignored" }]) {
+    assert.equal((await save(session, value)).status, 400);
+  }
+  assert.equal((await request("/v1/settings", { method: "PUT", headers: { ...headers, Origin: origin }, body: "{}" })).status, 415);
+  assert.deepEqual(upstream.reads, []);
+
+  upstream.user = organization;
+  assert.equal((await save(session, { organizationId: organization })).status, 503);
+  assert.deepEqual(upstream.reads, ["/api/users/me"]);
+  upstream.user = env.SOLIDTIME_USER_ID;
+  upstream.fail = true;
+  assert.equal((await save(session, { organizationId: organization })).status, 503);
+  upstream.fail = false;
+  await assert.rejects(access(env.SOLIDTIME_SELECTION_FILE), { code: "ENOENT" });
+  const saved = await save(session, { organizationId: organization });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { organizations: [organization], organizationId: organization });
+  assert.equal(JSON.parse(await readFile(env.SOLIDTIME_SELECTION_FILE, "utf8")), organization);
+  const summary = await request("/v1/time-summary", { headers });
+  const { context, periods } = await summary.json();
+  assert.equal(context.organizationId, organization);
+  assert.equal(context.memberId, upstream.member);
+  assert.deepEqual(periods, summaryExample.periods);
+  assert.equal(aggregateCalls, 1);
+  assert.equal((await save(session, { organizationId: null })).status, 200);
+  assert.equal(JSON.parse(await readFile(env.SOLIDTIME_SELECTION_FILE, "utf8")), null);
+
+  const reads = upstream.reads.length;
+  const diskReads = settingReads();
+  assert.equal((await request("/auth/logout", { method: "POST", headers: { ...headers, Origin: origin } })).status, 204);
+  await rejected(session);
+  const current = cookie(await login(), "__Host-owner");
+  assert.ok(current);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  t.mock.timers.tick(3601_000);
+  await rejected(current);
+  t.mock.timers.reset();
+  assert.equal(aggregateCalls, 1);
+  assert.equal(upstream.reads.length, reads);
+  assert.equal(settingReads(), diskReads);
+
+  app = createApp({});
+  await rejected(current);
+  assert.match((await request("/auth/login", { method: "POST" })).headers.get("location")!, /login=unavailable/);
+  assert.equal(await (await request("/api/health")).text(), "ok");
+  for (const secret of [env.OIDC_CLIENT_SECRET, env.SOLIDTIME_TOKEN, "fixture-access-token"]) {
+    assert.ok(!surfaces.join("\n").includes(secret));
+    assert.ok(!JSON.stringify(logs).includes(secret));
+  }
+});

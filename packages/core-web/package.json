@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/ServiceStatus.tsx",
     "./home": "./home/HomeDashboard.tsx",
-    "./work": "./work/index.ts"
+    "./work": "./work/index.ts",
+    "./settings": "./settings/Settings.tsx"
   },
   "dependencies": {
     "@cloudscape-design/components": "3.0.1442",

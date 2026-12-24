@@ -4,12 +4,88 @@ info:
   version: 1.0.0
   description: 本人・組織・接続先は認証済みの範囲から決まる。秒数は表示前の整数値。
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+security:
+  - ownerSession: []
 paths:
+  /auth/login:
+    post:
+      operationId: beginOwnerLogin
+      summary: 同一オリジンのフォームから本人確認を開始する
+      security: []
+      responses:
+        '303':
+          description: 認証先かログインを利用できない旨の設定画面へ移動
+          headers:
+            Location:
+              schema: { type: string }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /auth/callback:
+    get:
+      operationId: completeOwnerLogin
+      summary: OIDC 応答を検証し、許可した本人のセッションを開始する
+      security: []
+      responses:
+        '303':
+          description: ログイン結果に応じて設定画面に移動
+          headers:
+            Location:
+              schema: { type: string }
+              example: '/?view=settings'
+  /auth/logout:
+    post:
+      operationId: endOwnerSession
+      summary: 同一オリジンのリクエストで現在のセッションとログイン要求を破棄する
+      responses:
+        '204':
+          description: ログアウト済み
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/settings:
+    get:
+      operationId: getConnectionSettings
+      summary: サーバーが許可した組織と現在選択中の組織を読む
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: 設定を読み込めない
+    put:
+      operationId: putConnectionSettings
+      summary: 本人が同一オリジンから接続組織を選択する。null は切断
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionUpdate'
+            examples:
+              select:
+                externalValue: ./examples/settings/update.json
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionSettings'
+        '400':
+          description: 入力または組織の指定が不正
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: リクエストの上限を超過
+        '415':
+          description: JSON 以外のリクエスト
+        '503':
+          description: 本人の所属確認または保存に失敗
   /v1/time-summary:
     get:
       operationId: getTimeSummary
       summary: 同じ集計時点の今日・今週・今月を読む
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: 各期間の実績、未登録候補、基準時間、日別・案件別内訳
           content:
@@ -31,6 +107,8 @@ paths:
             $ref: './common.schema.json#/$defs/Month'
           example: '2025-12'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: 対象月の契約と同じクライアントに帰属する実績・判定
           content:
@@ -60,6 +138,8 @@ paths:
               lowerMinimum:
                 externalValue: ./examples/contracts/update.json
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: 保存済みの条件と新しい版番号
           content:
@@ -71,6 +151,8 @@ paths:
                   externalValue: ./examples/contracts/saved.json
         '400':
           $ref: '#/components/responses/InvalidInput'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           description: 読み込み後に版が変わったため、保存せず再読み込みを求める
           content:
@@ -80,7 +162,16 @@ paths:
               example:
                 code: versionConflict
 components:
+  securitySchemes:
+    ownerSession:
+      type: apiKey
+      in: cookie
+      name: __Host-owner
   schemas:
+    ConnectionSettings:
+      $ref: './settings.schema.json'
+    ConnectionUpdate:
+      $ref: './connection-update.schema.json'
     TimeSummary:
       $ref: './time-summary.schema.json'
     MonthlyContracts:
@@ -90,6 +181,19 @@ components:
     MonthlyContract:
       $ref: './contract.schema.json'
   responses:
+    Unauthorized:
+      description: 有効な本人セッションが必要
+    Forbidden:
+      description: 操作元オリジンを確認できない
+    ConnectionSettings:
+      description: 許可された組織と選択。接続先を用意するまでは空の一覧
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConnectionSettings'
+          examples:
+            selected:
+              externalValue: ./examples/settings/response.json
     InvalidInput:
       description: 対象月、入力形式、または上下限の組み合わせが不正
       content:
