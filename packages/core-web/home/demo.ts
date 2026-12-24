@@ -1,10 +1,9 @@
 import summary from "../../../spec/v1/examples/summary/response.json";
 import { clients, projects, candidates } from "../../../spec/v1/examples/summary/input.json";
 import type { ClientWork } from "../work/contracts";
+import type { Period } from "./summary";
 
 export { summary };
-export const periods = { today: "今日", week: "今週", month: "今月" } as const;
-export type Period = keyof typeof periods;
 export type Client = ClientWork;
 export type Candidate = typeof candidates[number];
 export type Breakdown = NonNullable<ClientWork["actual"]["breakdown"]>;

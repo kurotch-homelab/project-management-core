@@ -82,6 +82,7 @@
 .home-row:hover { background: var(--track); }
 .home-pending, .home-candidate { display: flex; gap: 10px; align-items: center; }
 .home-pending { border-top: 1px solid var(--line); }
+.home-candidate-total { min-height: 44px; }
 .home-pending strong, .home-candidate strong { flex: 1; color: var(--accent); }
 .home-list { list-style: none; margin: 0; padding: 0; }
 .home-list li + li { border-top: 1px solid var(--line); }

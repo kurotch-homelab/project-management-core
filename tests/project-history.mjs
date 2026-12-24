@@ -9,7 +9,12 @@ export async function checkProjectHistory(page, origin) {
   await actual.getByRole("row", { name: "2025-12-19 所属履歴不明・保守 6h" }).waitFor();
   await actual.getByRole("row", { name: "2025-12-19 案件未割当 1h" }).waitFor();
   await page.keyboard.press("Escape");
-  await page.getByRole("link", { name: "案件の所属を開く" }).press("Enter");
+  const api = origin + "/v1/projects";
+  const [directory] = await Promise.all([
+    page.waitForResponse(r => r.url() === api && r.request().method() === "GET"),
+    page.getByRole("link", { name: "案件の所属を開く" }).press("Enter"),
+  ]);
+  assert.equal(directory.status(), 200);
 
   const edit = page.getByRole("button", { name: "開発（dev）の所属を編集" });
   const dialog = page.getByRole("dialog");
@@ -49,7 +54,11 @@ export async function checkProjectHistory(page, origin) {
   await edit.press("Enter");
   await from.fill("2025-12-20");
   await confirm.press("Enter");
-  await dialog.getByRole("button", { name: "確定して保存" }).press("Enter");
+  const [saved] = await Promise.all([
+    page.waitForResponse(r => r.url() === api && r.request().method() === "PUT"),
+    dialog.getByRole("button", { name: "確定して保存" }).press("Enter"),
+  ]);
+  assert.equal(saved.status(), 204);
   await page.getByText("所属変更を保存しました。", { exact: true }).waitFor();
   await page.getByText("確認済み　B社（b）", { exact: true }).waitFor();
   assert.equal(writes.length, 1);
@@ -57,7 +66,6 @@ export async function checkProjectHistory(page, origin) {
   await page.getByText("2025-12-20 から 終了日なし　B社（b）", { exact: true }).waitFor();
   await page.getByText("2025-11-01 から 2025-12-20 の前日まで　A社（a）", { exact: true }).waitFor();
 
-  const api = origin + "/v1/projects";
   await page.route(api, route => route.fulfill({ status: 503, json: { code: "unavailable" } }));
   await page.getByRole("button", { name: "再読み込み" }).press("Enter");
   await page.getByText("案件の所属履歴を取得できません。", { exact: true }).waitFor();

@@ -17,9 +17,12 @@ test("the explicit demo home keeps keyboard navigation inside the synthetic demo
   for (const width of [375, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-    const settingsRequests = [];
-    page.on("request", req => { if (req.url().includes("/v1/settings")) settingsRequests.push(req.url()); });
-    for (const path of ["/", "/?view=settings"]) {
+    const ownerRequests = [];
+    page.on("request", req => {
+      const path = new URL(req.url()).pathname;
+      if (path === "/v1/settings" || path.startsWith("/v1/extensions")) ownerRequests.push(path);
+    });
+    for (const path of ["/", "/?view=settings", "/demo?view=extensions"]) {
       await page.goto(origin + path);
       const actual = page.getByRole("button", { name: "今月の実績 120h", exact: true });
       await actual.press("Enter");
@@ -27,7 +30,7 @@ test("the explicit demo home keeps keyboard navigation inside the synthetic demo
       await page.keyboard.press("Escape");
       assert.equal(await page.getByRole("link", { name: "接続設定" }).count(), 0);
     }
-    assert.deepEqual(settingsRequests, []);
+    assert.deepEqual(ownerRequests, []);
     await page.close();
   }
 });

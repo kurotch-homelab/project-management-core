@@ -21,7 +21,12 @@ if (summaryDemo || projectsDemo) {
 }
 if (demoMode) {
   const html = await readFile(new URL("../../web/dist/index.html", import.meta.url), "utf8");
-  app.get("/", c => c.html(html.replace("<head>", `<head><meta name="demo-mode" content="${demoMode}">`)));
+  const demoHtml = html.replace("<head>", `<head><meta name="demo-mode" content="${demoMode}">`);
+  if (summaryDemo) app.get("/demo", c => c.html(demoHtml));
+  app.get("/", c => {
+    const url = new URL(c.req.url);
+    return summaryDemo && !url.searchParams.has("demo") ? c.redirect("/demo" + url.search) : c.html(demoHtml);
+  });
 }
 if (summaryDemo) {
   const { createDemoRoutes } = await import("@project-management/core-server/summary/demo");
