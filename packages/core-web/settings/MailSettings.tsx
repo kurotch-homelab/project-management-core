@@ -8,21 +8,28 @@ import Toggle from "@cloudscape-design/components/toggle";
 import type { MailKind, MailPreferences } from "@project-management/core-server/mail";
 
 const path = "/v1/settings/mail";
-type Panel = { kind: "ready"; data: MailPreferences; etag: string } | { kind: "loading" | "guest" | "error" };
+type Panel = { kind: "ready"; data: MailPreferences; etag: string; turn: number; saving: boolean; notice: string }
+  | { kind: "loading" | "guest" | "error" };
 
 export default function MailSettings() {
   const [panel, setPanel] = useState<Panel>({ kind: "loading" });
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
   const generation = useRef(0);
-  const active = useRef(false);
-  const writing = useRef(false);
+  const pending = useRef<{ etag: string; request: Promise<Response> } | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (notice = "") => {
     const turn = ++generation.current;
+    setPanel({ kind: "loading" });
+    const write = pending.current;
+    const read = () => fetch(path, { cache: "no-store" });
     try {
-      const response = await fetch(path, { cache: "no-store" });
+      let response = await read();
+      // The same session may still be committing a write. Confirm its new version before enabling edits.
+      if (write && response.ok && response.headers.get("ETag") === write.etag) {
+        await write.request.catch(() => {});
+        if (generation.current !== turn) return;
+        response = await read();
+      }
       let next: Panel;
       if (response.status === 401) next = { kind: "guest" };
       else {
@@ -30,7 +37,7 @@ export default function MailSettings() {
         if (!response.ok || !etag) throw new Error();
         const data: MailPreferences = await response.json();
         if (typeof data.weekly !== "boolean" || typeof data.monthly !== "boolean") throw new Error();
-        next = { kind: "ready", data, etag };
+        next = { kind: "ready", data, etag, turn, saving: false, notice };
       }
       if (generation.current === turn) setPanel(next);
     } catch {
@@ -39,12 +46,10 @@ export default function MailSettings() {
   }, []);
 
   useEffect(() => {
-    active.current = true;
     const changes = new BroadcastChannel("owner-mail");
     const sessions = new BroadcastChannel("owner-connection");
     channel.current = changes;
     function reload() {
-      setNotice("");
       void refresh();
     }
     function visible() { if (document.visibilityState === "visible") reload(); }
@@ -56,7 +61,6 @@ export default function MailSettings() {
     document.addEventListener("visibilitychange", visible);
     void refresh();
     return () => {
-      active.current = false;
       ++generation.current;
       changes.close();
       sessions.close();
@@ -67,27 +71,25 @@ export default function MailSettings() {
   }, [refresh]);
 
   async function save(kind: MailKind, enabled: boolean) {
-    if (writing.current || panel.kind !== "ready") return;
-    writing.current = true;
-    ++generation.current;
-    setBusy(true);
-    setNotice("");
+    if (panel.kind !== "ready" || panel.turn !== generation.current) return;
+    const turn = ++generation.current;
+    setPanel({ ...panel, saving: true, notice: "" });
+    const request = fetch(path + "/" + kind, { method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": panel.etag }, body: JSON.stringify({ enabled }) });
+    pending.current = { etag: panel.etag, request };
+    let notice: string;
     try {
-      const response = await fetch(path + "/" + kind, { method: "PUT",
-        headers: { "Content-Type": "application/json", "If-Match": panel.etag }, body: JSON.stringify({ enabled }) });
-      if (!active.current) return;
+      const response = await request;
+      if (generation.current !== turn) return;
       if (response.ok) channel.current?.postMessage("mail");
-      setNotice(response.ok ? "メール設定を保存しました。" : response.status === 412
-        ? "設定が変更されました。現在の設定を確認してください。" : "保存できません。現在の設定を確認してください。");
+      notice = response.ok ? "メール設定を保存しました。" : response.status === 412
+        ? "設定が変更されました。現在の設定を確認してください。" : "保存できません。現在の設定を確認してください。";
     } catch {
-      if (active.current) setNotice("保存結果を確認できません。現在の設定を確認してください。");
+      notice = "保存結果を確認できません。現在の設定を確認してください。";
     } finally {
-      if (active.current) {
-        await refresh();
-        if (active.current) setBusy(false);
-      }
-      writing.current = false;
+      if (pending.current?.request === request) pending.current = null;
     }
+    if (generation.current === turn) await refresh(notice);
   }
 
   return <Container header={<Header variant="h1">メール</Header>}>
@@ -98,11 +100,11 @@ export default function MailSettings() {
       </Alert>}
       {panel.kind === "guest" && <p>メール設定を開くには接続設定でログインしてください。</p>}
       {panel.kind === "ready" && <>
-        <Toggle checked={panel.data.weekly} disabled={busy} onChange={e => void save("weekly", e.detail.checked)}
+        <Toggle checked={panel.data.weekly} disabled={panel.saving} onChange={e => void save("weekly", e.detail.checked)}
           description="前週の登録済みの請求可能時間、未登録の候補時間、稼働率を受け取る">週次サマリー</Toggle>
-        <Toggle checked={panel.data.monthly} disabled={busy} onChange={e => void save("monthly", e.detail.checked)}
+        <Toggle checked={panel.data.monthly} disabled={panel.saving} onChange={e => void save("monthly", e.detail.checked)}
           description="前月の登録済みの請求可能時間、未登録の候補時間、稼働率と取引先別の実績・契約判定を受け取る">月次サマリー</Toggle>
-        <span role="status">{notice}</span>
+        <span role="status">{panel.notice}</span>
       </>}
       <Button href="?view=settings">接続設定へ戻る</Button>
     </SpaceBetween>
