@@ -38,27 +38,35 @@ async function revalidate(page, event, url) {
   return response.status();
 }
 
-// The server has processed the request. Only delivery to this tab is delayed.
+// Keep the real request, cookies and response. Delay delivery to React only
+// after the server has completed the request and sent its entire body.
 async function holdResponse(page, url, method) {
-  const captured = Promise.withResolvers();
-  const released = Promise.withResolvers();
-  let capturedFirst = false;
-  const handler = async route => {
-    if (capturedFirst || route.request().method() !== method) return route.fallback();
-    capturedFirst = true;
-    const response = await route.fetch();
-    captured.resolve(response.status());
-    await released.promise;
-    await route.fulfill({ response });
-  };
-  await page.route(url, handler);
+  await page.evaluate(({ url, method }) => {
+    const releases = window.settingsTestResponses ??= new Map();
+    const gate = Promise.withResolvers();
+    const hold = { release: gate.resolve, status: 0 };
+    releases.set(method, hold);
+    const original = window.fetch;
+    window.fetch = async (resource, init) => {
+      const href = new URL(resource instanceof Request ? resource.url : resource, location.href).href;
+      const verb = init?.method ?? (resource instanceof Request ? resource.method : "GET");
+      if (href !== url || verb !== method) return original(resource, init);
+      window.fetch = original;
+      const response = await original(resource, init);
+      await response.clone().arrayBuffer();
+      hold.status = response.status;
+      await gate.promise;
+      return response;
+    };
+  }, { url, method });
   return {
-    captured: captured.promise,
+    captured: page.waitForFunction(method => window.settingsTestResponses.get(method).status, method)
+      .then(handle => handle.jsonValue()),
     async release() {
-      const received = page.waitForResponse(res => res.url() === url && res.request().method() === method);
-      released.resolve();
-      await (await received).finished();
-      await page.unroute(url, handler);
+      await page.evaluate(method => {
+        window.settingsTestResponses.get(method).release();
+        window.settingsTestResponses.delete(method);
+      }, method);
       await settle(page);
     },
   };
