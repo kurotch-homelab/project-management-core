@@ -41,3 +41,9 @@ sh sdk/verify.sh /tmp/core-sdk.tar
 ## 正式リリース
 
 リポジトリの正式な published リリースで `vX.Y.Z`、本体の版、リリース参照、タグのコミット、main の履歴が一致した場合に、検証済みアーカイブを発行ジョブに渡します。発行側は転送後の SHA-256 とタグの現在位置を照合し、同じ OCI ダイジェストで `ghcr.io/kurotch-homelab/project-management-core-sdk:X.Y.Z` にコピーします。イメージラベルと `/sdk.json` に版、元コミット、拡張 API 版を記録します。
+
+発行ジョブは照合した tar の外側にある OCI ファイルだけを新しいディレクトリに書き出します。一般ユーザーの権限で `oci:<directory>:core-sdk` から manifest と圧縮済みの層を転送します。同じ版の発行は直列に実行し、レジストリのタグが同じ manifest を指していれば転送済みとして扱います。異なるダイジェストがある場合や存在確認に失敗した場合は停止します。
+
+### v0.1.0 の検査済み配布物を再送する
+
+リポジトリの **Actions → Core SDK → Run workflow** で `main` を選びます。対象は [v0.1.0](https://github.com/kurotch-homelab/project-management-core/releases/tag/v0.1.0) の [元の release 実行](https://github.com/kurotch-homelab/project-management-core/actions/runs/51631837454) が保存した `checked-core-sdk` に固定されています。再送時は正式リリースの現存、元コミットとタグ、main 履歴、当時の本体の版、verify の成功、artifact の出所と有効期限を確認します。転送時に元の tar と manifest の SHA-256 を照合します。artifact の期限切れや削除で照合できない場合は再送を終了します。
