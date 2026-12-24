@@ -7,7 +7,8 @@ import { summaryRoutes, type ContractStore } from "../summary/routes.ts";
 import { createProjectHistoryStore, createProjectRoutes, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
 import { listProjectHistories } from "../projects/postgres.ts";
 import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
-import { readSolidtime } from "../solidtime/index.ts";
+import { ownerSummarySource } from "../summary/owner-source.ts";
+import { mailSettingsRoutes } from "../mail/routes.ts";
 import { reportRoutes } from "../reports/routes.ts";
 import { reportStore } from "../reports/postgres.ts";
 import { extensionRoutes } from "../extensions/routes.ts";
@@ -15,7 +16,6 @@ import { extensionStore } from "../extensions/postgres.ts";
 import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { ownerAccess } from "../auth/owner.ts";
 import { candidateReport } from "../sync/candidates.ts";
-import { readScopedActivity } from "../sync/activity.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
 export type { ExtensionDirectory } from "../extensions/routes.ts";
@@ -96,6 +96,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       },
     };
   }
+  app.route("/v1/settings/mail", mailSettingsRoutes(pool, { issuer: issuer!, subject: subject! }, owner.sessionTag));
   async function extensionSession() {
     const revision = settings.revision();
     function check() {
@@ -142,27 +143,10 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       if (c.req.method === "PUT") throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
       throw new Error("Connection unavailable");
     }
-    const records = c.req.method === "PUT" ? null : await readSolidtime(connection);
-    const snapshot = records ? { ...records, connectionId: connection.connectionId } : await readProjectCatalog(connection);
+    const source = await ownerSummarySource(connection, historyStore, { pool, owner: { issuer: issuer!, subject: subject! },
+      catalogOnly: c.req.method === "PUT" });
     access.check();
-    const { memberId, organizationId, connectionId, clients } = snapshot;
-    const session = historyStore && projectSession(snapshot);
-    const context = { memberId, organizationId, connectionId, asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-      timeZone: "Asia/Tokyo", weekStartsOn: "monday" as const };
-    return {
-      editIdentity: [snapshot.userId, access.stamp],
-      checkAccess: access.check,
-      context,
-      entries: records?.calculationEntries,
-      clients,
-      async readRecords() {
-        const projects = session ? await readScopedMemberships(session, session) : [];
-        const snapshot = records ?? await readSolidtime(connection);
-        return { entries: snapshot.calculationEntries, projects,
-          archivedProjectIds: new Set(snapshot.projects.filter(p => p.archived).map(p => p.id)) };
-      },
-      readDeviceActivity: () => readScopedActivity(pool, { issuer: issuer!, subject: subject!, userId: snapshot.userId }, context),
-    };
+    return { ...source, editIdentity: [source.userId, access.stamp], checkAccess: access.check };
   }
   app.get("/v1/candidates", async c => {
     try {

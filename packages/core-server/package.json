@@ -9,6 +9,10 @@
       "types": "./src/index.ts",
       "default": "./dist/src/index.js"
     },
+    "./mail": {
+      "types": "./mail/index.ts",
+      "default": "./dist/mail/index.js"
+    },
     "./contracts": {
       "types": "./contracts/index.ts",
       "default": "./dist/contracts/index.js"

@@ -130,7 +130,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       const selected = organizations.find(id => url.pathname.startsWith("/api/organizations/" + id + "/"));
       if (url.pathname === "/api/organizations/" + selected + "/time-entries") {
         assert.equal(url.searchParams.get("member_id"), upstream.member);
-        const data = upstream.entries.map(entry => ({ ...entry, organization_id: selected, user_id: upstream.user }));
+        const data = upstream.entries.map(entry => ({ organization_id: selected, user_id: upstream.user, ...entry }));
         return json(res, { data, meta: { total: data.length } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/clients") {

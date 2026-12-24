@@ -10,6 +10,13 @@
 
 月別契約を編集するときは、対象月の GET 応答ヘッダー `Contract-Edit-Scope` を下書きと一緒に保持し、PUT の同名ヘッダーにその値を送る。新規作成（版 0）も同じ手順を使う。編集を始めた時点の値がないとき、または本人・組織・接続・月・設定版が変わったときは 409 を返す。保存先はサーバーの認証・接続設定から決定する。
 
+## 本人のメール設定
+
+`GET /v1/settings/mail` は本人の週次・月次の受信設定と ETag を返す。それぞれの初期値は無効。
+`PUT /v1/settings/mail/{kind}` に `weekly` または `monthly` を指定し、GET の ETag を `If-Match` に添えて保存する。
+本人と同一オリジンを確認し、本人のセッションや設定版が変わった場合は 412 を返す。再取得して現在の設定を確認する。
+[受信設定の例](examples/mail/preferences.json)・[変更例](examples/mail/update.json)・[前週・前月の集計と配信条件](../../packages/core-server/mail/README.md)
+
 ## 案件の所属
 
 `GET /v1/projects` は、認証済みの範囲で読み取った案件・クライアントと、本体で確認済みの案件別の所属期間を返す。新しい案件にも ID があり、初回確認までは版 0、期間は空。取込時点の `observedClientId` は確認済みの期間を補完しない。[架空の応答](examples/projects/directory.json)

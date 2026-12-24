@@ -21,10 +21,10 @@ interface DeviceRow {
 }
 
 export async function readScopedActivity(pool: Pool | null, owner: { issuer: string; subject: string; userId: string },
-  context: TimeContext): Promise<ScopedActivity> {
+  context: TimeContext, range = summaryRange(summaryCalendar(context))): Promise<ScopedActivity> {
   if (!pool) return { status: "unconnected", devices: [], intervals: [] };
-  const range = summaryRange(summaryCalendar(context));
   const from = Temporal.PlainDate.from(range.startDate).toZonedDateTime(context.timeZone).toInstant().toString();
+  const until = Temporal.PlainDate.from(range.endDateExclusive).toZonedDateTime(context.timeZone).toInstant().toString();
   const snapshot = Temporal.Instant.from(context.asOf).toString();
   // One statement observes the same registration, contiguous receipt and events throughout.
   // UTC second strings use the wire format, including years before PostgreSQL's AD era.
@@ -35,7 +35,7 @@ export async function readScopedActivity(pool: Pool | null, owner: { issuer: str
     ) AS latest_capture, ARRAY(
       SELECT DISTINCT e.captured_at COLLATE "C" FROM public.device_events e
       WHERE e.device_id = d.device_id AND e.position <= d.received_through
-        AND e.captured_at COLLATE "C" >= $7 AND e.captured_at COLLATE "C" < $8
+        AND e.captured_at COLLATE "C" >= $7 AND e.captured_at COLLATE "C" < $8 AND e.captured_at COLLATE "C" < $9
       ORDER BY 1
     ) AS captures
     FROM public.sync_devices d
@@ -43,7 +43,7 @@ export async function readScopedActivity(pool: Pool | null, owner: { issuer: str
         = ($1, $2, $3, $4, $5, $6)
       AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > statement_timestamp())
     ORDER BY d.display_number`, [owner.issuer, owner.subject, context.connectionId, context.organizationId,
-      owner.userId, context.memberId, from, snapshot]);
+      owner.userId, context.memberId, from, snapshot, until]);
   const devices = rows.map(({ display_number: number, latest_capture: latestCapture }) => ({
     number, latestCapture, lagSeconds: latestCapture === null ? null : (Date.parse(context.asOf) - Date.parse(latestCapture)) / 1000,
   }));
