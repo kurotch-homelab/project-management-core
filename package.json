@@ -14,9 +14,9 @@
   },
   "packageManager": "npm@11.19.1",
   "scripts": {
-    "pretypecheck": "tsc -b packages/domain",
+    "pretypecheck": "tsc -b packages/domain packages/extension-api",
     "typecheck": "tsc --noEmit",
-    "pretest": "tsc -b packages/domain",
+    "pretest": "tsc -b packages/domain packages/extension-api",
     "test": "node --test packages/*/test/*.test.ts",
     "build": "tsc -b apps/server packages/domain && npm run build --workspace @project-management/web",
     "start": "node apps/server/dist/main.js",
