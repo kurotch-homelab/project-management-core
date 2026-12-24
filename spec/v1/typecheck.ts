@@ -11,6 +11,7 @@ export function deviceLag(device: CandidateReport["devices"][number]): number | 
 }
 
 type Summary = operations["getTimeSummary"]["responses"][200]["content"]["application/json"];
+export function summaryCandidates(summary: Summary): CandidateView | null | undefined { return summary.candidateReport; }
 type Monthly = operations["getMonthlyContracts"]["responses"][200]["content"]["application/json"];
 type Query = operations["getMonthlyContracts"]["parameters"]["query"];
 type Update = operations["putMonthlyContract"]["requestBody"]["content"]["application/json"];

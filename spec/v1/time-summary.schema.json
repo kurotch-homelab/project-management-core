@@ -6,6 +6,7 @@
   "required": ["context", "periods"],
   "properties": {
     "context": {"$ref": "./common.schema.json#/$defs/Context"},
+    "candidateReport": {"anyOf": [{"$ref": "./candidate-report.schema.json"}, {"type": "null"}]},
     "periods": {
       "type": "object",
       "additionalProperties": false,

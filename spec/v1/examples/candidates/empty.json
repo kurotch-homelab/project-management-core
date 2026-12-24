@@ -16,8 +16,8 @@
     },
     {
       "number": 2,
-      "latestCapture": "2025-12-24T11:00:00Z",
-      "lagSeconds": 3600
+      "latestCapture": null,
+      "lagSeconds": null
     }
   ],
   "periods": {

@@ -263,7 +263,8 @@ for (const invalid of [{enabled: false}, {screenMonths: ["2025-12"]}, {screenGra
 const reports = ["available", "empty", "unconnected"].map(name => example("candidates", name, "candidate-report"));
 for (const report of reports) {
   for (const device of report.devices) {
-    assert.equal((Date.parse(report.context.asOf) - Date.parse(device.latestCapture)) / 1000, device.lagSeconds);
+    assert.equal(device.lagSeconds, device.latestCapture === null ? null :
+      (Date.parse(report.context.asOf) - Date.parse(device.latestCapture)) / 1000);
   }
   for (const period of Object.values(report.periods)) {
     assert.equal(period.seconds, report.status === "unconnected" ? null : period.intervals.reduce((sum, row) =>
@@ -276,7 +277,15 @@ for (const invalid of [{ ...empty, devices: [] }, { ...unconnected, periods: emp
   assert.equal(ajv.validate("candidate-report.schema.json", invalid), false);
 }
 
+const combined = example("summary", "with-candidates", "time-summary");
+assert.deepEqual(combined.context, combined.candidateReport.context);
+for (const [key, period] of Object.entries(combined.periods)) {
+  assert.equal(period.candidates.seconds, combined.candidateReport.periods[key].seconds);
+  assert.equal(combined.candidateReport.periods[key].seconds,
+    combined.candidateReport.periods[key].intervals.reduce((total, row) => total + row.seconds, 0));
+}
 const samples = [
+  ["TimeSummary", combined],
   ...reports.map(report => ["CandidateReport", report]),
   ["ExtensionDirectory", extensionDirectory],
   ["ExtensionDirectory", example("extensions", "empty", "extension-directory")],

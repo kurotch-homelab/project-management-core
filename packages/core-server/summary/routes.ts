@@ -34,7 +34,7 @@ export function summaryRoutes(source: Sources | ((c: Context) => Promise<Sources
   app.onError((error, c) => error instanceof HTTPException ? error.getResponse() : c.body(null, 503));
   app.get("/time-summary", async c => {
     const current = await sources(c);
-    const result = await timeSummary(current);
+    const result = await timeSummary(current, c.req.query("include") === "candidates");
     current.checkAccess?.();
     return c.json(result);
   });

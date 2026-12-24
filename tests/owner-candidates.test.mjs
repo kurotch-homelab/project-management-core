@@ -7,7 +7,7 @@ import { ownerFixture, organization, otherOrganization } from "../packages/core-
 import { foreground, holdResponse } from "./foreground.mjs";
 import { serveOwner } from "./owner-server.mjs";
 
-test("owner reviews scoped device observations without changing registered work", async t => {
+test("owner reviews scoped device observations without changing registered work", { timeout: 120_000 }, async t => {
   const fixture = await ownerFixture(t, [organization, otherOrganization]);
   const { origin, issuer, upstream, env } = fixture;
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2025, 11, 24, 12) });
@@ -157,7 +157,7 @@ test("owner reviews scoped device observations without changing registered work"
   // A verified response from the former organization is delivered after the new view.
   const peer = await context.newPage();
   await peer.goto(origin + "/?view=settings");
-  const held = await holdResponse(page, origin + candidates, "GET");
+  const held = await holdResponse(page, origin + "/v1/time-summary?include=candidates", "GET");
   await foreground(page, "focus");
   assert.equal(await held.captured, 200);
   await choose(peer, otherOrganization);
@@ -175,7 +175,7 @@ test("owner reviews scoped device observations without changing registered work"
   await review.waitFor();
 
   // A later receipt adds a week-only interval. A slower read cannot undo it or reset the active filter.
-  const prior = await holdResponse(page, origin + candidates, "GET");
+  const prior = await holdResponse(page, origin + "/v1/time-summary?include=candidates", "GET");
   await foreground(page, "focus");
   assert.equal(await prior.captured, 200);
   await sync("source-two", [event(3, "2025-12-22T06:00:00Z")], 3);
@@ -187,6 +187,73 @@ test("owner reviews scoped device observations without changing registered work"
   await page.getByRole("dialog", { name: "今日の未登録候補" }).getByText(/2件 · 合計 3秒/).waitFor();
   await page.keyboard.press("Escape");
   assert.ok(await week.evaluate(el => el === document.activeElement));
+  assert.deepEqual(writes, []);
+
+  // Eight observed seconds today, including a two-second billable record.
+  await sync("source-one", [event(13, "2025-12-24T11:00:05Z"), event(14, "2025-12-24T11:00:06Z")], 14);
+  const registered = [{ ...base, start: "2025-12-24T11:00:01Z", end: "2025-12-24T11:00:03Z" }];
+  async function expectSnapshot(actual, candidate) {
+    const actualButton = page.getByRole("button", { name: "今日の実績 " + actual, exact: true });
+    const candidateButton = page.getByRole("button", { name: /^今日の未登録 / });
+    await actualButton.waitFor();
+    const labels = [await actualButton.getAttribute("aria-label"), await candidateButton.getAttribute("aria-label")];
+    assert.deepEqual(labels, ["今日の実績 " + actual, "今日の未登録 " + candidate], "actual and candidate snapshot");
+    await actualButton.press("Enter");
+    const actualDetail = page.getByRole("dialog", { name: "今日の実績内訳" });
+    assert.equal(await actualDetail.locator("tbody tr").count(), actual === "2秒" ? 1 : 0);
+    await page.keyboard.press("Escape");
+    await candidateButton.press("Enter");
+    const list = page.getByRole("dialog", { name: "今日の未登録候補" });
+    await list.getByText("合計 " + candidate, { exact: false }).waitFor();
+    // The two registered seconds split the seven-second observation starting at 20:00.
+    const block = list.getByRole("button", { name: actual === "2秒" ? /20:00:03.*4秒/ : /20:00:00.*7秒/ });
+    await block.press("Enter");
+    await page.getByRole("dialog", { name: "未登録候補の詳細" }).getByText(/20:00:07/).waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  }
+  for (const before of [true, false]) {
+    upstream.entries = before ? registered : [];
+    // This catalog response follows the real summary response. Change only the upstream
+    // fixture, before the browser can make another read or publish the completed refresh.
+    const catalog = await holdResponse(page, origin + "/v1/projects", "GET");
+    await foreground(page, "focus");
+    assert.equal(await catalog.captured, 200);
+    assert.equal(await page.getByRole("button", { name: /^今日の実績 / }).count(), 0);
+    upstream.entries = before ? [] : registered;
+    await catalog.release();
+    await expectSnapshot(before ? "2秒" : "0h", before ? "6秒" : "8秒");
+    await foreground(page, "pageshow");
+    await expectSnapshot(before ? "0h" : "2秒", before ? "8秒" : "6秒");
+  }
+  upstream.fail = true;
+  await foreground(page, "focus");
+  await page.getByText("稼働情報を取得できません。").waitFor();
+  assert.equal(await page.getByRole("button", { name: /^今日の(実績|未登録) / }).count(), 0);
+  upstream.entries = [];
+  upstream.fail = false;
+  await page.getByRole("button", { name: "再試行", exact: true }).press("Enter");
+  await expectSnapshot("0h", "8秒");
+  assert.deepEqual(writes, []);
+
+  const oldOwnerRead = await holdResponse(page, origin + "/v1/time-summary?include=candidates", "GET");
+  await foreground(page, "focus");
+  assert.equal(await oldOwnerRead.captured, 200);
+  const member = upstream.member;
+  upstream.member = "00000000-0000-4000-8000-000000000092";
+  await foreground(page, "pageshow");
+  await page.getByText("端末は未接続です。").waitFor();
+  await oldOwnerRead.release();
+  assert.equal(await page.getByRole("button", { name: "今日の未登録 8秒" }).count(), 0);
+  upstream.member = member;
+  const user = upstream.user;
+  upstream.user = otherOrganization;
+  await foreground(page, "focus");
+  await page.getByText("稼働情報を取得できません。").waitFor();
+  assert.equal(await page.getByRole("button", { name: /^今日の(実績|未登録) / }).count(), 0);
+  upstream.user = user;
+  await page.getByRole("button", { name: "再試行", exact: true }).press("Enter");
+  await expectSnapshot("0h", "8秒");
   assert.deepEqual(writes, []);
 
   await pool.query("UPDATE sync_devices SET revoked_at = now() WHERE device_id='source-one'");

@@ -7,6 +7,8 @@ import {
   type TimeContext, type TimeEntry,
 } from "@project-management/domain/time";
 import { clientOnDate, indexMemberships, type ProjectMembership } from "../projects/membership.ts";
+import { candidateReport } from "../sync/candidates.ts";
+import type { ScopedActivity } from "../sync/activity.ts";
 import type { createMonthlyContractStore } from "../contracts/index.ts";
 
 interface Records {
@@ -17,6 +19,7 @@ interface Records {
 }
 
 type DeviceActivity =
+  | ScopedActivity
   | { status: "available"; intervals: readonly { start: string; end: string }[] }
   | { status: "unconnected" | "unavailable" };
 
@@ -44,7 +47,7 @@ function actual(rows: Breakdown | null) {
     { status: "available", seconds: rows.reduce((sum, row) => sum + row.seconds, 0), breakdown: rows } as const;
 }
 
-export async function timeSummary(sources: SummarySources) {
+export async function timeSummary(sources: SummarySources, includeCandidates = false) {
   const { context } = sources;
   const calendar = summaryCalendar(context);
   const range = summaryRange(calendar);
@@ -55,17 +58,23 @@ export async function timeSummary(sources: SummarySources) {
   // A partial retrieval cannot establish the total or exclude all registered activity.
   const complete = records && !records.unavailableClientIds?.length;
   const rows = complete ? attribute(billableTimeByDay(context, records.entries, range), records.projects) : null;
-  const candidateDays = complete && device.status === "available"
+  const details = includeCandidates && complete && "devices" in device
+    ? candidateReport(context, device, records.entries) : null;
+  const candidateDays = !details && complete && device.status === "available"
     ? candidateTimeByDay(context, findUnregisteredTime(context, device.intervals, records.entries).intervals, range) : null;
 
-  function period(bounds: typeof calendar.today) {
+  function period(key: keyof typeof calendar) {
+    const bounds = calendar[key];
     const inPeriod = ({ date }: { date: string }) => date >= bounds.startDate && date < bounds.endDateExclusive;
-    const candidates = candidateDays === null
+    const seconds = details ? details.periods[key].seconds
+      : candidateDays?.filter(inPeriod).reduce((sum, row) => sum + row.seconds, 0) ?? null;
+    const candidates = seconds === null
       ? { status: device.status === "unconnected" ? "unconnected" : "unavailable", seconds: null } as const
-      : { status: "available", seconds: candidateDays.filter(inPeriod).reduce((sum, row) => sum + row.seconds, 0) } as const;
+      : { status: "available", seconds } as const;
     return { ...bounds, actual: actual(rows?.filter(inPeriod) ?? null), candidates };
   }
-  return { context, periods: { today: period(calendar.today), week: period(calendar.week), month: period(calendar.month) } };
+  return { context, periods: { today: period("today"), week: period("week"), month: period("month") },
+    ...(includeCandidates && { candidateReport: details }) };
 }
 
 // A complete read covers the interval from the first observed record. Earlier empty days
