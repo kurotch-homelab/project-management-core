@@ -1,12 +1,12 @@
 {
   "name": "@project-management/server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "dependencies": {
     "@hono/node-server": "2.1.13",
-    "@project-management/core-server": "0.2.0",
-    "@project-management/extension-api": "0.2.0"
+    "@project-management/core-server": "0.3.0",
+    "@project-management/extension-api": "0.3.0"
   }
 }
