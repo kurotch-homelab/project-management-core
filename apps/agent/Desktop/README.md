@@ -42,15 +42,17 @@ DesktopChecks は OS 境界をメモリー上の実装に置き換え、一時�
 .NET 10 SDK を使い、リポジトリのルートで次を実行する（macOS のシェルまたは Windows の Git Bash）。`rid` は実行する端末に合わせて指定する。
 
 ```sh
-rid=osx-arm64  # Windows x64 では rid=win-x64
-for project in Contracts/tests/MenuChecks Sync/tests/SyncChecks; do
-  dotnet build "apps/agent/$project.csproj" -c Release --warnaserror || exit 1
-  dotnet run --project "apps/agent/$project.csproj" -c Release --no-build || exit 1
-done
-project=apps/agent/Desktop/tests/DesktopChecks.csproj
-dotnet build "$project" -c Release -r "$rid" --warnaserror
-dotnet run --project "$project" -c Release -r "$rid" --no-build -- --native-file-identity "$rid"
-dotnet publish apps/agent/Desktop/Agent.Desktop.csproj -c Release -r "$rid" --self-contained false
+(
+  rid=osx-arm64  # Windows x64 では rid=win-x64
+  for project in Contracts/tests/MenuChecks Sync/tests/SyncChecks; do
+    dotnet build "apps/agent/$project.csproj" -c Release --warnaserror || exit "$?"
+    dotnet run --project "apps/agent/$project.csproj" -c Release --no-build || exit "$?"
+  done
+  project=apps/agent/Desktop/tests/DesktopChecks.csproj
+  dotnet build "$project" -c Release -r "$rid" --warnaserror || exit "$?"
+  dotnet run --project "$project" -c Release -r "$rid" --no-build -- --native-file-identity "$rid" || exit "$?"
+  dotnet publish apps/agent/Desktop/Agent.Desktop.csproj -c Release -r "$rid" --self-contained false
+)
 ```
 
 `--native-file-identity` は一時ファイルの実ハンドルを使う。追記・再オープンで識別子が同じまま、同じパスを同内容の別ファイルに差し替えると変わることを確認し、一時ディレクトリを削除する。対象外のランタイムではこの検査は失敗する。続いて Avalonia Headless とループバック hub で設定操作と同期を検査する。CI は publish 先でアプリ本体、起動ファイル、依存情報、ランタイム設定が生成されたことも確認する。
