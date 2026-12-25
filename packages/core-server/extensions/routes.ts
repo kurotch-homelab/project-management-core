@@ -27,6 +27,16 @@ interface Session {
 
 const empty: ExtensionDirectory = { clients: [], clientId: null, extensions: [], history: [] };
 
+function requestedClient(c: Context) {
+  const ids = c.req.queries("clientId");
+  if (ids && ids.length !== 1) throw new HTTPException(400, { res: c.body(null, 400) });
+  return ids?.[0];
+}
+
+export function emptyExtensionDirectory(c: Context) {
+  return requestedClient(c) === undefined ? c.json(empty) : c.body(null, 404);
+}
+
 function validUpdate(value: unknown): value is { enabled: boolean; version: number } {
   if (!value || typeof value !== "object" || !("enabled" in value) || !("version" in value)) return false;
   return Object.keys(value).length === 2 && typeof value.enabled === "boolean" && typeof value.version === "number" &&
@@ -56,10 +66,8 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
   }
 
   app.get("/", async c => {
-    const requested = c.req.queries("clientId");
-    if (requested && requested.length !== 1) return c.body(null, 400);
-    if (!installed.size) return requested ? c.body(null, 404) : c.json(empty);
-    const client = await clientSession(c, requested?.[0]);
+    if (!installed.size) return emptyExtensionDirectory(c);
+    const client = await clientSession(c, requestedClient(c));
     if (!client) return c.json(empty);
     const { settings, history } = await client.store.list(client.scope, client.clientId);
     client.check();

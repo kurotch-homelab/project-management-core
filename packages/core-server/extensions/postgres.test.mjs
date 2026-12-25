@@ -261,6 +261,27 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   assert.equal((await start(survivingJob.id, restored.headers)).status, 200);
 
   setAddress(origin);
+  await t.test("provider-assigned login cannot use the fixed owner's existing grants or device", async () => {
+    restart();
+    await login();
+    const saved = await directory();
+    const before = { reads: upstream.reads.length, calls: calls.length };
+    restart({ OIDC_ACCESS_MODE: "provider-assigned", OIDC_OWNER_SUBJECT: undefined });
+    upstream.subject = "new-assigned-user";
+    await login();
+    assert.deepEqual(await (await request("/v1/settings")).json(), { organizations: [], organizationId: null });
+    assert.equal((await request(base)).status, 403);
+    assert.equal((await operation("api", saved.headers)).status, 403);
+    assert.equal((await request("/v1/device-events", "POST", batch, device)).status, 401);
+    assert.deepEqual({ reads: upstream.reads.length, calls: calls.length }, before);
+
+    upstream.subject = env.OIDC_OWNER_SUBJECT;
+    restart();
+    await login();
+    const current = await directory();
+    assert.deepEqual(current.extensions, saved.extensions);
+    assert.deepEqual(current.history, saved.history);
+  });
   // Reused client IDs in a different member, connection, or owner get a fresh scope.
   for (const overrides of [
     { OIDC_OWNER_SUBJECT: "new-owner" }, { SOLIDTIME_API_BASE_URL: fixture.issuer + "/secondary/api/" },

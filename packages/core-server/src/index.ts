@@ -11,12 +11,12 @@ import { ownerSummarySource } from "../summary/owner-source.ts";
 import { mailSettingsRoutes } from "../mail/routes.ts";
 import { reportRoutes } from "../reports/routes.ts";
 import { reportStore } from "../reports/postgres.ts";
-import { extensionRoutes } from "../extensions/routes.ts";
+import { emptyExtensionDirectory, extensionRoutes } from "../extensions/routes.ts";
 import { extensionStore } from "../extensions/postgres.ts";
 import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { mcpRoutes, permissionRoutes } from "../mcp/routes.ts";
 import { digest, permissions } from "../mcp/store.ts";
-import { ownerAccess } from "../auth/owner.ts";
+import { ownerAccess, ownerPolicy } from "../auth/owner.ts";
 import { registrationRoutes, type MockRegistration } from "../registration/routes.ts";
 import { registrationStore } from "../registration/store.ts";
 import { readScopedActivity } from "../sync/activity.ts";
@@ -41,18 +41,10 @@ export function publicApp() {
 export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration, mockRegistration?: MockRegistration) {
   const app = publicApp();
   const owner = ownerAccess(env);
-  const { OIDC_ISSUER: issuer, OIDC_OWNER_SUBJECT: subject } = env;
-  const settings = connectionSettings(env);
-  const pool = env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
-  if (!store && pool) store = createMonthlyContractStore(pool);
-  const historyStore = pool && createProjectHistoryStore(pool);
-  function projectSession(catalog: ProjectSession["catalog"], reader?: PoolClient): ProjectSession {
-    if (!historyStore) throw new Error("Project storage unavailable");
-    const { connectionId, organizationId, userId, memberId } = catalog;
-    const store = reader ? { ...historyStore, list: (scope: ProjectSession["scope"]) => listProjectHistories(reader, scope) } : historyStore;
-    return { catalog, scope: { connectionId, organizationId, userId, memberId }, store,
-      timeZone: "Asia/Tokyo", asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z") };
-  }
+  // Device-only installations can omit OIDC. An explicit mode must select a valid fixed subject.
+  const deviceEnabled = env.OIDC_ACCESS_MODE === undefined || ownerPolicy(env)?.mode === "fixed-subject";
+  const pool = deviceEnabled && env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
+  const settings = connectionSettings(owner.fixedOwner ? env : {});
   const privateHeaders: MiddlewareHandler = async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
@@ -64,8 +56,9 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   app.post("/v1/device-events", receiveDeviceEvents(pool));
   app.use("/v1/*", owner.guard);
 
+  const sessionTag = (c: Context) => owner.session(c)?.tag;
   function settingsResponse(c: Context, { revision, selection }: Awaited<ReturnType<typeof settings.status>>) {
-    const tag = owner.sessionTag(c);
+    const tag = sessionTag(c);
     if (!tag) return c.body(null, 401);
     c.header("ETag", `"${tag}.${revision}"`);
     return c.json(selection);
@@ -77,41 +70,58 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       return c.body(null, 503);
     }
   });
+  // Register single-owner services only when their data has a known owner.
+  if (!owner.fixedOwner) {
+    if (!extensions?.installed.length) app.get("/v1/extensions", emptyExtensionDirectory);
+    app.all("/v1/*", c => c.body(null, 403));
+    app.all("/mcp", privateHeaders, c => c.body(null, owner.origin ? 403 : 401));
+    return app;
+  }
+  const { issuer, subject } = owner.fixedOwner;
+  if (!store && pool) store = createMonthlyContractStore(pool);
+  const historyStore = pool && createProjectHistoryStore(pool);
+  function projectSession(catalog: ProjectSession["catalog"], reader?: PoolClient): ProjectSession {
+    if (!historyStore) throw new Error("Project storage unavailable");
+    const { connectionId, organizationId, userId, memberId } = catalog;
+    const store = reader ? { ...historyStore, list: (scope: ProjectSession["scope"]) => listProjectHistories(reader, scope) } : historyStore;
+    return { catalog, scope: { connectionId, organizationId, userId, memberId }, store,
+      timeZone: "Asia/Tokyo", asOf: new Date().toISOString().replace(/\.\d{3}Z$/, "Z") };
+  }
   app.put("/v1/settings", bodyLimit({ maxSize: 1024, onError: c => c.body(null, 413) }), async c => {
     if (c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return c.body(null, 415);
     const value: unknown = await c.req.json().catch(() => undefined);
     if (!value || typeof value !== "object" || Object.keys(value).length !== 1 || !("organizationId" in value) ||
         (value.organizationId !== null && typeof value.organizationId !== "string")) return c.body(null, 400);
     try {
-      const result = await settings.update(value.organizationId, () => Boolean(owner.sessionTag(c)));
+      const result = await settings.update(value.organizationId, () => Boolean(sessionTag(c)));
       return result ? settingsResponse(c, result) : c.body(null, 400);
     } catch (error) {
-      if (!owner.sessionTag(c)) return c.body(null, 401);
+      if (!sessionTag(c)) return c.body(null, 401);
       if (error instanceof SelectionConflict) return c.body(null, 409);
       return c.body(null, 503);
     }
   });
   function requestScope(c: Context) {
     const revision = settings.revision();
-    const tag = owner.sessionTag(c);
+    const tag = sessionTag(c);
     return {
       stamp: `${tag}.${revision}`,
       check() {
-        if (!owner.sessionTag(c)) throw new HTTPException(401, { res: c.body(null, 401) });
+        if (!sessionTag(c)) throw new HTTPException(401, { res: c.body(null, 401) });
         if (settings.revision() !== revision) {
           throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
         }
       },
     };
   }
-  app.route("/v1/settings/mail", mailSettingsRoutes(pool, { issuer: issuer!, subject: subject! }, owner.sessionTag));
+  app.route("/v1/settings/mail", mailSettingsRoutes(pool, owner.fixedOwner, sessionTag));
   async function extensionSession() {
     const revision = settings.revision();
     function check() {
       if (settings.revision() !== revision) throw new HTTPException(409);
     }
     const connection = await settings.selectedConnection();
-    if (!connection || !issuer || !subject) throw new HTTPException(503);
+    if (!connection) throw new HTTPException(503);
     const catalog = await readProjectCatalog(connection);
     const { clients, connectionId, organizationId, userId, memberId } = catalog;
     check();
@@ -150,7 +160,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       if (writing) throw new HTTPException(409, { res: c.json({ code: "versionConflict" }, 409) });
       throw new Error("Connection unavailable");
     }
-    const source = await ownerSummarySource(connection, historyStore, { catalogOnly: !withRecords, pool, owner: { issuer: issuer!, subject: subject! } });
+    const source = await ownerSummarySource(connection, historyStore, { catalogOnly: !withRecords, pool, owner: { issuer, subject } });
     access.check();
     const { connectionId, organizationId, memberId } = source.context;
     const scope = digest(JSON.stringify([issuer, subject, env.OIDC_CLIENT_ID, connectionId, organizationId, source.userId, memberId]));
@@ -174,7 +184,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   app.route("/v1/registration", registrationRoutes(pool && registrationStore(pool), mockRegistration, async c => {
     const access = requestScope(c);
     const connection = await settings.selectedConnection();
-    if (!connection || !issuer || !subject) throw new HTTPException(409);
+    if (!connection) throw new HTTPException(409);
     const snapshot = await readSolidtime(connection);
     const project = projectSession({ ...snapshot, connectionId: connection.connectionId });
     const context = { ...project.scope, asOf: project.asOf, timeZone: project.timeZone, weekStartsOn: "monday" as const };

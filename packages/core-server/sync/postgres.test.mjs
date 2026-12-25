@@ -109,6 +109,42 @@ test("registered devices synchronize over HTTP with the disposable PostgreSQL da
     return rows.map(row => ({ ...row, position: Number(row.position) }));
   }
 
+  await t.test("device-only sync accepts implicit and explicit fixed mode for the same registration", async t => {
+    const deviceId = "device-only";
+    const token = await register(deviceId);
+    const owner = { OIDC_OWNER_SUBJECT: "sample-owner" };
+    const events = retry.request.events;
+    const batch = event => ({ protocolVersion: 1, deviceId, events: [event] });
+    async function expectStored(through) {
+      assert.deepEqual(await stored(deviceId), events.slice(0, through));
+      const { rows: [device] } = await db.query("SELECT received_through FROM public.sync_devices WHERE device_id = $1", [deviceId]);
+      assert.equal(device.received_through, String(through));
+    }
+
+    // Each server receives only its DB and policy configuration, with no Web login settings.
+    for (const [index, policy] of [owner, { ...owner, OIDC_ACCESS_MODE: "fixed-subject" }].entries()) {
+      const receiver = await server(t, { ...env, ...policy });
+      const next = batch(events[index]);
+      assert.deepEqual(await post(receiver, key(), next), denied);
+      await expectStored(index);
+      assert.deepEqual(await post(receiver, token, next), ok(deviceId, index + 1));
+      await expectStored(index + 1);
+      await receiver.stop();
+    }
+    for (const policy of [
+      { OIDC_ACCESS_MODE: "provider-assigned" },
+      { ...owner, OIDC_ACCESS_MODE: "provider-assigned" },
+      { ...owner, OIDC_ACCESS_MODE: "unknown" },
+      { OIDC_ACCESS_MODE: "fixed-subject" },
+      { OIDC_ACCESS_MODE: "fixed-subject", OIDC_OWNER_SUBJECT: " " },
+    ]) {
+      const receiver = await server(t, { ...env, ...policy });
+      assert.deepEqual(await post(receiver, token, batch(events[2])), denied);
+      await expectStored(2);
+      await receiver.stop();
+    }
+  });
+
   await t.test("restarting after two saved events and concurrently replaying the three original IDs", async t => {
     const batch = retry.request;
     const token = await register(batch.deviceId);

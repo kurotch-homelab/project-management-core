@@ -10,13 +10,28 @@ function httpsUrl(value?: string) {
   return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash ? url : null;
 }
 
+// OIDC subjects are case-sensitive ASCII identifiers of at most 255 characters.
+function validSubject(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 255 && !/[^\x20-\x7e]/.test(value) && value.trim().length > 0;
+}
+
+export function ownerPolicy(env: NodeJS.ProcessEnv) {
+  const { OIDC_ACCESS_MODE: mode, OIDC_OWNER_SUBJECT: subject } = env;
+  if (mode === "provider-assigned" && subject === undefined) return { mode } as const;
+  if ((mode === undefined || mode === "fixed-subject") && validSubject(subject)) {
+    return { mode: "fixed-subject", subject } as const;
+  }
+  return null;
+}
+
 function configuration(env: NodeJS.ProcessEnv) {
   const origin = httpsUrl(env.APP_ORIGIN);
   const issuer = httpsUrl(env.OIDC_ISSUER);
-  const { OIDC_CLIENT_ID: clientId, OIDC_CLIENT_SECRET: clientSecret, OIDC_OWNER_SUBJECT: subject } = env;
+  const { OIDC_CLIENT_ID: clientId, OIDC_CLIENT_SECRET: clientSecret } = env;
+  const policy = ownerPolicy(env);
   const clientAuth = clientAuthentication(env);
-  if (!origin || origin.pathname !== "/" || !issuer || !clientId || !clientAuth || !subject) return null;
-  return { origin: origin.origin, issuer, issuerId: env.OIDC_ISSUER!, clientId, clientSecret, clientAuth, subject };
+  if (!origin || origin.pathname !== "/" || !issuer || !clientId || !clientAuth || !policy) return null;
+  return { origin: origin.origin, issuer, issuerId: env.OIDC_ISSUER!, clientId, clientSecret, clientAuth, policy };
 }
 
 // Only opaque random handles leave this process. Outstanding logins and sessions
@@ -50,7 +65,7 @@ const flowSeconds = 300;
 export function ownerAccess(env: NodeJS.ProcessEnv) {
   const config = configuration(env);
   const flows = expiringHandles<{ state: string; nonce: string; verifier: string; redeeming: boolean }>(1024);
-  const sessions = expiringHandles<string>(128);
+  const sessions = expiringHandles<{ subject: string; tag: string }>(128);
   let discovery: Promise<oidc.Configuration> | undefined;
 
   function provider() {
@@ -73,10 +88,10 @@ export function ownerAccess(env: NodeJS.ProcessEnv) {
     deleteCookie(c, sessionCookie, cookies);
   }
 
-  const sessionTag = (c: Context) => sessions.get(getCookie(c, sessionCookie));
+  const session = (c: Context) => sessions.get(getCookie(c, sessionCookie));
 
   const guard: MiddlewareHandler = async (c, next) => {
-    if (!sessionTag(c)) return c.body(null, 401);
+    if (!session(c)) return c.body(null, 401);
     if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method) && !sameOrigin(c)) return c.body(null, 403);
     await next();
   };
@@ -115,11 +130,12 @@ export function ownerAccess(env: NodeJS.ProcessEnv) {
             expectedState: flow.state, expectedNonce: flow.nonce, pkceCodeVerifier: flow.verifier, idTokenExpected: true,
           });
           const identity = response.claims();
-          if (flows.get(handle) === flow && identity?.iss === config.issuerId && identity.sub === config.subject) {
+          if (flows.get(handle) === flow && identity?.iss === config.issuerId && validSubject(identity.sub) &&
+              (config.policy.mode === "provider-assigned" || identity.sub === config.policy.subject)) {
             const until = Math.min(identity.exp * 1000, Date.now() + 8 * 3600_000);
             const maxAge = Math.floor((until - Date.now()) / 1000);
             if (maxAge > 0) {
-              const key = sessions.put(randomUUID(), until);
+              const key = sessions.put({ subject: identity.sub, tag: randomUUID() }, until);
               setCookie(c, sessionCookie, key, { ...cookies, maxAge });
               return c.redirect(settings, 303);
             }
@@ -140,5 +156,6 @@ export function ownerAccess(env: NodeJS.ProcessEnv) {
       return c.body(null, 204);
     });
   }
-  return { guard, register, sessionTag, origin: config?.origin };
+  const fixedOwner = config?.policy.mode === "fixed-subject" ? { issuer: config.issuerId, subject: config.policy.subject } : null;
+  return { guard, register, session, origin: config?.origin, fixedOwner };
 }
