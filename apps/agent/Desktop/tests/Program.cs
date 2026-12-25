@@ -32,6 +32,9 @@ internal static partial class Program
             await manual.RunAsync();
             return;
         }
+        if (args is ["--native-file-identity", var rid]) CheckNativeFileIdentity(rid);
+        else if (args.Length != 0) throw new ArgumentException("Unknown DesktopChecks arguments.");
+
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestApp));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await session.Dispatch(async () =>
