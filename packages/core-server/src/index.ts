@@ -16,7 +16,7 @@ import { extensionStore } from "../extensions/postgres.ts";
 import type { ExtensionConfiguration } from "../extensions/registry.ts";
 import { mcpRoutes, permissionRoutes } from "../mcp/routes.ts";
 import { digest, permissions } from "../mcp/store.ts";
-import { ownerAccess } from "../auth/owner.ts";
+import { ownerAccess, ownerPolicy } from "../auth/owner.ts";
 import { registrationRoutes, type MockRegistration } from "../registration/routes.ts";
 import { registrationStore } from "../registration/store.ts";
 import { readScopedActivity } from "../sync/activity.ts";
@@ -41,8 +41,8 @@ export function publicApp() {
 export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration, mockRegistration?: MockRegistration) {
   const app = publicApp();
   const owner = ownerAccess(env);
-  // Device credentials historically work independently of browser login in the default mode.
-  const deviceEnabled = env.OIDC_ACCESS_MODE === undefined || !!owner.fixedOwner;
+  // Device-only installations can omit OIDC. An explicit mode must select a valid fixed subject.
+  const deviceEnabled = env.OIDC_ACCESS_MODE === undefined || ownerPolicy(env)?.mode === "fixed-subject";
   const pool = deviceEnabled && env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
   const settings = connectionSettings(owner.fixedOwner ? env : {});
   const privateHeaders: MiddlewareHandler = async (c, next) => {
