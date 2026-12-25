@@ -10,13 +10,19 @@
 | --- | --- |
 | `APP_ORIGIN` | ブラウザーから見た HTTPS オリジン。例 `https://app.example.test` |
 | `OIDC_ISSUER` | 許可する OpenID Provider の issuer 識別子。Discovery と ID トークンで照合する |
-| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Authorization Code、PKCE (S256)、`client_secret_post` を使うクライアント。登録するリダイレクト URI は `APP_ORIGIN/auth/callback` |
+| `OIDC_CLIENT_ID` | Authorization Code と PKCE (S256) を使うクライアント。登録するリダイレクト URI は `APP_ORIGIN/auth/callback` |
+| `OIDC_CLIENT_SECRET` | `client_secret_post` 用の既存のシークレット。次の変数とどちらか一方だけを設定する |
+| `OIDC_CLIENT_ASSERTION_FILE` | 短期の署名付きワークロード JWT を格納する通常ファイルの絶対パス。例 `/run/credentials/example-app/client.jwt` |
 | `OIDC_OWNER_SUBJECT` | この issuer とクライアントで本人に発行される安定した `sub` |
 | `SOLIDTIME_API_BASE_URL` | サーバーが信頼する単一の HTTPS API ベース。例 `https://time.example.test/api/v1/` |
 | `SOLIDTIME_TOKEN`, `SOLIDTIME_USER_ID` | 読み取り用の資格情報と、その資格情報に期待する solidtime ユーザー UUID |
 | `SOLIDTIME_ORGANIZATION_IDS` | 本人に選択を許可する組織 UUID のカンマ区切りリスト |
 | `CONTRACT_DATABASE_URL` | 月別契約・案件所属・端末同期のサーバー専用 PostgreSQL 接続文字列。使用する機能のテーブルを用意する |
 | `SOLIDTIME_SELECTION_FILE` | 選択した組織 UUID または `null` を保存するファイルの絶対パス。Web の配信範囲外に、サーバー専用の書き込み可能な親ディレクトリを用意する |
+
+ファイル方式では、認可サーバーにワークロードの署名鍵、発行者、主体、対象者と `OIDC_CLIENT_ID` の対応を登録する。配信範囲外の読み取り専用マウントなどを使い、ファイルとリンク先を含む経路全体を信頼する管理者・発行元だけが変更できるようにする。コード交換のたびに指定パスを開くため、発行元はファイルやリンクを原子的に差し替えられる。
+
+ファイルは末尾の改行（任意）を含めて 16 KiB までの compact JWS 形式の JWT とする。`iss`、`sub`、`aud` と整数秒の `exp` が必要で、有効期限は現在から 1 時間以内。`iat` があれば発行から満了までを 1 時間以内とし、未来の `iat`・`nbf` は拒否する。認可コードの交換時にトークンエンドポイントの POST 本文で `client_id`、`client_assertion_type`、`client_assertion` を送る。ファイルの読み取りや検査の失敗時はログインを拒否する。本人はこの交換で取得した ID トークンの issuer と `OIDC_OWNER_SUBJECT` で判定する。
 
 接続設定は単一サーバー用。空の保存先では未接続で開始し、組織の選択は原子的なファイル置換で再起動後も保持する。所属確認中に別のタブで新しい選択や切断が保存されると、古い操作は 409 を返す。設定の ETag はセッションと保存版ごとに変わり、同じ版に復帰したときだけ画面の下書きを再利用する。環境変数を変更したら再起動する。OIDC のセッションはプロセス内に保持し、ID トークンの有効期限と8時間のうち短い方で失効する。ログアウト、再起動、セッション数の上限到達時の古いセッションの破棄でも失効する。
 

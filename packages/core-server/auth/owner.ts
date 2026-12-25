@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Context, Env, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import * as oidc from "openid-client";
+import { clientAuthentication } from "./client-auth.ts";
 
 function httpsUrl(value?: string) {
   if (!value || !URL.canParse(value)) return null;
@@ -13,8 +14,9 @@ function configuration(env: NodeJS.ProcessEnv) {
   const origin = httpsUrl(env.APP_ORIGIN);
   const issuer = httpsUrl(env.OIDC_ISSUER);
   const { OIDC_CLIENT_ID: clientId, OIDC_CLIENT_SECRET: clientSecret, OIDC_OWNER_SUBJECT: subject } = env;
-  if (!origin || origin.pathname !== "/" || !issuer || !clientId || !clientSecret || !subject) return null;
-  return { origin: origin.origin, issuer, issuerId: env.OIDC_ISSUER!, clientId, clientSecret, subject };
+  const clientAuth = clientAuthentication(env);
+  if (!origin || origin.pathname !== "/" || !issuer || !clientId || !clientAuth || !subject) return null;
+  return { origin: origin.origin, issuer, issuerId: env.OIDC_ISSUER!, clientId, clientSecret, clientAuth, subject };
 }
 
 // Only opaque random handles leave this process. Outstanding logins and sessions
@@ -53,7 +55,7 @@ export function ownerAccess(env: NodeJS.ProcessEnv) {
 
   function provider() {
     if (!config) throw new Error("Login unavailable");
-    discovery ??= oidc.discovery(config.issuer, config.clientId, config.clientSecret, undefined, {
+    discovery ??= oidc.discovery(config.issuer, config.clientId, config.clientSecret, config.clientAuth, {
       execute: [oidc.enableNonRepudiationChecks],
     }).catch(() => {
       discovery = undefined;
