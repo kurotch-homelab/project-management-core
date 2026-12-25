@@ -2,7 +2,10 @@ openapi: 3.1.0
 info:
   title: 稼働集計と月別契約
   version: 1.0.0
-  description: 本人・組織・接続先は認証済みの範囲から決まる。秒数は表示前の整数値。
+  description: |
+    本人・組織・接続先は認証済みの範囲から決まる。秒数は表示前の整数値。
+    provider-assigned のセッションで利用できるのは未接続の設定 GET と拡張 0 件の一覧 GET。
+    固定の本人を必要とする業務 API は 403、端末の資格情報は 401 となる。
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 security:
   - ownerSession: []
@@ -94,6 +97,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/McpSettings' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 接続設定が変更された }
         '503': { description: 接続か保存先を確認できない }
     put:
@@ -234,6 +238,7 @@ paths:
                 empty: { externalValue: ./examples/candidates/empty.json }
                 unconnected: { externalValue: ./examples/candidates/unconnected.json }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 読み取り中に接続設定が変わった }
         '503': { description: 所属・登録済み時間・端末情報を確認できない }
   /v1/settings/mail:
@@ -245,6 +250,7 @@ paths:
           $ref: '#/components/responses/MailPreferences'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403': { $ref: '#/components/responses/Forbidden' }
         '503': { description: 設定の保存先を利用できない }
   /v1/settings/mail/{kind}:
     put:
@@ -295,6 +301,7 @@ paths:
           description: 設定済みの接続または必要な保存先を利用できない
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403': { $ref: '#/components/responses/Forbidden' }
         '200':
           description: 各期間の実績、未登録候補、基準時間、日別・案件別内訳
           content:
@@ -324,6 +331,7 @@ paths:
           description: 設定済みの接続または必要な保存先を利用できない
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403': { $ref: '#/components/responses/Forbidden' }
         '200':
           description: 対象月の契約と同じクライアントに帰属する実績・判定
           headers:
@@ -396,6 +404,7 @@ paths:
       responses:
         '409': { description: 読み取り中に接続設定が変わったため再取得が必要 }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '200':
           description: 所属履歴の終了日はその期間に含まない
           headers:
@@ -455,6 +464,7 @@ paths:
                 empty: { externalValue: ./examples/extensions/empty.json }
         '400': { description: クライアントの指定が不正 }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 導入済みの拡張には固定の本人との対応が必要 }
         '404': { description: 対象が見つからない }
         '409': { description: 読み取り中に範囲が変わった }
         '503': { description: 読み取り元か保存先を利用できない }
@@ -721,7 +731,7 @@ components:
     Unauthorized:
       description: 有効な本人セッションが必要
     Forbidden:
-      description: 操作元オリジンを確認できない
+      description: 操作元オリジンまたは操作に必要な本人との対応を確認できない
     MailPreferences:
       description: 週次と月次の受信設定。初期値はそれぞれ無効
       headers:
@@ -747,6 +757,8 @@ components:
           examples:
             selected:
               externalValue: ./examples/settings/response.json
+            unconnected:
+              externalValue: ./examples/settings/unconnected.json
     ProjectsUnavailable:
       description: 接続設定がないか、読み取りまたは保存に失敗した
       content:

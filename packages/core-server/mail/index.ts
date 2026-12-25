@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { ownerPolicy } from "../auth/owner.ts";
 import { connectionSettings } from "../auth/connection.ts";
 import { createMonthlyContractStore } from "../contracts/index.ts";
 import { createProjectHistoryStore } from "../projects/index.ts";
@@ -12,9 +13,12 @@ export type OwnerSummaryMessage = Awaited<ReturnType<typeof composeSummary>> & {
 /** Explicit host operation. The caller's test mailbox acknowledges acceptance or a definite rejection. */
 export async function deliverOwnerSummary(env: NodeJS.ProcessEnv, pool: Pool, kind: MailKind, asOf: string,
   accept: (message: OwnerSummaryMessage) => Promise<"accepted" | "rejected">) {
-  const { OIDC_ISSUER: issuer, OIDC_OWNER_SUBJECT: subject } = env;
-  if (!issuer || !subject || (kind !== "weekly" && kind !== "monthly")) throw new Error("Invalid summary configuration");
-  const recipient = { issuer, subject };
+  const policy = ownerPolicy(env);
+  const issuer = env.OIDC_ISSUER;
+  if (policy?.mode !== "fixed-subject" || !issuer || (kind !== "weekly" && kind !== "monthly")) {
+    throw new Error("Invalid summary configuration");
+  }
+  const recipient = { issuer, subject: policy.subject };
   const store = mailStore(pool, recipient);
   if (!(await store.read())[kind]) return "disabled";
   const settings = connectionSettings(env);

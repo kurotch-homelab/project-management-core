@@ -26,6 +26,8 @@ npm start
 
 4 つの本体パッケージは lockfile が指す相対パスのアーカイブから導入されます。第三者の依存は lockfile のハッシュで固定した公開 npm パッケージです。初回の取得後は同じキャッシュで `npm ci --offline` を使えます。`http://127.0.0.1:3000/` で通常のホームを開けます。初期状態は拡張 0 件です。
 
+IdP でこのアプリへの割当を必須にする場合は、SDK のサーバーに `OIDC_ACCESS_MODE=provider-assigned` を設定し、`OIDC_OWNER_SUBJECT` を省略します。割当済みの利用者は接続前の設定と拡張 0 件の一覧を確認できます。[認証設定と利用できる操作](../packages/core-server/auth/README.md#idp-で利用者を割り当てる場合)
+
 ## 非発行の検証
 
 一般ユーザーの使い捨て Linux 環境に Python 3.9 以降、Skopeo、OpenSSL、PostgreSQL のサーバー・クライアントツール、指定の Node・npm、Chromium とその共有ライブラリを用意します。検証するコミットのクリーンなチェックアウトで実行します。

@@ -88,6 +88,51 @@ test("signed-in SDK consumer sees an empty extension directory", { timeout: 30_0
   assert.equal((await owner.request("/v1/reports/sample/sample/2030-01")).status, 404);
 });
 
+test("installed SDK accepts two provider-assigned sessions before connecting any services", { timeout: 30_000 }, async t => {
+  const fixture = await ownerFixture(t);
+  const workload = await fixture.workloadCredentials();
+  const { APP_ORIGIN, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_ASSERTION_FILE } = workload.env;
+  const env = { APP_ORIGIN, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_ASSERTION_FILE, OIDC_ACCESS_MODE: "provider-assigned" };
+  const token = await workload.issue("sample-assignment");
+  await writeFile(workload.path, token);
+  const { output, restart } = await serveOwner(t, { ...fixture, env });
+  const { upstream, origin } = fixture;
+  const first = ownerHttp(origin);
+  const second = ownerHttp(origin);
+  const paths = ["/v1/settings", "/v1/extensions"];
+  for (const path of paths) assert.equal((await first.request(path)).status, 401);
+  const tags = new Set();
+  const subjects = ["sample-first", "sample-second"];
+  for (const [index, browser] of [first, second].entries()) {
+    upstream.subject = subjects[index];
+    await browser.login();
+    const settings = await browser.request(paths[0]);
+    assert.equal(settings.status, 200);
+    assert.deepEqual(await settings.json(), { organizations: [], organizationId: null });
+    assert.ok(settings.headers.get("etag"));
+    tags.add(settings.headers.get("etag"));
+    const directory = await browser.request(paths[1]);
+    assert.equal(directory.status, 200);
+    assert.deepEqual(await directory.json(), { clients: [], clientId: null, extensions: [], history: [] });
+    for (const subject of subjects) assert.ok(!JSON.stringify([...settings.headers, ...directory.headers]).includes(subject));
+  }
+  assert.equal(tags.size, 2);
+  assert.deepEqual(workload.received, ["sample-assignment", "sample-assignment"]);
+  upstream.denyAssignment = true;
+  const unassigned = ownerHttp(origin);
+  await unassigned.login();
+  for (const path of paths) assert.equal((await unassigned.request(path)).status, 401);
+  assert.equal(upstream.tokenRequests, 2);
+  assert.equal((await first.request("/auth/logout", "POST")).status, 204);
+  for (const path of paths) {
+    assert.equal((await first.request(path)).status, 401);
+    assert.equal((await second.request(path)).status, 200);
+  }
+  await restart();
+  for (const path of paths) assert.equal((await second.request(path)).status, 401);
+  for (const secret of [...subjects, token]) assert.ok(!output.join("\n").includes(secret));
+});
+
 test("installed SDK authenticates code exchanges with a rotating workload assertion", { timeout: 30_000 }, async t => {
   const fixture = await ownerFixture(t);
   const { env, path, issue, received } = await fixture.workloadCredentials();

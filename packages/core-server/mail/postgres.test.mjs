@@ -74,6 +74,19 @@ for (const weekly of [false, true]) for (const monthly of [false, true]) {
   });
 }
 
+test("background delivery requires an unambiguous fixed owner before reading preferences", async t => {
+  const { env, pool, accept, mailbox, ledger } = await setup(t);
+  for (const policy of [
+    { OIDC_ACCESS_MODE: "provider-assigned", OIDC_OWNER_SUBJECT: undefined },
+    { OIDC_ACCESS_MODE: "provider-assigned" }, { OIDC_ACCESS_MODE: "unknown" },
+  ]) {
+    await assert.rejects(deliverOwnerSummary({ ...env, ...policy }, pool, "weekly", asOf, accept),
+      /Invalid summary configuration/);
+  }
+  assert.deepEqual(mailbox, []);
+  assert.deepEqual(await ledger(), []);
+});
+
 test("completed week and month read only the owner's device seconds inside each period", async t => {
   const { owner, pool, env, change, mailbox, deliver } = await setup(t);
   await owner.login();

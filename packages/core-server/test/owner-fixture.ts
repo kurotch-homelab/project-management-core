@@ -54,7 +54,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   const keys = await generateKeyPair("RS256");
   const untrustedKeys = await generateKeyPair("RS256");
   const jwk = { ...await exportJWK(keys.publicKey), kid: "fixture-key", alg: "RS256" };
-  const codes = new Map<string, URLSearchParams>();
+  const codes = new Map<string, { request: URLSearchParams; subject?: string }>();
   const env = {
     APP_ORIGIN: origin, OIDC_ISSUER: issuer, OIDC_CLIENT_ID: "example-app",
     OIDC_CLIENT_SECRET: "fixture-client-secret", OIDC_OWNER_SUBJECT: "example-owner",
@@ -85,9 +85,9 @@ export async function ownerFixture(t: TestContext, organizations = [organization
     type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
   }];
   const clients = [{ id: clientId, name: "Example client", is_archived: false }];
-  const upstream = { entries, clients, extraProjects: [] as { id: string; name: string; is_archived: boolean; is_billable: boolean; client_id: string | null }[], tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
+  const upstream = { entries, clients, extraProjects: [] as { id: string; name: string; is_archived: boolean; is_billable: boolean; client_id: string | null }[], tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT as string | undefined, ttl: 3600, user, member,
     reads: [] as string[], tokenRequests: 0, redirectToken: false, tokenAudience: env.OIDC_CLIENT_ID,
-    wrongKey: false, wrongNonce: false, fail: false };
+    denyAssignment: false, wrongKey: false, wrongNonce: false, fail: false };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
     let markReached!: () => void;
@@ -117,11 +117,15 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       assert.equal(url.searchParams.get("redirect_uri"), origin + "/auth/callback");
       assert.equal(url.searchParams.get("client_id"), env.OIDC_CLIENT_ID);
       assert.equal(url.searchParams.get("code_challenge_method"), "S256");
-      const code = randomBytes(24).toString("hex");
-      codes.set(code, url.searchParams);
       const callback = new URL("/auth/callback", origin);
-      callback.searchParams.set("code", code);
       callback.searchParams.set("state", url.searchParams.get("state")!);
+      if (upstream.denyAssignment) {
+        callback.searchParams.set("error", "access_denied");
+      } else {
+        const code = randomBytes(24).toString("hex");
+        codes.set(code, { request: url.searchParams, subject: upstream.subject });
+        callback.searchParams.set("code", code);
+      }
       return res.writeHead(302, { Location: callback.href }).end();
     }
     if (url.pathname === "/token") {
@@ -132,9 +136,10 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       for await (const chunk of req) body += chunk;
       const params = new URLSearchParams(body);
       const code = params.get("code")!;
-      const request = codes.get(code);
+      const grant = codes.get(code);
       codes.delete(code);
-      assert.ok(request);
+      assert.ok(grant);
+      const { request, subject } = grant;
       assert.equal(params.get("grant_type"), "authorization_code");
       assert.equal(params.get("client_id"), env.OIDC_CLIENT_ID);
       if (verifyWorkload) {
@@ -154,9 +159,9 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       }
       assert.equal(params.get("redirect_uri"), request.get("redirect_uri"));
       assert.equal(createHash("sha256").update(params.get("code_verifier")!).digest("base64url"), request.get("code_challenge"));
-      const token = await new SignJWT({ nonce: upstream.wrongNonce ? "different" : request.get("nonce") })
+      const token = await new SignJWT({ sub: subject, nonce: upstream.wrongNonce ? "different" : request.get("nonce") })
         .setProtectedHeader({ alg: "RS256", kid: jwk.kid }).setIssuer(upstream.tokenIssuer)
-        .setSubject(upstream.subject).setAudience(upstream.tokenAudience).setIssuedAt()
+        .setAudience(upstream.tokenAudience).setIssuedAt()
         .setExpirationTime(Math.floor(Date.now() / 1000) + upstream.ttl).sign(upstream.wrongKey ? untrustedKeys.privateKey : keys.privateKey);
       return json(res, { token_type: "Bearer", access_token: "fixture-access-token", id_token: token });
     }

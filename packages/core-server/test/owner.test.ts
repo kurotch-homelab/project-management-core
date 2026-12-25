@@ -164,7 +164,7 @@ test("only a verified owner can configure and read the selected solidtime member
   assert.equal(upstream.reads.length, reads);
   assert.equal(settingReads(), diskReads);
 
-  app = createApp(env);
+  app = createApp({ ...env, OIDC_ACCESS_MODE: "fixed-subject" });
   const dbFree = cookie(await login(), "__Host-owner");
   const dbFreeHeaders = { Cookie: dbFree, Origin: origin, "Content-Type": "application/json" };
   assert.equal((await save(dbFree, { organizationId: organization })).status, 200);
