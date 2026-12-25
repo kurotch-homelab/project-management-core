@@ -53,6 +53,7 @@
     "spec/v1/examples/summary/response.json"
   ],
   "core-server": [
+    "auth/client-auth",
     "auth/connection",
     "auth/owner",
     "contracts/index",

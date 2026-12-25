@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -85,4 +86,19 @@ test("signed-in SDK consumer sees an empty extension directory", { timeout: 30_0
   assert.deepEqual(await directory.json(), { clients: [], clientId: null, extensions: [], history: [] });
   assert.equal((await owner.request("/v1/extensions?clientId=sample")).status, 404);
   assert.equal((await owner.request("/v1/reports/sample/sample/2030-01")).status, 404);
+});
+
+test("installed SDK authenticates code exchanges with a rotating workload assertion", { timeout: 30_000 }, async t => {
+  const fixture = await ownerFixture(t);
+  const { env, path, issue, received } = await fixture.workloadCredentials();
+  const { output } = await serveOwner(t, { ...fixture, env });
+  const owner = ownerHttp(fixture.origin);
+  for (const id of ["initial", "replacement"]) {
+    const token = await issue(id);
+    await writeFile(path, token);
+    await owner.login();
+    assert.equal((await owner.request("/v1/settings")).status, 200);
+    assert.ok(!output.join("\n").includes(token));
+  }
+  assert.deepEqual(received, ["initial", "replacement"]);
 });

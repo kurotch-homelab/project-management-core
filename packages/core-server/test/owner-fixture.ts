@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, jwtVerify, SignJWT, type JWTPayload } from "jose";
 
 export const organization = "00000000-0000-4000-8000-000000000001";
 export const otherOrganization = "00000000-0000-4000-8000-000000000007";
@@ -62,13 +62,32 @@ export async function ownerFixture(t: TestContext, organizations = [organization
     SOLIDTIME_API_BASE_URL: issuer + "/api/", SOLIDTIME_ORGANIZATION_IDS: organizations.join(","),
     SOLIDTIME_SELECTION_FILE: join(dir, "selection.json"),
   };
+  let verifyWorkload: ((token: string) => Promise<void>) | undefined;
+  async function workloadCredentials() {
+    const workload = await generateKeyPair("RS256");
+    const binding = { issuer: "https://workload.example.test", subject: "example-workload", audience: "urn:example:exchange" };
+    const received: string[] = [];
+    verifyWorkload = async token => {
+      const { payload } = await jwtVerify(token, workload.publicKey, { ...binding, algorithms: ["RS256"] });
+      received.push(payload.jti!);
+    };
+    function issue(jti: string, overrides?: JWTPayload) {
+      const now = Math.floor(Date.now() / 1000);
+      return new SignJWT({ iss: binding.issuer, sub: binding.subject, aud: binding.audience,
+        iat: now, exp: now + 300, jti, ...overrides }).setProtectedHeader({ alg: "RS256" }).sign(workload.privateKey);
+    }
+    const path = join(dir, "assertion.jwt");
+    const { OIDC_CLIENT_SECRET, ...configuration } = env;
+    return { path, env: { ...configuration, OIDC_CLIENT_ASSERTION_FILE: path }, issue, received };
+  }
   const entries = [{
     id: "00000000-0000-4000-8000-000000000005", project_id: projectId as string | null,
     type: "work", billable: true, start: "2025-12-24T11:00:00Z", end: "2025-12-24T11:01:00Z",
   }];
   const clients = [{ id: clientId, name: "Example client", is_archived: false }];
   const upstream = { entries, clients, extraProjects: [] as { id: string; name: string; is_archived: boolean; is_billable: boolean; client_id: string | null }[], tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT, ttl: 3600, user, member,
-    reads: [] as string[], wrongKey: false, wrongNonce: false, fail: false };
+    reads: [] as string[], tokenRequests: 0, redirectToken: false, tokenAudience: env.OIDC_CLIENT_ID,
+    wrongKey: false, wrongNonce: false, fail: false };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
     let markReached!: () => void;
@@ -106,6 +125,9 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       return res.writeHead(302, { Location: callback.href }).end();
     }
     if (url.pathname === "/token") {
+      upstream.tokenRequests++;
+      assert.equal(req.method, "POST");
+      if (upstream.redirectToken) return res.writeHead(307, { Location: origin + "/unexpected-exchange" }).end();
       let body = "";
       for await (const chunk of req) body += chunk;
       const params = new URLSearchParams(body);
@@ -113,12 +135,28 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       const request = codes.get(code);
       codes.delete(code);
       assert.ok(request);
-      assert.equal(params.get("client_secret"), env.OIDC_CLIENT_SECRET);
+      assert.equal(params.get("grant_type"), "authorization_code");
+      assert.equal(params.get("client_id"), env.OIDC_CLIENT_ID);
+      if (verifyWorkload) {
+        assert.ok(!params.has("client_secret") && !req.headers.authorization);
+        assert.equal(params.get("client_assertion_type"), "urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
+        const assertion = params.get("client_assertion")!;
+        try {
+          await verifyWorkload(assertion);
+        } catch {
+          // Even an upstream error echoing a synthetic credential must stay private.
+          res.statusCode = 400;
+          return json(res, { error: "invalid_client", error_description: assertion });
+        }
+      } else {
+        assert.ok(params.get("client_secret") === env.OIDC_CLIENT_SECRET);
+        assert.ok(!params.has("client_assertion") && !params.has("client_assertion_type"));
+      }
       assert.equal(params.get("redirect_uri"), request.get("redirect_uri"));
       assert.equal(createHash("sha256").update(params.get("code_verifier")!).digest("base64url"), request.get("code_challenge"));
       const token = await new SignJWT({ nonce: upstream.wrongNonce ? "different" : request.get("nonce") })
         .setProtectedHeader({ alg: "RS256", kid: jwk.kid }).setIssuer(upstream.tokenIssuer)
-        .setSubject(upstream.subject).setAudience(env.OIDC_CLIENT_ID).setIssuedAt()
+        .setSubject(upstream.subject).setAudience(upstream.tokenAudience).setIssuedAt()
         .setExpirationTime(Math.floor(Date.now() / 1000) + upstream.ttl).sign(upstream.wrongKey ? untrustedKeys.privateKey : keys.privateKey);
       return json(res, { token_type: "Bearer", access_token: "fixture-access-token", id_token: token });
     }
@@ -155,5 +193,5 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   provider.on("request", (req, res) => {
     void respond(req, res).catch(() => res.writeHead(500).end("Fixture request failed"));
   });
-  return { web, origin, issuer, env, upstream, certFile, holdMembership };
+  return { web, provider, origin, issuer, env, upstream, certFile, holdMembership, workloadCredentials };
 }
