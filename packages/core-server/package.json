@@ -43,7 +43,7 @@
     "@project-management/domain": "0.3.0",
     "@project-management/extension-api": "0.3.0",
     "@types/pg": "8.23.1",
-    "hono": "5.0.5",
+    "hono": "5.0.6",
     "jose": "6.3.1",
     "kysely": "0.29.10",
     "openid-client": "6.9.1",
