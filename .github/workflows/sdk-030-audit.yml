@@ -4,62 +4,41 @@ on:
     branches: [audit/sdk-0.3.0]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
-  audit:
+  compare:
     if: github.repository == 'kurotch-homelab/project-management-core'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      REVISION: 743151e18f7100aadf29fdd139236306bb21126b
-      TREE: 7171e0cdc0941d3b906dacc0c62ec65ca2ddd45b
-      PYTHONDONTWRITEBYTECODE: "1"
+    timeout-minutes: 5
     steps:
-      - name: Read audit code from this push
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          path: checks
-      - name: Read the reviewed SDK revision separately
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          ref: 743151e18f7100aadf29fdd139236306bb21126b
-          path: source
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: source/.node-version
-          package-manager-cache: false
-      - name: Verify source, build and exercise the packaged SDK
-        working-directory: source
+      - name: Download and authenticate the two workflow artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for spec in '52241562550 18027463329 audited-core-sdk e0b0c4aff102cfc0e28010d71eb2feafcc48b800' '52241881098 18028202190 checked-core-sdk 743151e18f7100aadf29fdd139236306bb21126b'; do
+            read -r run id name rev <<< "$spec"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
+            base="repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            test "$(gh api "$base" --jq '[.workflow_run.id,.id,.name,.workflow_run.head_sha] | map(tostring) | join(" ")')" = "$spec"
+            gh api "$base/zip" > "$RUNNER_TEMP/$name.zip"
+          done
+          cd "$RUNNER_TEMP"
+          echo '0c41248e8b0d44e8d64e7ca62815f4b18e4e95cb4ab05a8987d00b7c7de600b8  audited-core-sdk.zip' | sha256sum -c -
+          echo 'c0cef41a4a0a3430b42813833101828f840ab9063307f3d7d0cad8564f9bc74f  checked-core-sdk.zip' | sha256sum -c -
+          unzip -p audited-core-sdk.zip core-sdk.tar > release.tar
+      - name: Verify the tar and all four packages, then fetch the public tag and digest anonymously
         shell: bash
         run: |
           set -euo pipefail
-          test "$(id -u)" != 0
-          test "$(git rev-parse HEAD)" = "$REVISION"
-          test "$(git rev-parse HEAD^{tree})" = "$TREE"
-          test "$(node -p 'require("./package.json").version')" = 0.3.0
-          test "v$(cat .node-version)" = "$(node --version)"
-          test "npm@$(npm --version)" = "$(node -p 'require("./package.json").packageManager')"
-          npm ci --no-audit --no-fund
-          CHROMIUM_PATH="$(command -v google-chrome)" sh sdk/verify.sh "$RUNNER_TEMP/core-sdk.tar"
-      - name: Rebuild and compare the entire OCI archive
-        working-directory: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./node_modules/.bin/tsc -b --force packages/core-server
-          python3 sdk/image.py build "$RUNNER_TEMP/repeat.tar"
-          cmp "$RUNNER_TEMP/core-sdk.tar" "$RUNNER_TEMP/repeat.tar"
-          python3 sdk/image.py verify "$RUNNER_TEMP/core-sdk.tar"
-      - name: Inspect metadata, every layer and all four packages
-        run: python3 -I checks/audit/inspect_sdk.py "$RUNNER_TEMP/core-sdk.tar" "$REVISION" 0.3.0
-      - name: Retain the verified SDK for release comparison
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: audited-core-sdk
-          path: ${{ runner.temp }}/core-sdk.tar
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
+          cd "$RUNNER_TEMP"
+          python3 -I "$GITHUB_WORKSPACE/audit/check_transfer.py" checked-core-sdk.zip \
+            sha256:c0cef41a4a0a3430b42813833101828f840ab9063307f3d7d0cad8564f9bc74f \
+            d3b05d1318ca46b0d1afcd2eec8673d99683777eddfa1cda7961e8d4ec34de7a \
+            sha256:38baaef74d59d7da5a333c7cf95639336557eb369c032d61a9000d7a23743e6f
