@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
-import { readSolidtime, readSolidtimeCatalog } from "../solidtime/index.ts";
+import { readSolidtime, readSolidtimeCatalog, readSolidtimeMaterials } from "../solidtime/index.ts";
 import { readProjectCatalog, projectDirectory } from "../projects/index.ts";
 import { findUnregisteredTime } from "../../domain/candidates/index.ts";
 
@@ -289,4 +289,31 @@ test("full reads reject a time-entry failure after a successful first page", asy
   await assert.rejects(readSolidtime(config), /Unable to read from solidtime/);
   assert.deepEqual(calls.filter(c => c.url.pathname === org + "time-entries")
     .map(c => c.url.searchParams.get("offset")), ["0", "100"]);
+});
+
+test("report material keeps only completed billable work with its own description", async t => {
+  const at = (time: string) => `2025-12-01T${time}:00Z`;
+  const base = { ...timeEntry(4), billable: true };
+  const data = [
+    { ...base, id: uuid(501), start: at("09:00"), end: at("09:10"), description: "設計レビュー" },
+    { ...base, id: uuid(502), start: at("09:10"), end: at("09:20"), billable: false, description: "請求対象外" },
+    { ...base, id: uuid(503), start: at("09:20"), end: null, description: "実行中" },
+    { ...base, id: uuid(504), start: at("09:30"), end: at("09:30"), description: "長さ0" },
+    { ...base, id: uuid(505), start: at("09:40"), end: at("09:50"), description: "   " },
+    { ...base, id: uuid(506), start: at("09:50"), end: at("10:00"), description: null },
+    { ...base, id: uuid(507), start: at("10:00"), end: at("10:10"), project_id: null, description: "案件なし" },
+    { ...timeEntry(1), id: uuid(508), start: at("10:10"), end: at("10:20"), billable: true, description: "休憩" },
+  ];
+  const { config } = await mockApi(t, url => url.pathname === org + "time-entries"
+    ? { data, meta: { total: data.length } } : example(url));
+  const read = await readSolidtimeMaterials(config);
+  assert.deepEqual({ organizationId: read.organizationId, userId: read.userId, memberId: read.memberId },
+    { organizationId, userId, memberId });
+  assert.deepEqual(read.materials, [{ projectId: uuid(21), start: at("09:00"), end: at("09:10"), text: "設計レビュー" }]);
+
+  for (const description of [42, token + " leaked"]) {
+    const { config: invalid } = await mockApi(t, url => url.pathname === org + "time-entries"
+      ? { data: [{ ...data[0], description }], meta: { total: 1 } } : example(url));
+    await assert.rejects(readSolidtimeMaterials(invalid), /Incomplete or invalid/);
+  }
 });

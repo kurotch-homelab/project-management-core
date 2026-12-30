@@ -48,6 +48,7 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
           !reportMonths(reports, session.scope, target.clientId).includes(target.period.slice(0, 7))) throw new HTTPException(403);
       }
       authorize();
+      if (!reports.read) throw new Error("Report source unavailable");
       const rows = await reports.read(session.scope, target.period);
       session.check();
       session = await resolve();

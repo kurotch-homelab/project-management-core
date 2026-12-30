@@ -188,6 +188,27 @@ export async function openSolidtimeRead(connection: SolidtimeConnection) {
   } };
 }
 
+/**
+ * Completed, billable work entries with their own description, for report material only.
+ * The summary readers never decode descriptions. Callers scope rows by client afterwards.
+ */
+export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
+  const read = makeReader(connection.apiBaseUrl, connection.token);
+  const { organizationId, userId, memberId } = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
+  const path = `organizations/${organizationId}/time-entries`;
+  const rows = await readCollection(read, path, row => {
+    const work = entry(row, organizationId, userId, memberId);
+    const description = row.description ?? null;
+    requireResponse(description === null || typeof description === "string");
+    requireResponse(description === null || !description.includes(connection.token));
+    return { ...work, description };
+  }, memberId);
+  const materials = rows.filter(row => row.kind === "work" && row.billable === true && row.projectId !== null &&
+    row.end !== null && row.start < row.end && typeof row.description === "string" && row.description.trim() !== "");
+  return { organizationId, userId, memberId, materials: materials.map(({ projectId, start, end, description }) =>
+    ({ projectId: projectId!, start, end: end!, text: description! })) };
+}
+
 export async function readSolidtime(connection: SolidtimeConnection) {
   const read = await openSolidtimeRead(connection);
   return { ...read.catalog, ...await read.records() };
