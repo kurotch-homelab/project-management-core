@@ -3,27 +3,31 @@ import { promises as fs, renameSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { checkSolidtimeMembership } from "../solidtime/index.ts";
 
+/** Resolve the current bearer token for the configured endpoint, or null while no account is connected. */
+export type SolidtimeCredential = () => Promise<string | null>;
+
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-function configuration(env: NodeJS.ProcessEnv) {
+function configuration(env: NodeJS.ProcessEnv, credential?: SolidtimeCredential) {
   const { SOLIDTIME_API_BASE_URL: apiBaseUrl, SOLIDTIME_TOKEN: token, SOLIDTIME_USER_ID: expectedUserId,
     SOLIDTIME_SELECTION_FILE: file, SOLIDTIME_ORGANIZATION_IDS: ids } = env;
-  if (!apiBaseUrl || !URL.canParse(apiBaseUrl) || !token || !expectedUserId || !uuid.test(expectedUserId) ||
+  if (!apiBaseUrl || !URL.canParse(apiBaseUrl) || Boolean(token) === Boolean(credential) || !expectedUserId || !uuid.test(expectedUserId) ||
       !file || !isAbsolute(file) || !ids) return null;
   const url = new URL(apiBaseUrl);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
   const organizations = [...new Set(ids.split(",").map(id => id.trim().toLowerCase()))];
-  if (!organizations.every(id => uuid.test(id) && !id.includes(token))) return null;
+  if (!organizations.every(id => uuid.test(id) && !(token && id.includes(token)))) return null;
   // An opaque scope key distinguishes trusted endpoints without publishing the API URL.
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   const connectionId = createHash("sha256").update(url.href).digest("hex");
-  return { apiBaseUrl, token, expectedUserId, file, organizations, connectionId };
+  const read = credential ?? (async () => token!);
+  return { apiBaseUrl, read, expectedUserId, file, organizations, connectionId };
 }
 
 export class SelectionConflict extends Error {}
 
-export function connectionSettings(env: NodeJS.ProcessEnv) {
-  const config = configuration(env);
+export function connectionSettings(env: NodeJS.ProcessEnv, credential?: SolidtimeCredential) {
+  const config = configuration(env, credential);
   let issued = 0;
   let committed = 0;
 
@@ -53,7 +57,12 @@ export function connectionSettings(env: NodeJS.ProcessEnv) {
   async function update(organizationId: string | null, sessionActive: () => boolean) {
     if (!config || (organizationId !== null && !config.organizations.includes(organizationId))) return null;
     const turn = ++issued;
-    if (organizationId !== null) await checkSolidtimeMembership({ ...config, organizationId });
+    if (organizationId !== null) {
+      const { read, ...connection } = config;
+      const token = await read();
+      if (!token) throw new Error("Connection unavailable");
+      await checkSolidtimeMembership({ ...connection, token, organizationId });
+    }
     const temp = config.file + "." + randomUUID();
     try {
       await fs.writeFile(temp, JSON.stringify(organizationId), { mode: 0o600, flag: "wx" });
@@ -70,7 +79,10 @@ export function connectionSettings(env: NodeJS.ProcessEnv) {
   async function selectedConnection() {
     const { selection: { organizationId } } = await status();
     if (!config || organizationId === null) return null;
-    return { ...config, organizationId };
+    const { read, ...connection } = config;
+    // Ask for every operation, so that a renewed or withdrawn credential applies without a restart.
+    const token = await read();
+    return token ? { ...connection, token, organizationId } : null;
   }
   return { status, update, selectedConnection, revision: () => committed };
 }

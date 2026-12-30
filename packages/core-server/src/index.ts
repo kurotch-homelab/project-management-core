@@ -6,7 +6,7 @@ import { createMonthlyContractStore } from "../contracts/index.ts";
 import { summaryRoutes, type ContractStore } from "../summary/routes.ts";
 import { createProjectHistoryStore, createProjectRoutes, projectDirectory, readProjectCatalog, readScopedMemberships, type ProjectSession } from "../projects/index.ts";
 import { listProjectHistories } from "../projects/postgres.ts";
-import { connectionSettings, SelectionConflict } from "../auth/connection.ts";
+import { connectionSettings, SelectionConflict, type SolidtimeCredential } from "../auth/connection.ts";
 import { ownerSummarySource } from "../summary/owner-source.ts";
 import { mailSettingsRoutes } from "../mail/routes.ts";
 import { reportRoutes } from "../reports/routes.ts";
@@ -25,6 +25,7 @@ import { candidateReport } from "../sync/candidates.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
 export type { AllowedClient as McpAllowedClient, Change as McpChange, Connection as McpConnection } from "../mcp/store.ts";
+export type { SolidtimeCredential } from "../auth/connection.ts";
 export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
 export type { ReportChange, ReportReview } from "../reports/review.ts";
@@ -40,13 +41,22 @@ export function publicApp() {
   return app;
 }
 
-export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration, registration?: TimeRegistration) {
+/** `solidtime` supplies the bearer token per operation; leave `SOLIDTIME_TOKEN` unset when passing it. */
+export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration,
+  registration?: TimeRegistration, solidtime?: SolidtimeCredential) {
   const app = publicApp();
   const owner = ownerAccess(env);
   // Device-only installations can omit OIDC. An explicit mode must select a valid fixed subject.
   const deviceEnabled = env.OIDC_ACCESS_MODE === undefined || ownerPolicy(env)?.mode === "fixed-subject";
   const pool = deviceEnabled && env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
-  const settings = connectionSettings(owner.fixedOwner ? env : {});
+  const secrets = [env.SOLIDTIME_TOKEN, env.OIDC_CLIENT_SECRET].filter((s): s is string => !!s);
+  const configured = secrets.length;
+  const settings = connectionSettings(owner.fixedOwner ? env : {}, owner.fixedOwner && solidtime ? async () => {
+    const token = await solidtime();
+    // Names entered by the owner are checked against the token in use as well.
+    if (token) secrets[configured] = token;
+    return token;
+  } : undefined);
   const privateHeaders: MiddlewareHandler = async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
@@ -186,7 +196,6 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       source: { ...source, editIdentity: [source.userId, access.stamp], checkAccess: access.check } };
   }
   const grants = pool && permissions(pool);
-  const secrets = [env.SOLIDTIME_TOKEN, env.OIDC_CLIENT_SECRET].filter((s): s is string => !!s);
   app.route("/v1/mcp-settings", permissionRoutes(grants, c => summaryAccess(c, requestScope(c), false), secrets));
   app.route("/mcp", mcpRoutes(grants, store, async c => {
     if (!owner.origin) throw new HTTPException(403);
@@ -202,7 +211,8 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   // TIME_REGISTRATION=solidtime writes confirmed candidates to the selected connection.
   if (!registration && env.TIME_REGISTRATION === "solidtime") {
     registration = { async register(input) {
-      const connection = await settings.selectedConnection();
+      // Nothing has been sent yet, so an unavailable credential releases the reservation.
+      const connection = await settings.selectedConnection().catch(() => null);
       if (!connection || connection.connectionId !== input.connectionId || connection.organizationId !== input.organizationId) {
         throw new RegistrationRefused();
       }

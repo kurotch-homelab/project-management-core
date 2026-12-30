@@ -21,6 +21,16 @@
 | `CONTRACT_DATABASE_URL` | 月別契約・案件所属・端末同期のサーバー専用 PostgreSQL 接続文字列。使用する機能のテーブルを用意する |
 | `SOLIDTIME_SELECTION_FILE` | 選択した組織 UUID または `null` を保存するファイルの絶対パス。Web の配信範囲外に、サーバー専用の書き込み可能な親ディレクトリを用意する |
 
+### 組み込み側から solidtime のトークンを渡す場合
+
+OAuth のように更新されるトークンを使うときは、`SOLIDTIME_TOKEN` を設定せず、`createApp` の第 5 引数に現在のトークンを返す関数を渡す。
+
+```ts
+createApp(env, store, extensions, registration, async () => currentAccessToken());
+```
+
+本体は solidtime を使う操作のたびに関数を呼ぶため、更新したトークンは再起動なしで次の操作から使われる。`null` は未接続を表し、集計などの読み取りと時間登録を行わない。関数の例外は一時的な失敗として扱う。取得、更新、保管は組み込み側が受け持つ。固定トークンと関数の両方を渡した場合や、どちらもない場合は未設定として扱う。接続先のユーザーと所属の照合は固定トークンと同じ。
+
 ### IdP で利用者を割り当てる場合
 
 IdP 側で、このクライアントへの割当を必須にし、未割当の利用者には認可コードを発行しないよう設定する。サーバーには `APP_ORIGIN`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、クライアント認証情報を一方式だけ設定し、`OIDC_ACCESS_MODE=provider-assigned` を指定する。初回の確認には DB、solidtime の資格情報、拡張の導入は不要。
