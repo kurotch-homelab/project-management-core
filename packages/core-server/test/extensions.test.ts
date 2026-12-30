@@ -37,3 +37,20 @@ test("trusted registrations supply only their own client's months, fields and ha
   await assert.rejects(invoke(() => { throw new Error("Owner signed out"); }));
   assert.deepEqual(calls, ["read", "api", "api"]);
 });
+
+test("grants receive the client being resolved so a registration can grant any listed client", async () => {
+  const scope = { issuer: "https://issuer.example", subject: "owner", connectionId: "endpoint",
+    userId: "user", memberId: "member", organizationId: "organization" };
+  const asked: string[] = [];
+  const config: ExtensionConfiguration = {
+    installed: [{ name: "月別", extension: { id: "monthly", apiVersion: 1, handlers: { screen: () => "ok" } },
+      grants: (_identity, clientId) => { asked.push(clientId); return [{ clientId, month: "2025-12", fields: [] }]; } }],
+    readMonth: () => undefined,
+  };
+  for (const client of ["a", "b"]) {
+    const scoped = scopedExtension(config, config.installed[0], scope, client);
+    assert.deepEqual(scoped.screenMonths, ["2025-12"]);
+    assert.equal(await scoped.prepare("2025-12", "screen")!(() => {}), "ok");
+  }
+  assert.deepEqual(asked, ["a", "b"]);
+});

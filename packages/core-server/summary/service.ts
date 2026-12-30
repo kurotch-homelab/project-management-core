@@ -139,8 +139,15 @@ function currentMonthWork(context: TimeContext, records: Records, today: string,
   const projects = records.projects.filter(p => !records.archivedProjectIds?.has(p.id) && (!clientIds || clientIds.has(p.clientId)));
   const result = forecastMonth({ month, today, historyFrom, projects, breakdown, absentDates: [],
     unavailableClientIds: records.unavailableClientIds?.filter(id => !clientIds || clientIds.has(id)) });
+  const projectForecasts = new Map<string, { projectId: string; forecast: MonthlyTotals["forecast"] }[]>();
+  for (const row of result.projects) {
+    if (row.clientId === null || row.projectId === null) continue;
+    const list = projectForecasts.get(row.clientId) ?? [];
+    list.push({ projectId: row.projectId, forecast: row.forecast });
+    projectForecasts.set(row.clientId, list);
+  }
   return { rows: breakdown.filter(row => row.date >= monthStart),
-    forecasts: new Map(result.clients.map(row => [row.clientId, row.forecast])) };
+    forecasts: new Map(result.clients.map(row => [row.clientId, row.forecast])), projectForecasts };
 }
 
 export async function monthlyContracts(sources: SummarySources, store: ContractStore, month: string, clientIds?: ReadonlySet<string>) {
@@ -159,9 +166,13 @@ export async function monthlyContracts(sources: SummarySources, store: ContractS
     else if (month < currentMonth) forecast = { status: "pastMonth", seconds: null };
     else if (sources.readForecast) forecast = await sources.readForecast(clientId, month).catch(() => ({ status: "unavailable", seconds: null } as const));
     else forecast = trend?.forecasts.get(clientId) ?? { status: "preparing", seconds: null };
+    // Per-project forecasts come from the same apportioned trend as the client total. Only a
+    // current-month trend has them; other months and failed reads omit the field.
+    const projects = trend && work.status === "available" ? trend.projectForecasts.get(clientId) ?? [] : undefined;
     return {
       clientName, contract, actual: work,
       ...evaluateMonthlyContract(contract, { ...key, actualSeconds: work.seconds, forecast }),
+      ...(projects && { projectForecasts: projects.map(({ projectId, forecast: f }) => ({ projectId, ...f })) }),
     };
   }));
   return { context, month, clients };

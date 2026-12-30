@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadDemoInputs } from "../summary/demo.ts";
 import { monthlyContracts, timeSummary, type ContractStore, type SummarySources } from "../summary/service.ts";
+import type { TimeEntry } from "@project-management/domain/time";
 import states from "../../../spec/v1/examples/contracts/states.json" with { type: "json" };
 import unconnected from "../../../spec/v1/examples/summary/unconnected.json" with { type: "json" };
 
@@ -204,4 +205,47 @@ test("scoped forecast coverage starts when an overnight record first belongs to 
   }, { read: async () => null, save: unavailable }, "2025-12", new Set(["b"]));
   assert.equal(result.clients[0].actual.seconds, 1);
   assert.equal(result.clients[0].forecast.status, "noLimits");
+});
+
+test("current-month project forecasts add up to the client forecast and are omitted for other months", async () => {
+  const context: SummarySources["context"] = { connectionId: "read", memberId: "owner", organizationId: "org",
+    timeZone: "Asia/Tokyo", weekStartsOn: "monday", asOf: "2025-12-24T03:00:00Z" };
+  const projects = [
+    { id: "dev", clientId: "a", from: "2025-01-01", untilExclusive: null },
+    { id: "care", clientId: "a", from: "2025-01-01", untilExclusive: null },
+    { id: "support", clientId: "b", from: "2025-01-01", untilExclusive: null },
+  ];
+  // Weekday work over the last three weeks gives a complete two-week trend.
+  const entries: TimeEntry[] = [];
+  for (let day = 1; day <= 23; day++) {
+    const date = `2025-12-${String(day).padStart(2, "0")}`;
+    if ([0, 6].includes(new Date(date + "T00:00:00Z").getUTCDay())) continue;
+    for (const [projectId, hours] of [["dev", 3], ["care", 1], ["support", 2]] as const) {
+      entries.push({ id: projectId + day, memberId: "owner", projectId, kind: "work" as const, billable: true,
+        start: `${date}T00:00:00Z`, end: `${date}T0${hours}:00:00Z` });
+    }
+  }
+  const input: SummarySources = {
+    context, clients: [{ id: "a", name: "A社" }, { id: "b", name: "B社" }],
+    async readRecords() { return { entries, projects }; },
+    async readDeviceActivity() { return { status: "unconnected" }; },
+  };
+  const store: ContractStore = { read: async () => null, save: unavailable };
+  const { clients } = await monthlyContracts(input, store, "2025-12");
+  for (const client of clients) {
+    assert.equal(client.forecast.status === "noLimits" && typeof client.forecast.seconds, "number");
+    const rows = client.projectForecasts!;
+    assert.deepEqual(rows.map(row => row.projectId).sort(),
+      projects.filter(p => p.clientId === client.contract.clientId).map(p => p.id).sort());
+    assert.ok(rows.every(row => row.status === "available"));
+    assert.equal(rows.reduce((sum, row) => sum + row.seconds!, 0), client.forecast.seconds);
+    for (const row of rows) {
+      const actual = client.actual.breakdown!.filter(r => r.projectId === row.projectId).reduce((s, r) => s + r.seconds, 0);
+      assert.ok(row.seconds! >= actual, "a forecast never drops below recorded work");
+    }
+  }
+  const past = await monthlyContracts(input, store, "2025-11");
+  assert.ok(past.clients.every(client => !("projectForecasts" in client)));
+  const failed = await monthlyContracts({ ...input, readRecords: unavailable }, store, "2025-12");
+  assert.ok(failed.clients.every(client => !("projectForecasts" in client)));
 });

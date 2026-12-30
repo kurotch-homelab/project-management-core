@@ -13,14 +13,14 @@ import { reportRoutes } from "../reports/routes.ts";
 import { reportStore } from "../reports/postgres.ts";
 import { emptyExtensionDirectory, extensionRoutes } from "../extensions/routes.ts";
 import { extensionStore } from "../extensions/postgres.ts";
-import type { ExtensionConfiguration } from "../extensions/registry.ts";
+import type { ExtensionConfiguration, ExtensionScope } from "../extensions/registry.ts";
 import { mcpRoutes, permissionRoutes } from "../mcp/routes.ts";
 import { digest, permissions } from "../mcp/store.ts";
 import { ownerAccess, ownerPolicy } from "../auth/owner.ts";
 import { registrationRoutes, type MockRegistration } from "../registration/routes.ts";
 import { registrationStore } from "../registration/store.ts";
 import { readScopedActivity } from "../sync/activity.ts";
-import { readSolidtime } from "../solidtime/index.ts";
+import { readSolidtime, readSolidtimeMaterials } from "../solidtime/index.ts";
 import { candidateReport } from "../sync/candidates.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
@@ -140,8 +140,24 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     access.check();
     return { ...session, ...access };
   }));
-  if (extensions?.installed.some(item => item.reports) && pool) {
-    app.route("/v1/reports", reportRoutes(extensions.installed, reportStore(pool), extensionSession, requestScope));
+  // Default material source: the selected connection's own entries, tagged with the verified identity.
+  async function solidtimeMaterials(scope: Readonly<ExtensionScope>) {
+    const connection = await settings.selectedConnection();
+    if (!connection || connection.connectionId !== scope.connectionId || scope.issuer !== issuer || scope.subject !== subject) {
+      throw new Error("Report source unavailable");
+    }
+    const read = await readSolidtimeMaterials(connection);
+    if (read.organizationId !== scope.organizationId || read.userId !== scope.userId || read.memberId !== scope.memberId) {
+      throw new Error("Report source unavailable");
+    }
+    const { connectionId } = connection;
+    return read.materials.map(row => ({ issuer, subject, connectionId, organizationId: read.organizationId,
+      userId: read.userId, memberId: read.memberId, ...row }));
+  }
+  const installedReports = extensions?.installed.map(item => item.reports && !item.reports.read
+    ? { ...item, reports: { ...item.reports, read: solidtimeMaterials } } : item);
+  if (installedReports?.some(item => item.reports) && pool) {
+    app.route("/v1/reports", reportRoutes(installedReports, reportStore(pool), extensionSession, requestScope));
   }
   app.route("/v1/projects", createProjectRoutes(async (_request, c) => {
     const access = requestScope(c);

@@ -14,7 +14,8 @@ export interface InstalledExtension {
   name: string;
   reports?: ReportConfiguration;
   extension: ExtensionV1;
-  grants(scope: Readonly<ExtensionScope>): readonly ExtensionGrant[];
+  /** Grants for the authenticated scope. The second argument names the one client being resolved. */
+  grants(scope: Readonly<ExtensionScope>, clientId: string): readonly ExtensionGrant[];
 }
 
 const digest = (...fields: string[]) => createHash("sha256").update(JSON.stringify(fields)).digest("hex");
@@ -31,7 +32,7 @@ export interface ExtensionConfiguration {
 export function scopedExtension(configuration: ExtensionConfiguration, installed: InstalledExtension,
   scope: ExtensionScope, clientId: string) {
   const { extension } = installed;
-  const grants = installed.grants(scope).filter(grant => grant.clientId === clientId);
+  const grants = installed.grants(scope, clientId).filter(grant => grant.clientId === clientId);
   const host = new ExtensionHost();
   host.register(extension, grants);
   const months = grants.map(grant => grant.month).sort();

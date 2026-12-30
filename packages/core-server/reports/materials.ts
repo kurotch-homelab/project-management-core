@@ -13,7 +13,11 @@ export interface ReportInput {
 /** Trusted, local application adapters. Text access has its own explicit client/month grant. */
 export interface ReportConfiguration {
   months(scope: Readonly<ExtensionScope>, clientId: string): readonly string[];
-  read(scope: Readonly<ExtensionScope>, period: string): Promise<readonly unknown[]>;
+  /**
+   * Trusted material source. When omitted, the server reads the owner's completed billable
+   * solidtime entries of the selected connection and uses each entry's own description.
+   */
+  read?(scope: Readonly<ExtensionScope>, period: string): Promise<readonly unknown[]>;
   generate?(input: ReportInput): string | Promise<string>;
 }
 

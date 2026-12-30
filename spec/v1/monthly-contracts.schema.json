@@ -19,7 +19,8 @@
           "properties": {
             "neededToMinimumSeconds": {"type": "null"},
             "remainingToMaximumSeconds": {"type": "null"},
-            "forecast": {"type": "object", "properties": {"status": {"const": "unavailable"}}}
+            "forecast": {"type": "object", "properties": {"status": {"const": "unavailable"}}},
+            "projectForecasts": false
           }
         },
         "required": [
@@ -36,7 +37,27 @@
           "actual": {"$ref": "./common.schema.json#/$defs/Actual"},
           "neededToMinimumSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]},
           "remainingToMaximumSeconds": {"type": ["integer", "null"]},
-          "forecast": {"$ref": "./common.schema.json#/$defs/ForecastAssessment"}
+          "forecast": {"$ref": "./common.schema.json#/$defs/ForecastAssessment"},
+          "projectForecasts": {
+            "description": "当月の傾向から会社合計と同じ計算で按分した案件別の月末予測。当月以外と実績を取得できない場合は省略する。",
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["projectId", "status", "seconds"],
+                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"const": "available"}, "seconds": {"$ref": "./common.schema.json#/$defs/Seconds"}}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["projectId", "status", "seconds"],
+                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"type": "string", "enum": ["preparing", "unavailable"]}, "seconds": {"type": "null"}}
+                }
+              ]
+            }
+          }
         }
       }
     }
