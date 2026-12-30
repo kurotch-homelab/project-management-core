@@ -67,7 +67,14 @@ export function Registration({ period, row, report, status, refresh, settled }: 
     try {
       const response = await fetch(base + "/confirm", { method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ period, start, end, confirmation: choice }) });
-      if (response.status === 409) { setMessage("候補または所属が更新されました。最新の状態を確認してください。"); return; }
+      if (response.status === 409) {
+        const refused = (await response.json().catch(() => null))?.state === "refused";
+        // A refusal created nothing upstream, so the owner may choose again.
+        if (refused) submitted.current = false;
+        setMessage(refused ? "登録先が受け付けませんでした。何も登録されていません。接続を確認してから、もう一度選んでください。"
+          : "候補または所属が更新されました。最新の状態を確認してください。");
+        return;
+      }
       if (!response.ok) throw new Error();
       const result = await response.json();
       settled(result.state === "confirmed" ? "再取得した登録済み時間を確認しました。" : "結果は保留です。再送を停止しました。");

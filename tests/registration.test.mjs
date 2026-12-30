@@ -50,15 +50,25 @@ test("keyboard confirmation, a second tab and restored pending state", { timeout
   await stale.press("Enter");
   await first.getByText(/候補または所属が更新されました/).waitFor();
   assert.equal(f.calls.length, 1);
-  f.fixture.mode = "lost";
+  // A definite refusal creates nothing, so the same choice can be confirmed again.
+  f.fixture.mode = "refused";
   const pending = await open(first, "18:00:05");
-  const receipt = first.waitForResponse(res => res.url() === f.origin + f.root + "/confirm" && res.request().method() === "POST");
+  const confirm = () => first.waitForResponse(res => res.url() === f.origin + f.root + "/confirm" && res.request().method() === "POST");
+  const refusal = confirm();
+  await pending.press("Enter");
+  await first.keyboard.press("Enter");
+  assert.equal((await refusal).status(), 409);
+  await first.getByText(/登録先が受け付けませんでした/).waitFor();
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual((await f.rows()).map(r => r.state), ["confirmed"]);
+  f.fixture.mode = "lost";
+  const receipt = confirm();
   await pending.press("Enter");
   await first.keyboard.press("Enter");
   assert.equal((await receipt).status(), 202);
   await first.goto(f.origin);
   await first.getByRole("heading", { name: "結果を確認できていない時間登録" }).waitFor();
-  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls.length, 3);
   await restart();
   await login();
   await first.goto(f.origin);
@@ -67,6 +77,6 @@ test("keyboard confirmation, a second tab and restored pending state", { timeout
   await first.getByRole("button", { name: /18:00:05の候補/ }).press("Enter");
   await first.getByText("結果は保留です。再送を停止しました。").waitFor();
   assert.equal(await first.getByRole("button", { name: "内容を確認して登録" }).count(), 0);
-  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls.length, 3);
   assert.deepEqual((await f.rows()).map(r => r.state), ["confirmed","pending"]);
 });

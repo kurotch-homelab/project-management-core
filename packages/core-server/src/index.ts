@@ -17,10 +17,10 @@ import type { ExtensionConfiguration, ExtensionScope } from "../extensions/regis
 import { mcpRoutes, permissionRoutes } from "../mcp/routes.ts";
 import { digest, permissions } from "../mcp/store.ts";
 import { ownerAccess, ownerPolicy } from "../auth/owner.ts";
-import { registrationRoutes, type MockRegistration } from "../registration/routes.ts";
+import { registrationRoutes, RegistrationRefused, type TimeRegistration } from "../registration/routes.ts";
 import { registrationStore } from "../registration/store.ts";
 import { readScopedActivity } from "../sync/activity.ts";
-import { readSolidtime, readSolidtimeMaterials } from "../solidtime/index.ts";
+import { createSolidtimeTimeEntry, readSolidtime, readSolidtimeMaterials, SolidtimeRefusal } from "../solidtime/index.ts";
 import { candidateReport } from "../sync/candidates.ts";
 import { receiveDeviceEvents } from "../sync/routes.ts";
 
@@ -30,6 +30,8 @@ export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
 export type { ReportChange, ReportReview } from "../reports/review.ts";
 export type { ReportJob } from "../reports/postgres.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
+export type { TimeRegistration, MockRegistration } from "../registration/routes.ts";
+export { RegistrationRefused } from "../registration/routes.ts";
 
 // Shared by the ordinary server and the explicitly selected, synthetic demo process.
 export function publicApp() {
@@ -38,7 +40,7 @@ export function publicApp() {
   return app;
 }
 
-export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration, mockRegistration?: MockRegistration) {
+export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration, registration?: TimeRegistration) {
   const app = publicApp();
   const owner = ownerAccess(env);
   // Device-only installations can omit OIDC. An explicit mode must select a valid fixed subject.
@@ -197,7 +199,23 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const writing = c.req.method === "PUT";
     return (await summaryAccess(c, requestScope(c), !writing, writing)).source;
   }
-  app.route("/v1/registration", registrationRoutes(pool && registrationStore(pool), mockRegistration, async c => {
+  // TIME_REGISTRATION=solidtime writes confirmed candidates to the selected connection.
+  if (!registration && env.TIME_REGISTRATION === "solidtime") {
+    registration = { async register(input) {
+      const connection = await settings.selectedConnection();
+      if (!connection || connection.connectionId !== input.connectionId || connection.organizationId !== input.organizationId) {
+        throw new RegistrationRefused();
+      }
+      try {
+        return { entryId: await createSolidtimeTimeEntry(connection, input) };
+      } catch (error) {
+        throw error instanceof SolidtimeRefusal ? new RegistrationRefused() : error;
+      }
+    } };
+  } else if (env.TIME_REGISTRATION !== undefined && env.TIME_REGISTRATION !== "off" && !registration) {
+    throw new Error("Unsupported TIME_REGISTRATION");
+  }
+  app.route("/v1/registration", registrationRoutes(pool && registrationStore(pool), registration, async c => {
     const access = requestScope(c);
     const connection = await settings.selectedConnection();
     if (!connection) throw new HTTPException(409);
