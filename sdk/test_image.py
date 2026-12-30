@@ -60,3 +60,18 @@ class PublicationBoundary(unittest.TestCase):
         for key, value in [("revision", "b" * 40), ("version", "2.0.0"), ("extensionApiVersion", 2)]:
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unexpected image config"):
                 audit(assemble({**META, key: value}, [GOOD]), META, GOOD, PACKAGES)
+
+
+class PackageExports(unittest.TestCase):
+    def test_every_exported_module_is_published(self):
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent
+        files = json.loads((root / "sdk/files.json").read_text())
+        for name in ("core-server", "domain", "extension-api"):
+            exports = json.loads((root / "packages" / name / "package.json").read_text()).get("exports", {})
+            for key, target in exports.items():
+                found = re.fullmatch(r"\./dist/(.+)\.js", target["default"] if isinstance(target, dict) else target)
+                if found and name in files:
+                    with self.subTest(package=name, export=key):
+                        self.assertIn(found.group(1), files[name])
