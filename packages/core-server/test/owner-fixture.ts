@@ -167,6 +167,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
     }
     if (url.pathname.startsWith("/api/")) {
       assert.equal(req.method, "GET");
+      if (req.headers.authorization === "Bearer revoked-token") return res.writeHead(401).end();
       assert.equal(req.headers.authorization, "Bearer " + env.SOLIDTIME_TOKEN);
       upstream.reads.push(url.pathname);
       if (upstream.fail) return res.writeHead(503).end(env.SOLIDTIME_TOKEN);

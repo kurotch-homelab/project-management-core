@@ -10,9 +10,13 @@ test("a host-supplied solidtime token is read for every operation", async t => {
   const { SOLIDTIME_TOKEN, ...configuration } = env;
   let token: string | null = null;
   let failure = false;
-  const credential = async () => {
-    if (failure) throw new Error("synthetic outage " + SOLIDTIME_TOKEN);
-    return token;
+  const rejected: string[] = [];
+  const credential = {
+    async token() {
+      if (failure) throw new Error("synthetic outage " + SOLIDTIME_TOKEN);
+      return token;
+    },
+    rejected: (value: string) => { rejected.push(value); },
   };
   const app = createApp(configuration, undefined, undefined, undefined, credential);
   web.on("request", getRequestListener(request => app.fetch(request)));
@@ -41,6 +45,17 @@ test("a host-supplied solidtime token is read for every operation", async t => {
   token = SOLIDTIME_TOKEN;
   assert.equal((await get("/v1/time-summary", session)).status, 200);
 
+  // The host learns which token solidtime refused; other failures say nothing about it.
+  upstream.fail = true;
+  assert.equal((await get("/v1/time-summary", session)).status, 503);
+  upstream.fail = false;
+  assert.deepEqual(rejected, []);
+  token = "revoked-token";
+  assert.equal((await get("/v1/time-summary", session)).status, 503);
+  assert.deepEqual(rejected, ["revoked-token"]);
+  token = SOLIDTIME_TOKEN;
+  assert.equal((await get("/v1/time-summary", session)).status, 200);
+
   failure = true;
   reads = upstream.reads.length;
   const failed = await get("/v1/time-summary", session);
@@ -52,7 +67,7 @@ test("a host-supplied solidtime token is read for every operation", async t => {
 test("exactly one solidtime credential source is accepted", async t => {
   const { env } = await ownerFixture(t);
   const { SOLIDTIME_TOKEN, ...configuration } = env;
-  const credential = async () => SOLIDTIME_TOKEN;
+  const credential = { token: async () => SOLIDTIME_TOKEN };
   assert.deepEqual((await connectionSettings(env).status()).selection.organizations, [organization]);
   assert.deepEqual((await connectionSettings(configuration, credential).status()).selection.organizations, [organization]);
   assert.deepEqual((await connectionSettings(env, credential).status()).selection.organizations, []);

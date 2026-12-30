@@ -4,6 +4,8 @@ interface SolidtimeConnection {
   organizationId: string;
   expectedUserId?: string;
   token: string;
+  /** Told when the endpoint answers 401 to this token. */
+  rejected?: () => void;
 }
 
 type Row = Record<string, unknown>;
@@ -31,7 +33,7 @@ function instant(value: unknown): string {
   return value;
 }
 
-function makeReader(apiBaseUrl: string, token: string): Read {
+function makeReader({ apiBaseUrl, token, rejected }: SolidtimeConnection): Read {
   let base: URL;
   try {
     base = new URL(apiBaseUrl);
@@ -59,6 +61,7 @@ function makeReader(apiBaseUrl: string, token: string): Read {
       });
       if (response.status !== 200) {
         await response.body?.cancel();
+        if (response.status === 401) rejected?.();
         throw new Error();
       }
       return object(await response.json());
@@ -151,12 +154,13 @@ async function resolveIdentity(read: Read, selectedOrganization: string, expecte
 
 /** Check the credential and membership without reading any work records. */
 export async function checkSolidtimeMembership(connection: SolidtimeConnection) {
-  const read = makeReader(connection.apiBaseUrl, connection.token);
+  const read = makeReader(connection);
   await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
 }
 
-async function loadCatalog({ apiBaseUrl, organizationId: selectedOrganization, token, expectedUserId }: SolidtimeConnection) {
-  const read = makeReader(apiBaseUrl, token);
+async function loadCatalog(connection: SolidtimeConnection) {
+  const { organizationId: selectedOrganization, token, expectedUserId } = connection;
+  const read = makeReader(connection);
   const { organizationId, userId, memberId } = await resolveIdentity(read, selectedOrganization, expectedUserId);
   // Only projected fields leave the adapter. Reject a credential echoed in one of those fields.
   function publicFields<T extends Row>(row: T): T {
@@ -193,7 +197,7 @@ export async function openSolidtimeRead(connection: SolidtimeConnection) {
  * The summary readers never decode descriptions. Callers scope rows by client afterwards.
  */
 export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
-  const read = makeReader(connection.apiBaseUrl, connection.token);
+  const read = makeReader(connection);
   const { organizationId, userId, memberId } = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
   const path = `organizations/${organizationId}/time-entries`;
   const rows = await readCollection(read, path, row => {
@@ -221,7 +225,7 @@ export class SolidtimeRefusal extends Error {
  */
 export async function createSolidtimeTimeEntry(connection: SolidtimeConnection,
   input: { memberId: string; projectId: string; start: string; end: string }): Promise<string> {
-  const read = makeReader(connection.apiBaseUrl, connection.token);
+  const read = makeReader(connection);
   const identity = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
   if (identity.memberId !== id(input.memberId)) throw new Error("Unable to identify solidtime membership");
   const start = instant(input.start), end = instant(input.end);
@@ -244,6 +248,7 @@ export async function createSolidtimeTimeEntry(connection: SolidtimeConnection,
   }
   if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409 && response.status !== 429) {
     await response.body?.cancel();
+    if (response.status === 401) connection.rejected?.();
     throw new SolidtimeRefusal();
   }
   try {

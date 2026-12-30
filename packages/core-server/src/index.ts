@@ -41,7 +41,7 @@ export function publicApp() {
   return app;
 }
 
-/** `solidtime` supplies the bearer token per operation; leave `SOLIDTIME_TOKEN` unset when passing it. */
+/** `solidtime` supplies a renewable bearer token; leave `SOLIDTIME_TOKEN` unset when passing it. */
 export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration,
   registration?: TimeRegistration, solidtime?: SolidtimeCredential) {
   const app = publicApp();
@@ -51,11 +51,14 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   const pool = deviceEnabled && env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
   const secrets = [env.SOLIDTIME_TOKEN, env.OIDC_CLIENT_SECRET].filter((s): s is string => !!s);
   const configured = secrets.length;
-  const settings = connectionSettings(owner.fixedOwner ? env : {}, owner.fixedOwner && solidtime ? async () => {
-    const token = await solidtime();
-    // Names entered by the owner are checked against the token in use as well.
-    if (token) secrets[configured] = token;
-    return token;
+  const settings = connectionSettings(owner.fixedOwner ? env : {}, owner.fixedOwner && solidtime ? {
+    async token() {
+      const token = await solidtime.token();
+      // Names entered by the owner are checked against the token in use as well.
+      if (token) secrets[configured] = token;
+      return token;
+    },
+    rejected: token => solidtime.rejected?.(token),
   } : undefined);
   const privateHeaders: MiddlewareHandler = async (c, next) => {
     c.header("Cache-Control", "no-store");
