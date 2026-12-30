@@ -51,6 +51,13 @@ export function registrationStore(pool: Pool) {
          ORDER BY (state='pending') DESC, starts_at LIMIT 1`, [key, interval.start, interval.end]);
       return rows[0];
     },
+    /** Drop this caller's own pending reservation after a definite refusal. */
+    async release(key: string, interval: Interval) {
+      const { rowCount } = await pool.query(
+        `DELETE FROM public.candidate_registrations WHERE scope_key=$1 AND starts_at=$2 AND ends_at=$3 AND state='pending'`,
+        [key, interval.start, interval.end]);
+      return rowCount === 1;
+    },
     reserve(key: string, scope: ProjectScope, interval: Interval, project: ReviewedProject, check: () => void) {
       return withReviewedProject(key, scope, project, check, async db => {
         const result = await db.query(

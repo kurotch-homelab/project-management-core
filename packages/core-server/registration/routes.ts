@@ -22,10 +22,16 @@ interface Session {
   check(): void;
 }
 
-/** Injected by the synthetic server only. Its read-back is the ordinary owner record source. */
-export interface MockRegistration {
+/**
+ * Where a confirmed candidate is registered. Its read-back is the ordinary owner record source.
+ * Throw `RegistrationRefused` only when the destination certainly created nothing.
+ */
+export interface TimeRegistration {
   register(input: ProjectScope & Interval & { projectId: string; clientId: string }): Promise<{ entryId: string }>;
 }
+/** @deprecated Use TimeRegistration. */
+export type MockRegistration = TimeRegistration;
+export class RegistrationRefused extends Error {}
 
 function target(value: Record<string, unknown>): Target | null {
   const { period, start, end } = value;
@@ -42,7 +48,7 @@ function scopeKey(s: Session) {
   return createHash("sha256").update(JSON.stringify([s.issuer, s.subject, connectionId, organizationId, memberId, userId])).digest("hex");
 }
 
-export function registrationRoutes(store: ReturnType<typeof registrationStore> | null, mock: MockRegistration | undefined,
+export function registrationRoutes(store: ReturnType<typeof registrationStore> | null, mock: TimeRegistration | undefined,
   session: (c: Context) => Promise<Session>) {
   const app = new Hono();
   const secret = randomBytes(32);
@@ -114,7 +120,7 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
     if (!option) return c.body(null, 409);
     s.check();
     if (!await store.reserve(key, s.directory.scope, selected, option, s.check)) return c.body(null, 409);
-    // The reservation is committed before crossing the mock boundary. Every ambiguous exit stays pending.
+    // The reservation is committed before crossing the registration boundary. Every ambiguous exit stays pending.
     try {
       s.check();
       const { start, end } = selected;
@@ -130,6 +136,10 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
       }
     } catch (error) {
       if (error instanceof HTTPException) throw error;
+      // A definite refusal created nothing: release the reservation so the owner can choose again.
+      if (error instanceof RegistrationRefused && await store.release(key, selected)) {
+        return c.json({ state: "refused" }, 409);
+      }
     }
     s.check();
     return c.json({ state: "pending" }, 202);

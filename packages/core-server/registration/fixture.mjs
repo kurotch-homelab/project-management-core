@@ -29,6 +29,7 @@ export async function registrationFixture(t) {
     calls.push(body);
     const entryId = randomUUID();
     if (fixture.mode === "lost") { res.destroy(); return; }
+    if (fixture.mode === "refused") { res.statusCode = 422; res.end("{}"); return; }
     upstream.entries.push({ id: entryId, project_id: body.projectId, type: fixture.mode === "break" ? "break" : "work",
       billable: fixture.mode !== "nonbillable", start: body.start, end: body.end });
     if (fixture.afterReceive) await fixture.afterReceive();

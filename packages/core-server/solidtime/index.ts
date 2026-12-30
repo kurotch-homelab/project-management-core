@@ -209,6 +209,56 @@ export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
     ({ projectId: projectId!, start, end: end!, text: description! })) };
 }
 
+/** The upstream refused the entry: nothing was created, so the caller may ask again. */
+export class SolidtimeRefusal extends Error {
+  constructor() { super("solidtime refused the time entry"); }
+}
+
+/**
+ * Create one completed, billable work entry for the connection's own member.
+ * A refusal (4xx) means nothing was created. Any other failure, including a lost response,
+ * leaves the outcome unknown; callers must keep it pending rather than send it again.
+ */
+export async function createSolidtimeTimeEntry(connection: SolidtimeConnection,
+  input: { memberId: string; projectId: string; start: string; end: string }): Promise<string> {
+  const read = makeReader(connection.apiBaseUrl, connection.token);
+  const identity = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
+  if (identity.memberId !== id(input.memberId)) throw new Error("Unable to identify solidtime membership");
+  const start = instant(input.start), end = instant(input.end);
+  requireResponse(start < end);
+  const base = new URL(connection.apiBaseUrl);
+  if (!base.pathname.endsWith("/")) base.pathname += "/";
+  const url = new URL(`organizations/${identity.organizationId}/time-entries`, base);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${connection.token}` },
+      body: JSON.stringify({ member_id: identity.memberId, project_id: id(input.projectId), start, end,
+        billable: true, description: null, tags: [] }),
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new Error("Unable to write to solidtime");
+  }
+  if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409 && response.status !== 429) {
+    await response.body?.cancel();
+    throw new SolidtimeRefusal();
+  }
+  try {
+    if (response.status !== 201 && response.status !== 200) throw new Error();
+    const row = object(object(await response.json()).data);
+    const created = entry(row, identity.organizationId, identity.userId, identity.memberId);
+    requireResponse(created.projectId === id(input.projectId) && created.start === start && created.end === end &&
+      created.kind === "work" && created.billable === true);
+    return created.id;
+  } catch {
+    await response.body?.cancel().catch(() => {});
+    throw new Error("Unable to confirm the solidtime entry");
+  }
+}
+
 export async function readSolidtime(connection: SolidtimeConnection) {
   const read = await openSolidtimeRead(connection);
   return { ...read.catalog, ...await read.records() };

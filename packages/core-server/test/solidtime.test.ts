@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
-import { readSolidtime, readSolidtimeCatalog, readSolidtimeMaterials } from "../solidtime/index.ts";
+import { createSolidtimeTimeEntry, readSolidtime, readSolidtimeCatalog, readSolidtimeMaterials, SolidtimeRefusal } from "../solidtime/index.ts";
 import { readProjectCatalog, projectDirectory } from "../projects/index.ts";
 import { findUnregisteredTime } from "../../domain/candidates/index.ts";
 
@@ -316,4 +316,40 @@ test("report material keeps only completed billable work with its own descriptio
       ? { data: [{ ...data[0], description }], meta: { total: 1 } } : example(url));
     await assert.rejects(readSolidtimeMaterials(invalid), /Incomplete or invalid/);
   }
+});
+
+test("creates one billable work entry for the selected member and classifies failures", async t => {
+  const projectId = uuid(21), start = "2025-12-01T09:00:00Z", end = "2025-12-01T10:30:00Z";
+  let mode = "created";
+  const received: unknown[] = [];
+  const { config, calls } = await mockApi(t, (url, res) => {
+    if (url.pathname !== org + "time-entries" || calls.at(-1)?.method !== "POST") return example(url);
+    if (mode === "refused") { res.statusCode = 422; return { message: "The given data was invalid." }; }
+    if (mode === "failed") { res.statusCode = 502; return {}; }
+    res.statusCode = 201;
+    const created = { id: uuid(3001), organization_id: organizationId, user_id: userId, member_id: memberId,
+      project_id: mode === "other" ? uuid(22) : projectId, type: "work", start, end, billable: true, description: null };
+    return { data: created };
+  });
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (init?.method === "POST") received.push(JSON.parse(String(init.body)));
+    return original(input, init);
+  };
+  t.after(() => { globalThis.fetch = original; });
+  assert.equal(await createSolidtimeTimeEntry(config, { memberId, projectId, start, end }), uuid(3001));
+  assert.deepEqual(received, [{ member_id: memberId, project_id: projectId, start, end, billable: true, description: null, tags: [] }]);
+  assert.ok(calls.filter(c => c.method === "POST").every(c => c.authenticated && c.url.pathname === org + "time-entries"));
+  mode = "refused";
+  await assert.rejects(createSolidtimeTimeEntry(config, { memberId, projectId, start, end }), SolidtimeRefusal);
+  for (const unknown of ["failed", "other"]) {
+    mode = unknown;
+    await assert.rejects(createSolidtimeTimeEntry(config, { memberId, projectId, start, end }),
+      error => !(error instanceof SolidtimeRefusal) && !String(error).includes(token));
+  }
+  mode = "created";
+  const posts = calls.filter(c => c.method === "POST").length;
+  await assert.rejects(createSolidtimeTimeEntry(config, { memberId: uuid(4), projectId, start, end }));
+  await assert.rejects(createSolidtimeTimeEntry(config, { memberId, projectId, start: end, end: start }));
+  assert.equal(calls.filter(c => c.method === "POST").length, posts, "nothing is sent for another member or an empty interval");
 });
