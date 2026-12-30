@@ -325,6 +325,7 @@ test("creates one billable work entry for the selected member and classifies fai
   const { config, calls } = await mockApi(t, (url, res) => {
     if (url.pathname !== org + "time-entries" || calls.at(-1)?.method !== "POST") return example(url);
     if (mode === "refused") { res.statusCode = 422; return { message: "The given data was invalid." }; }
+    if (mode === "unauthorized") { res.statusCode = 401; return { message: "Unauthenticated." }; }
     if (mode === "failed") { res.statusCode = 502; return {}; }
     res.statusCode = 201;
     const created = { id: uuid(3001), organization_id: organizationId, user_id: userId, member_id: memberId,
@@ -347,6 +348,15 @@ test("creates one billable work entry for the selected member and classifies fai
     await assert.rejects(createSolidtimeTimeEntry(config, { memberId, projectId, start, end }),
       error => !(error instanceof SolidtimeRefusal) && !String(error).includes(token));
   }
+  // A 401 to the write itself is reported to the host as well; other refusals are not.
+  let rejected = 0;
+  const watched = { ...config, rejected: () => { rejected++; } };
+  mode = "refused";
+  await assert.rejects(createSolidtimeTimeEntry(watched, { memberId, projectId, start, end }), SolidtimeRefusal);
+  assert.equal(rejected, 0);
+  mode = "unauthorized";
+  await assert.rejects(createSolidtimeTimeEntry(watched, { memberId, projectId, start, end }), SolidtimeRefusal);
+  assert.equal(rejected, 1);
   mode = "created";
   const posts = calls.filter(c => c.method === "POST").length;
   await assert.rejects(createSolidtimeTimeEntry(config, { memberId: uuid(4), projectId, start, end }));
