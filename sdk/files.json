@@ -57,6 +57,7 @@
     "auth/connection",
     "auth/owner",
     "contracts/index",
+    "extensions/host",
     "extensions/postgres",
     "extensions/registry",
     "extensions/routes",
