@@ -149,12 +149,15 @@ function Shell({ extensions, server, loadPage }: Props) {
   const title = page?.title ?? "ページが見つかりません";
   useEffect(() => { document.title = `${title} | ${appName}`; }, [title]);
 
-  // After a move, focus belongs on the heading. Loading may replace it, so follow it until the next input.
+  // After a move, focus belongs on the heading. Loading may replace it, so follow it until the next input,
+  // but never take focus from a control that received it in the meantime.
   useEffect(() => {
     if (!visit.count) return;
+    const origin = document.activeElement;
     function focusHeading() {
       const heading = content.current?.querySelector<HTMLElement>("h1");
-      if (!heading || content.current!.contains(document.activeElement)) return;
+      if (!heading || ![origin, document.body].includes(document.activeElement)) return;
+      if (content.current!.contains(document.activeElement)) return;
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
     }

@@ -90,6 +90,14 @@ test("a composition replaces extensions.ts to add pages, connections and banners
         await banner.waitFor();
         await openPage(page, "メール");
         await headingFocused(page, "メール");
+        // Focus moved without a key press, as assistive technology does, survives a later change of the page.
+        const logout = page.getByRole("banner").getByRole("button", { name: "ログアウト" });
+        await logout.focus();
+        await page.evaluate(() => new Promise(done => {
+          document.querySelector("main").append(document.createElement("i"));
+          requestAnimationFrame(() => requestAnimationFrame(done));
+        }));
+        assert.ok(await logout.evaluate(el => el === document.activeElement));
         await page.goBack();
         await headingFocused(page, "接続");
         await page.goForward();
