@@ -21,6 +21,12 @@ const outcomes = {
   unknown: ["warning", "結果を確認できません"], notSent: ["stopped", "送信していません"],
 } as const satisfies Record<Outcome, readonly [string, string]>;
 
+function ProjectName({ name, archived }: { name: string | undefined; archived: boolean }) {
+  return <SpaceBetween direction="horizontal" size="xs">
+    <span>{name}</span>{archived && <StatusIndicator type="stopped">終了済み</StatusIndicator>}
+  </SpaceBetween>;
+}
+
 export function BulkConfirmation({ directory, viewTag, checking, readError, retry, close, finished }: {
   directory: ProjectDirectory; viewTag: string | null; checking: boolean; readError: string; retry(): void;
   close(): void; finished(note: string): void;
@@ -120,7 +126,7 @@ export function BulkConfirmation({ directory, viewTag, checking, readError, retr
           itemSelectionLabel: (_, project) => `${names.get(project.id)}を確定する` }}
         empty={<Box textAlign="center">まとめて確定できる案件はありません。</Box>}
         columnDefinitions={[
-          { id: "project", header: "案件", isRowHeader: true, minWidth: 80, cell: project => names.get(project.id) },
+          { id: "project", header: "案件", isRowHeader: true, minWidth: 80, cell: project => <ProjectName name={names.get(project.id)} archived={project.archived} /> },
           { id: "client", header: "取引先", minWidth: 90, cell: project => clientName(data, project.observedClientId) },
           ...(results ? [{ id: "result", header: "結果", minWidth: 120, cell: (project: typeof targets[number]) => {
             const result = results.get(project.id)!;
@@ -131,7 +137,7 @@ export function BulkConfirmation({ directory, viewTag, checking, readError, retr
       {!results && excluded.length > 0 && <div>
         <Box variant="h3">まとめて確定できない案件（{excluded.length}）</Box>
         <Box color="text-body-secondary">取込時の取引先がありません。一覧の「所属を編集」で取引先を選んでください。</Box>
-        <ul>{excluded.map(project => <li key={project.id}>{names.get(project.id)}</li>)}</ul>
+        <ul>{excluded.map(project => <li key={project.id}><ProjectName name={names.get(project.id)} archived={project.archived} /></li>)}</ul>
       </div>}
     </SpaceBetween></div>
   </Modal>;

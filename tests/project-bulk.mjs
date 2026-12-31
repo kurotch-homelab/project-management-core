@@ -16,8 +16,8 @@ async function openBulk(t, newPage) {
     id: "example-" + index, memberId: session.scope.memberId, projectId: index === 0 ? "p3" : "p1",
     kind: "work", billable: true, start: date + "T00:00:00Z", end: date + "T00:01:00Z",
   }));
-  session.catalog.projects = [project("p1", "案件1", "a"), project("p2", "案件2", "b"), project("p3", "案件3", "a"),
-    project("p4", "案件4", null), project("p5", "案件5", "removed")];
+  session.catalog.projects = [project("p1", "案件1", "a"), project("p2", "案件2", "b"), { ...project("p3", "案件3", "a"), archived: true },
+    project("p4", "案件4", null), { ...project("p5", "案件5", "removed"), archived: true }];
   const app = publicApp().route(path, createProjectRoutes(async () => session));
   app.get("/", serveStatic({ root: "apps/web/dist", path: "index.html" }));
   app.get("/assets/*", serveStatic({ root: "apps/web/dist" }));
@@ -55,7 +55,9 @@ export async function checkBulkConfirmation(t, newPage) {
   assert.equal(await date.inputValue(), from);
   await dialog.getByText("選択した案件で未確定の請求実績が残る過去の月は 2 か月です。").waitFor();
   await dialog.getByText(/その月の初日以前を選んでください/).waitFor();
-  assert.deepEqual(await dialog.getByRole("listitem").allInnerTexts(), ["案件4", "案件5"]);
+  assert.deepEqual((await dialog.getByRole("listitem").allInnerTexts()).map(text => text.replace(/\s+/g, " ")), ["案件4", "案件5 終了済み"]);
+  assert.deepEqual(await dialog.getByRole("row").filter({ hasText: "終了済み" }).getByRole("rowheader").allInnerTexts().then(rows => rows.map(text => text.replace(/\s+/g, " "))),
+    ["案件3 終了済み"]);
   await dialog.getByRole("button", { name: "3 件を確定" }).waitFor();
   await press("取消");
   await dialog.waitFor({ state: "detached" });
