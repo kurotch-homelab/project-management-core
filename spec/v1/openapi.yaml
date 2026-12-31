@@ -319,6 +319,7 @@ paths:
       summary: 対象月のクライアント別実績、契約条件、月末見込みを読む
       parameters:
         - { name: clientId, in: query, required: false, description: 取引先で絞る。同名のパラメーターを繰り返して複数指定できる, schema: { type: array, items: { type: string } } }
+        - { name: basis, in: query, required: false, description: selectedClients は clientId で選んだ取引先の記録だけで見込みを計算し、取引先を限定した接続先アプリと同じ値を返す。clientId が必要。省略時は全件の応答と同じ値, schema: { type: string, enum: [selectedClients] } }
         - name: month
           in: query
           required: true
@@ -346,6 +347,8 @@ paths:
               examples:
                 twoClients:
                   externalValue: ./examples/contracts/response.json
+                weekdayForecast: { externalValue: ./examples/contracts/weekday-forecast.json }
+                projectWeekdays: { externalValue: ./examples/contracts/project-weekdays.json }
         '400':
           $ref: '#/components/responses/InvalidInput'
     put:
@@ -400,6 +403,10 @@ paths:
   /v1/projects:
     get:
       operationId: getProjectDirectory
+      parameters:
+        - name: include
+          in: query
+          schema: { type: string, enum: [unconfirmedMonths] }
       summary: 読み取り時点の案件一覧と確認済みの適用期間を読む
       responses:
         '409': { description: 読み取り中に接続設定が変わったため再取得が必要 }
@@ -416,6 +423,7 @@ paths:
               schema: { $ref: '#/components/schemas/ProjectDirectory' }
               examples:
                 imported: { externalValue: ./examples/projects/directory.json }
+                unconfirmedMonths: { externalValue: ./examples/projects/unconfirmed-months.json }
         '503': { $ref: '#/components/responses/ProjectsUnavailable' }
     put:
       operationId: confirmProjectChange

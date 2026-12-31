@@ -1,9 +1,10 @@
 import "./report-review.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertChosen, chooseOption, openPage } from "../tests/controls.mjs";
+import { assertChosen, chooseOption, headingFocused, openPage } from "../tests/controls.mjs";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
 import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
+import { month, secondClient } from "../packages/core-server/test/extension-fixture.mjs";
 import { day, reportFixture, target, withDeadline } from "../packages/core-server/test/report-fixture.mjs";
 
 // Both synthetic companies share one name. The list keeps the catalog order.
@@ -13,6 +14,11 @@ async function selectCompany(page, index) {
     page.getByLabel("対象クライアント").press("Enter").then(() => page.getByRole("option").nth(index).click()),
   ]);
   assert.equal(response.status(), 200);
+}
+
+async function openDrafts(page) {
+  await page.getByRole("link", { name: "報告書の下書きを開く" }).press("Enter");
+  await headingFocused(page, "報告書の下書き");
 }
 
 async function committedDailyJob(pool, id) {
@@ -35,6 +41,7 @@ test("the server saves an original after the requesting browser closes", { timeo
   await openPage(page, "クライアント別の拡張機能");
   await selectCompany(page, 0);
   await page.getByRole("switch", { name: "作業報告", exact: true }).press("Space");
+  await openDrafts(page);
   await chooseOption(page.getByLabel("報告の種類"), "日報");
   await page.getByRole("textbox", { name: "報告の対象日" }).fill(day);
 
@@ -87,7 +94,7 @@ test("the server saves an original after the requesting browser closes", { timeo
   const later = await fixture.session(1280, "light");
   t.after(() => later.context.close());
   const again = later.settings;
-  await openPage(again, "クライアント別の拡張機能");
+  await openPage(again, "報告書の下書き");
   await selectCompany(again, 0);
   await chooseOption(again.getByLabel("報告の種類"), "日報");
   await again.getByRole("textbox", { name: "報告の対象日" }).fill(day);
@@ -100,7 +107,7 @@ test("the server saves an original after the requesting browser closes", { timeo
   assert.ok(await again.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
-test("a lost report receipt keeps the same daily request after settings reload", { timeout: 90_000 }, async t => {
+test("a lost report receipt keeps the same daily request after a reload", { timeout: 90_000 }, async t => {
   const { pool, url, config, history, clients, inputs, reports } = await reportFixture(t);
   const fixture = await projectFixture(t, config, url);
   clients(fixture.upstream);
@@ -114,8 +121,12 @@ test("a lost report receipt keeps the same daily request after settings reload",
   const toggle = page.getByRole("switch", { name: "作業報告", exact: true });
   const daily = async () => { await chooseOption(kind, "日報"); await date.fill(day); };
   await openPage(page, "クライアント別の拡張機能");
+  await selectCompany(page, 1);
+  await toggle.press("Space");
+  await page.getByText("設定を保存しました。").waitFor();
   await selectCompany(page, 0);
   await toggle.press("Space");
+  await openDrafts(page);
   await daily();
   const endpoint = fixture.origin + target + "/" + day;
   const sent = [];
@@ -156,7 +167,6 @@ test("a lost report receipt keeps the same daily request after settings reload",
   await daily();
   await recovered();
   await selectCompany(page, 1);
-  await toggle.press("Space");
   await assertChosen(kind, "月報");
   await daily();
   await button("下書きを作成").waitFor();
@@ -205,9 +215,16 @@ test("a lost report receipt keeps the same daily request after settings reload",
   await page.route(endpoint, route => route.request().method() === "POST" ? route.abort("failed") : route.fallback());
   await button("新しい版を作成").press("Enter");
   await page.getByText(/受付を確認できません/).waitFor();
-  await toggle.press("Space");
-  await kind.waitFor({ state: "detached" });
-  await toggle.press("Space");
+  const settings = "/v1/extensions/" + clientId + "/report-example";
+  const stamp = (await owner.get("/v1/extensions?clientId=" + clientId)).headers()["extension-view-scope"];
+  const change = async (enabled, version) =>
+    assert.equal((await owner.put(settings, { enabled, version }, { "Extension-View-Scope": stamp })).status(), 204);
+  await change(false, 1);
+  await button("再読み込み").press("Enter");
+  await page.getByText(/では「作業報告」が無効です。/).waitFor();
+  assert.equal(await kind.count(), 0);
+  await change(true, 2);
+  await button("再読み込み").press("Enter");
   await assertChosen(kind, "月報");
   await daily();
   await button("新しい版を作成").press("Enter");
@@ -228,4 +245,177 @@ test("a lost report receipt keeps the same daily request after settings reload",
   await button("新しい版を作成").waitFor();
   assert.equal(sent.length, 5);
   assert.deepEqual(await originals(), [expected(first.id, 1), expected(next.id, 2)]);
+});
+
+test("report drafts have a page of their own", { timeout: 90_000 }, async t => {
+  const { url, config, reports, history } = await reportFixture(t);
+  const fixture = await projectFixture(t, config, url);
+  fixture.upstream.clients[0].name = "A社";
+  fixture.upstream.clients.push({ ...fixture.upstream.clients[0], id: secondClient, name: "B社" });
+  const owner = await fixture.session(375, "light");
+  t.after(() => owner.context.close());
+  await owner.select(organization);
+  await history((await (await owner.get("/v1/projects")).json()).scope);
+  const page = owner.settings;
+  const button = name => page.getByRole("button", { name, exact: true, disabled: false });
+  const confirmation = page.getByRole("dialog", { name: "保存していない変更があります" });
+  const directory = await (await owner.get("/v1/extensions")).json();
+  assert.deepEqual(directory.extensions.map(item => [item.id, item.enabled, item.reports, item.reportMonths]),
+    [["monthly-example", false, undefined, undefined], ["report-example", false, true, undefined]]);
+
+  // While it is off, the page says where to turn it on. The settings lead back for the same client.
+  await page.goto(fixture.origin + "/?view=report-drafts&client=" + secondClient);
+  await page.getByText("B社では「作業報告」が無効です。").waitFor();
+  assert.equal(await page.getByLabel("報告の種類").count(), 0);
+  await page.getByRole("link", { name: "拡張機能の設定を開く" }).press("Enter");
+  await headingFocused(page, "クライアント別の拡張機能");
+  await assertChosen(page.getByLabel("対象クライアント"), "B社");
+  assert.equal(await page.getByRole("link", { name: "報告書の下書きを開く" }).count(), 0);
+  await page.getByRole("switch", { name: "作業報告", exact: true }).press("Space");
+  await openDrafts(page);
+  await assertChosen(page.getByLabel("対象クライアント"), "B社");
+  await selectCompany(page, 0);
+  await page.getByText("A社では「作業報告」が無効です。").waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("client"), clientId);
+  await selectCompany(page, 1);
+
+  // The new version is named after the client and guarded like any other input.
+  await button("下書きを作成").press("Enter");
+  const editor = page.getByRole("region", { name: "報告書の確認" });
+  for (let i = 0; i < 50 && !await editor.isVisible(); i++) {
+    await button("下書きの履歴を更新").press("Enter");
+    await button("下書きの履歴を更新").waitFor();
+    await page.waitForTimeout(100);
+  }
+  assert.equal(await editor.getByRole("heading").innerText(), "B社　" + month + "　原本 1");
+  assert.ok(!(await page.getByRole("main").innerText()).includes(secondClient));
+  const body = page.getByLabel("報告書本文（1 版）");
+  await body.fill("未保存の修正");
+  await openPage(page, "接続");
+  await confirmation.getByRole("button", { name: "編集を続ける" }).press("Enter");
+  assert.equal(await body.inputValue(), "未保存の修正");
+  await openPage(page, "接続");
+  await confirmation.getByRole("button", { name: "破棄して移動" }).press("Enter");
+  await headingFocused(page, "接続");
+
+  // An entry of the former place in the settings remembers its draft and opens on this page.
+  await page.evaluate(client => {
+    history.replaceState({ extensionClient: client, reportDrafts: { former: "2025-12" } }, "", "/?view=extensions");
+    location.reload();
+  }, secondClient);
+  await page.getByRole("heading", { level: 1, name: "報告書の下書き" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("view"), "report-drafts");
+  await assertChosen(page.getByLabel("対象クライアント"), "B社");
+  await button("原本 1 を確認・編集").waitFor();
+  assert.equal(await page.evaluate(() => history.state.reportDrafts.former), "2025-12");
+  const months = reports.months;
+  reports.months = () => { throw new Error("synthetic grant failure detail"); };
+  await button("再読み込み").press("Enter");
+  await page.getByText("報告書の利用許可を確認できません。", { exact: false }).waitFor();
+  reports.months = months;
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  // Without an extension that offers reports there is no menu entry, and the address explains why.
+  delete config.installed.find(item => item.reports).reports;
+  await page.goto(fixture.origin + "/?view=report-drafts");
+  await page.getByText("報告書に対応した拡張機能が導入されていません。").waitFor();
+  const toggle = page.getByRole("button", { name: "メニューを開く", exact: true });
+  await toggle.press("Enter");
+  const menu = page.getByRole("navigation", { name: "メニュー" });
+  await menu.getByRole("link", { name: "クライアント別の拡張機能" }).waitFor();
+  assert.equal(await menu.getByRole("link", { name: "報告書の下書き" }).count(), 0);
+});
+
+test("unsaved report text is given up only after a question", { timeout: 90_000 }, async t => {
+  const { url, config, reports, history } = await reportFixture(t);
+  const fixture = await projectFixture(t, config, url);
+  reports.months = () => ["2025-11", month];
+  fixture.upstream.clients[0].name = "A社";
+  fixture.upstream.clients.push({ ...fixture.upstream.clients[0], id: secondClient, name: "B社" });
+  const owner = await fixture.session(1280, "light");
+  t.after(() => owner.context.close());
+  await owner.select(organization);
+  await history((await (await owner.get("/v1/projects")).json()).scope);
+  const view = await owner.get("/v1/extensions?clientId=" + clientId);
+  const stamp = { "Extension-View-Scope": view.headers()["extension-view-scope"] };
+  assert.equal((await owner.put("/v1/extensions/" + clientId + "/report-example", { enabled: true, version: 0 }, stamp)).status(), 204);
+  const page = owner.settings;
+  const button = name => page.getByRole("button", { name, exact: true, disabled: false });
+  const question = page.getByRole("dialog", { name: "保存していない変更があります" });
+  const kind = page.getByLabel("報告の種類");
+  const body = page.getByLabel("報告書本文（1 版）");
+  const text = "失いたくない修正";
+  await page.goto(fixture.origin + "/?view=report-drafts&client=" + clientId);
+  await chooseOption(kind, "日報");
+  const date = page.getByRole("textbox", { name: "報告の対象日" });
+  await page.getByLabel("報告の対象月").press("Enter").then(() => page.getByRole("option", { name: month }).click());
+  await date.fill(day);
+  for (const version of [1, 2]) {
+    await button(version === 1 ? "下書きを作成" : "新しい版を作成").press("Enter");
+    const saved = button(`原本 ${version} を確認・編集`).or(button("本文の確認を閉じる"));
+    for (let i = 0; i < 50 && !(await page.getByText(`版 ${version}（採用`).isVisible()); i++) {
+      await button("下書きの履歴を更新").press("Enter");
+      await button("下書きの履歴を更新").waitFor();
+      await page.waitForTimeout(100);
+    }
+    await saved.first().waitFor();
+  }
+  await body.waitFor();
+
+  async function asks(leaving, kept = async () => assert.equal(await body.inputValue(), text)) {
+    await leaving();
+    await question.getByRole("button", { name: "編集を続ける" }).press("Enter");
+    await question.waitFor({ state: "detached" });
+    await kept();
+  }
+  const choose = (label, option) => () => page.getByLabel(label).press("Enter").then(() => page.getByRole("option", { name: option }).click());
+  const ways = {
+    "the kind": choose("報告の種類", "月報"),
+    "the month": choose("報告の対象月", "2025-11"),
+    "the date": () => date.fill(month + "-16"),
+    "the client": choose("対象クライアント", "B社"),
+    "closing the text": () => button("本文の確認を閉じる").press("Enter"),
+    "another version": () => button("原本 1 を確認・編集").press("Enter"),
+    "a new version": () => button("新しい版を作成").press("Enter"),
+    "the menu": () => openPage(page, "接続"),
+  };
+  await body.fill(text);
+  for (const [name, leaving] of Object.entries(ways)) await t.test(name, async () => {
+    await asks(leaving);
+    assert.equal((await kind.innerText()).trim(), "日報");
+    assert.equal(await date.inputValue(), day);
+  });
+
+  await t.test("a check of the settings that failed", async () => {
+    const settings = route => route.fulfill({ status: 503 });
+    await page.route("**/v1/extensions*", settings);
+    await button("再読み込み").press("Enter");
+    await page.getByText("報告書の設定を取得できません。").waitFor();
+    await asks(ways["the menu"], async () => assert.equal(await body.count(), 0));
+    await page.unroute("**/v1/extensions*", settings);
+    await button("再読み込み").press("Enter");
+    await body.waitFor();
+    assert.equal(await body.inputValue(), text);
+  });
+
+  await t.test("a save that failed", async () => {
+    const lost = route => route.request().method() === "POST" ? route.abort("failed") : route.fallback();
+    await page.route("**/v1/reports/**", lost);
+    await button("修正を保存").press("Enter");
+    await page.getByText(/操作結果を確認できません/).waitFor();
+    for (const name of ["the menu", "closing the text", "the kind"]) await asks(ways[name], async () => assert.equal(await body.count(), 0));
+    await page.unroute("**/v1/reports/**", lost);
+    await button("本文と履歴を再取得").press("Enter");
+    await body.waitFor();
+    assert.equal(await body.inputValue(), text);
+  });
+
+  await t.test("giving it up", async () => {
+    await ways["closing the text"]();
+    await question.getByRole("button", { name: "破棄して移動" }).press("Enter");
+    await body.waitFor({ state: "detached" });
+    // Nothing is left to ask about.
+    await openPage(page, "接続");
+    await headingFocused(page, "接続");
+  });
 });

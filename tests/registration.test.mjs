@@ -21,7 +21,7 @@ test("keyboard confirmation, a second tab and restored pending state", { timeout
   async function login() {
     await first.goto(f.origin + "/?view=settings", { waitUntil: "domcontentloaded" });
     await first.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
-    await first.getByRole("button", { name: "ログアウト", exact: true }).waitFor();
+    await first.getByRole("button", { name: "アカウント", exact: true }).waitFor();
   }
   await login();
   const second = await context.newPage();

@@ -1,6 +1,47 @@
 /* The text outside Cloudscape components uses the same faces as the text inside them. */
 body { margin: 0; font-family: "Open Sans", "Helvetica Neue", Roboto, Arial, sans-serif; }
-#app-header { position: sticky; inset-block-start: 0; z-index: 1002; }
+#app-header { position: sticky; inset-block-start: 0; z-index: 1002; border-block-end: 1px solid #232b37; }
+/* The outer columns are equally wide, so the search stays in the middle whatever stands beside it. */
+.shell-bar {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 32rem) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 24px;
+  height: 56px;
+  padding-inline: 24px;
+}
+.shell-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.shell-identity a { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; color: #f3f6fa; font-size: 1rem; font-weight: 700; text-decoration: none; }
+.shell-identity a:focus-visible { outline: 2px solid #75cfff; outline-offset: 4px; border-radius: 4px; }
+.shell-identity a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-mark { flex: none; }
+.shell-utilities { grid-column: 3; display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.shell-search-field { position: relative; }
+.shell-search-field kbd {
+  position: absolute; inset-block-start: 50%; inset-inline-end: 10px; translate: 0 -50%;
+  padding: 0 7px; border: 1px solid #656871; border-radius: 4px; color: #b4b4bb; font: 12px/18px monospace; pointer-events: none;
+}
+.shell-search-open, .shell-search-close { display: none; }
+@media (max-width: 688px) {
+  .shell-bar { display: flex; gap: 0; padding-inline: 16px 4px; }
+  .shell-identity { flex: 1; }
+  .shell-identity a { gap: 8px; }
+  .shell-utilities { gap: 0; }
+  .shell-bar :is(.shell-utilities, .shell-search-open, .shell-search-close) button { min-width: 44px !important; min-height: 44px !important; }
+  .shell-search-field, .shell-search-field kbd { display: none; }
+  .shell-search-open { display: block; }
+  .shell-search[data-expanded] { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .shell-search[data-expanded] .shell-search-field { flex: 1; display: block; min-width: 0; }
+  .shell-search[data-expanded] .shell-search-open { display: none; }
+  .shell-search[data-expanded] .shell-search-close { display: block; }
+  .shell-bar:has(.shell-search[data-expanded]) :is(.shell-identity, .shell-utilities) { display: none; }
+}
+/* Darker than the page, which already has the usual colour of the bar. */
+@media (prefers-color-scheme: dark) {
+  #app-header { border-color: #424650; }
+  .shell-bar { background: #080c12; }
+}
 .shell-notifications { display: grid; gap: 8px; }
 .shell-problem { max-width: 48rem; margin: 48px auto; padding: 0 16px; }
 .shell-confirmation {

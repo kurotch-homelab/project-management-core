@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { chromium } from "playwright-core";
-import { assertChosen, chooseOption, logout, noOrganization, openPage, organizationSelect } from "./controls.mjs";
+import { account, assertChosen, chooseOption, logout, noOrganization, openPage, organizationSelect } from "./controls.mjs";
 import { serveOwner } from "./owner-server.mjs";
 import { checkSettingsErrors, checkSettingsTabs, checkPendingSelection, checkDraftRecovery } from "./settings-refresh.mjs";
 import { organization, otherOrganization, ownerFixture } from "../packages/core-server/test/owner-fixture.ts";
@@ -36,7 +36,7 @@ export async function checkSettings(t) {
       await login.press("Enter");
       await page.getByText("このアカウントではログインできません。").waitFor();
       assert.equal(await organizationSelect(page).count(), 0);
-      assert.equal(await logout(page).count(), 0);
+      assert.equal(await account(page).count(), 0);
       upstream.subject = env.OIDC_OWNER_SUBJECT;
       await login.press("Enter");
       const choices = organizationSelect(page);
@@ -67,7 +67,7 @@ export async function checkSettings(t) {
       await chooseOption(choices, noOrganization);
       await save.press("Enter");
       await page.getByText("組織は未選択", { exact: true }).waitFor();
-      await logout(page).press("Enter");
+      await logout(page);
       await login.waitFor();
       assert.equal(await organizationSelect(page).count(), 0);
       assert.equal((await page.request.get(origin + "/v1/settings")).status(), 401);

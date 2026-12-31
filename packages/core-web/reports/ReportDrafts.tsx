@@ -1,4 +1,5 @@
-import { ReportEditor, type ReportEdits } from "../reports/ReportEditor";
+import { ReportEditor } from "./ReportEditor";
+import type { ReportEdits } from "./useReportEdits";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import Alert from "@cloudscape-design/components/alert";
@@ -10,7 +11,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { useShown } from "../src/useShown";
 import type { ReportJob } from "@project-management/core-server";
-import "./settings.css";
+import "../settings/settings.css";
 
 interface Props { edits: ReportEdits; clientId: string; clientName: string; extensionId: string; months: string[]; stamp: string; version: number }
 const labels = { pending: ["in-progress", "処理中"], completed: ["success", "完了"],
@@ -97,7 +98,6 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
     const id = pending ?? crypto.randomUUID();
     const controller = new AbortController();
     submission.current = controller;
-    edits.delete(extensionId);
     setOpened(null);
     setBusy(true);
     try {
@@ -116,7 +116,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
     } catch {
       if (!controller.signal.aborted) {
         setJobs(null);
-        setMessage("受付を確認できません。設定を再読み込みするか、同じ依頼を再試行してください。");
+        setMessage("受付を確認できません。再読み込みするか、同じ依頼を再試行してください。");
         setBusy(false);
       }
     } finally { submission.current = null; }
@@ -124,7 +124,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
 
   return <SpaceBetween size="s">
     <SpaceBetween direction="horizontal" size="xs">
-      <Button disabled={busy || (!pending && !jobs)} onClick={() => void create()}>
+      <Button disabled={busy || (!pending && !jobs)} onClick={() => edits.giveUp(extensionId, () => void create())}>
         {pending ? "同じ依頼を再試行" : jobs?.length ? "新しい版を作成" : "下書きを作成"}
       </Button>
       <Button iconName="refresh" disabled={busy} onClick={() => setRevision(r => r + 1)}>下書きの履歴を更新</Button>
@@ -137,7 +137,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
         {job.original && <>
           <Box color="text-body-secondary">版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）</Box>
           <Button ariaExpanded={opened === job.id} disabled={busy}
-            onClick={() => { edits.delete(extensionId); setOpened(opened === job.id ? null : job.id); }}>
+            onClick={() => edits.giveUp(extensionId, () => setOpened(opened === job.id ? null : job.id))}>
             {opened === job.id ? "本文の確認を閉じる" : `原本 ${job.original.version} を確認・編集`}
           </Button>
         </>}
@@ -161,9 +161,10 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
   });
   const { month, daily, date } = selection;
   function select(next: typeof selection) {
-    edits.delete(extensionId);
-    setSelection(next);
-    if (!next.daily || (next.date.length === 10 && next.date.slice(0, 7) === next.month)) remember(selectionKey, next.daily ? next.date : next.month);
+    edits.giveUp(extensionId, () => {
+      setSelection(next);
+      if (!next.daily || (next.date.length === 10 && next.date.slice(0, 7) === next.month)) remember(selectionKey, next.daily ? next.date : next.month);
+    });
   }
   const period = daily ? date : month;
   const url = ["/v1/reports", clientId, extensionId, period].map((part, i) => i ? encodeURIComponent(part) : part).join("/");
@@ -183,7 +184,7 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
           onChange={({ detail }) => select({ ...selection, date: detail.value })} />
       </FormField>}
     </SpaceBetween>
-    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName + "（" + clientId + "）"} period={period} />
+    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} />
       : <p role="status">対象月の日付を選んでください。</p>}
   </SpaceBetween>;
 }

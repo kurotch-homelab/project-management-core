@@ -14,6 +14,8 @@ export interface WorkRow {
 export type ClientWork = ReturnType<typeof evaluateMonthlyContract> & {
   clientName: string;
   editScope?: string;
+  projectForecasts?: readonly { projectId: string; status: "available" | "preparing" | "unavailable"; seconds: number | null }[];
+  forecastSample?: { method: "weekday" | "completedDays"; from: string; through: string };
   contract: Contract;
   actual: { status: "available"; seconds: number; breakdown: WorkRow[] }
     | { status: "unavailable"; seconds: null; breakdown: null };
@@ -22,16 +24,13 @@ export type ClientWork = ReturnType<typeof evaluateMonthlyContract> & {
 export interface MonthlyWork {
   month: string;
   clients: ClientWork[];
+  /** Billable time that no client row contains. The browser demo has no such time and leaves this out. */
+  unattributed?: Unattributed;
 }
 
-export interface Unconfirmed {
-  /** Projects without a confirmed client for at least part of the month. */
-  projects: number;
-  /** Their billable time, or null when only the project list is known. */
-  seconds: number | null;
-  /** Billable time recorded without any project. */
-  withoutProjectSeconds: number;
-}
+export type Unattributed =
+  | { status: "available"; projects: number; projectSeconds: number; withoutProjectSeconds: number }
+  | { status: "unavailable"; projects: null; projectSeconds: null; withoutProjectSeconds: null };
 
 export interface WorkSource {
   readMonth(month: string): Promise<MonthlyWork>;
@@ -40,8 +39,8 @@ export interface WorkSource {
   owner?: boolean;
   clientName?(id: string | null): string;
   projectName(id: string | null): string;
-  /** Billable time that the client rows of the month leave out, or null when there is none to report. */
-  unconfirmed?(month: string): Unconfirmed | null;
+  /** How many projects have billable time in the month before their first confirmed period. */
+  projectsBeforeFirstPeriod?(month: string): Promise<number>;
 }
 
 export class VersionConflict extends Error {}

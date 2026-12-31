@@ -24,7 +24,7 @@ psql -X -v ON_ERROR_STOP=1 -1 -f packages/core-server/mcp/001_permissions.sql
 
 本人用の端末候補画面は、同じ登録済み記録を使って重なりを取り除きます。取引先を指定した集計には端末別の状態、候補の時刻や区間を含めません。
 
-同じ条件は本人Webの `GET /v1/time-summary?clientId=…` と `GET /v1/monthly-contracts?month=YYYY-MM&clientId=…` で確認できます。複数社の期間合計は `clientId` を繰り返して指定します。接続先アプリには別名と集計結果だけを返します。[公開スキーマ](../../../spec/v1/mcp.schema.json)と[架空の応答](../../../spec/v1/examples/mcp/)を参照してください。
+同じ条件は本人Webの `GET /v1/time-summary?clientId=…` と `GET /v1/monthly-contracts?month=YYYY-MM&clientId=…&basis=selectedClients` で確認できます。`basis` を省いた月別の応答は本人用の見込みで、取引先が未確定だった時間も使うため、接続先アプリの値と異なる場合があります。複数社の期間合計は `clientId` を繰り返して指定します。接続先アプリには別名と集計結果だけを返します。[公開スキーマ](../../../spec/v1/mcp.schema.json)と[架空の応答](../../../spec/v1/examples/mcp/)を参照してください。
 
 ## ローカルでの検証
 

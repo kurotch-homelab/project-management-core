@@ -6,6 +6,15 @@
   "required": ["scope", "localDate", "timeZone", "clients", "projects"],
   "properties": {
     "scope": {"$ref": "./project-common.schema.json#/$defs/Scope"},
+    "unconfirmedMonths": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["projectId", "firstDates"],
+        "properties": {
+          "projectId": {"$ref": "./common.schema.json#/$defs/Id"},
+          "firstDates": {"type": "array", "items": {"$ref": "./common.schema.json#/$defs/Date"}, "uniqueItems": true}
+        }
+      }
+    },
     "localDate": {"$ref": "./common.schema.json#/$defs/Date"},
     "timeZone": {"type": "string", "minLength": 1},
     "clients": {"type": "array", "items": {"$ref": "./project-common.schema.json#/$defs/Client"}},

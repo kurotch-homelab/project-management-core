@@ -8,7 +8,7 @@ import test from "node:test";
 import { checkSettings } from "./settings.mjs";
 import { chromium } from "playwright-core";
 import { headingFocused, openPage } from "./controls.mjs";
-import { checkBulkConfirmation, checkBulkInterruptions } from "./project-bulk.mjs";
+import { checkBulkConfirmation, checkBulkInterruptions, checkEarlierStart } from "./project-bulk.mjs";
 import { checkRemovedClient } from "./project-client-removal.mjs";
 import { checkProjectConflict, checkProjectScopeRecovery } from "./project-history-conflict.mjs";
 import { checkProjectHistory } from "./project-history.mjs";
@@ -26,6 +26,8 @@ function unexpectedApiRequests(context, projects) {
         !view.search && !projects) return;
     if (projects && pathname === "/v1/projects" && ["GET", "PUT"].includes(request.method())
       && new URL(request.frame().url()).searchParams.get("view") === "projects") return;
+    // A signed-in page asks once whether an extension offers reports.
+    if (projects && pathname === "/v1/extensions" && request.method() === "GET" && view.searchParams.get("view") === "projects") return;
     unexpected.push(`${request.method()} ${pathname}`);
   });
   return unexpected;
@@ -233,7 +235,8 @@ test("project history in a dedicated single-user fixture", { timeout: 90_000 }, 
     }
   }
   for (const [width, mode] of [[1280, "light"], [375, "dark"]]) {
-    for (const [name, check] of [["bulk confirmation", checkBulkConfirmation], ["interrupted bulk confirmation", checkBulkInterruptions]]) {
+    for (const [name, check] of [["bulk confirmation", checkBulkConfirmation], ["interrupted bulk confirmation", checkBulkInterruptions],
+      ["earlier start in bulk", checkEarlierStart]]) {
       await t.test(`${name} at ${width}px (${mode})`, async t =>
         check(t, origin => newPage(t, browser, origin, width, mode, { projects: true })));
     }

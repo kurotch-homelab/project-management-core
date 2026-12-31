@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { confirmAll, type Outcome } from "../projects/confirmAll.ts";
-import { clientName, labels, unconfirmed } from "../projects/names.ts";
-import { unconfirmedProjects, unconfirmedRows } from "../work/unconfirmed.ts";
+import { clientName, joined, labels, unconfirmed } from "../projects/names.ts";
 
 const scope = { connectionId: "c", organizationId: "o", memberId: "m", userId: "u" };
 const changes = ["p1", "p2", "p3"].map(projectId => ({ scope, projectId, from: "2025-12-01", clientId: "a", version: 0 }));
@@ -46,13 +45,12 @@ test("names carry an ID only when they are ambiguous", () => {
   assert.deepEqual(unconfirmed({ projects: [{ id: 1, periods: [] }, { id: 2, periods: [{}] }] }).map(p => p.id), [1]);
 });
 
-test("time outside the client rows is counted by its reason", () => {
-  const row = (projectId: string | null, clientId: string | null, seconds: number) => ({ date: "2025-12-01", projectId, clientId, seconds });
-  assert.equal(unconfirmedRows([row("p1", "a", 60)]), null);
-  assert.deepEqual(unconfirmedRows([row("p1", null, 60), row("p1", null, 30), row("p2", null, 10), row(null, null, 5), row("p3", "a", 1)]),
-    { projects: 2, seconds: 100, withoutProjectSeconds: 5 });
-  const projects = [{ periods: [] }, { periods: [{ from: "2025-12-01" }] }, { periods: [{ from: "2025-11-15" }] }];
-  assert.equal(unconfirmedProjects(projects, "2025-12")?.projects, 1);
-  assert.equal(unconfirmedProjects(projects, "2025-11")?.projects, 3);
-  assert.equal(unconfirmedProjects(projects.slice(1), "2025-12"), null);
+test("periods that follow each other with the same client read as one", () => {
+  const period = (from: string, untilExclusive: string | null, clientId: string | null) => ({ from, untilExclusive, clientId });
+  assert.deepEqual(joined([period("2025-10-01", "2025-11-01", "a"), period("2025-11-01", "2025-12-01", "a"), period("2025-12-01", "2026-01-01", null),
+    period("2026-01-01", "2026-02-01", "a"), period("2026-02-01", null, "b")]),
+  [period("2025-10-01", "2025-12-01", "a"), period("2025-12-01", "2026-01-01", null), period("2026-01-01", "2026-02-01", "a"), period("2026-02-01", null, "b")]);
+  // A gap keeps them apart.
+  assert.equal(joined([period("2025-10-01", "2025-11-01", "a"), period("2025-11-02", null, "a")]).length, 2);
+  assert.deepEqual(joined([]), []);
 });

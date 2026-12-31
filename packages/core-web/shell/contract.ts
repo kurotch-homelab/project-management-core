@@ -46,6 +46,7 @@ export const corePages = [
   { id: "work", section: "work", title: "稼働一覧" },
   { id: "candidates", section: "work", title: "未登録時間" },
   { id: "projects", section: "clients", title: "案件の所属" },
+  { id: "report-drafts", section: "reports", title: "報告書の下書き" },
   { id: "connections", section: "settings", title: "接続" },
   { id: "extensions", section: "settings", title: "クライアント別の拡張機能" },
   { id: "mail", section: "settings", title: "メール" },
@@ -69,6 +70,9 @@ export function checkExtensions(extensions: WebExtensions) {
   }
   for (const { id, section } of pages) {
     if (!sections.some(item => item.id === section)) throw new Error(`拡張ページ "${id}" の区分が不正です: ${JSON.stringify(section)}`);
+  }
+  if (hiddenPages.includes("connections")) {
+    throw new Error('hiddenPages に "connections" は指定できません。ログイン後に「接続」へ戻るため、このページは常に必要です。');
   }
   const hideable = new Set<string>([...corePages, ...pages].map(page => page.id).filter(id => id !== "home"));
   for (const id of hiddenPages) {

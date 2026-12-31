@@ -135,6 +135,8 @@ function currentMonthWork(context: TimeContext, records: Records, today: string,
   const monthStart = month + "-01";
   const range = { startDate: historyFrom < monthStart ? historyFrom : monthStart,
     endDateExclusive: day.add({ days: 1 }).toString() };
+  // A grant covers only work attributed to a permitted client on the entry date.
+  // Even an aggregate derived from earlier unassigned work could disclose hidden activity.
   const breakdown = selectedRows(attribute(billableTimeByDay(context, records.entries, range), records.projects), clientIds);
   const projects = records.projects.filter(p => !records.archivedProjectIds?.has(p.id) && (!clientIds || clientIds.has(p.clientId)));
   const result = forecastMonth({ month, today, historyFrom, projects, breakdown, absentDates: [],
@@ -146,8 +148,23 @@ function currentMonthWork(context: TimeContext, records: Records, today: string,
     list.push({ projectId: row.projectId, forecast: row.forecast });
     projectForecasts.set(row.clientId, list);
   }
-  return { rows: breakdown.filter(row => row.date >= monthStart),
+  const nextMonth = day.with({ day: 1 }).add({ months: 1 }).toString();
+  const eligibleClients = new Set(projects.filter(p => p.from < nextMonth && (!p.untilExclusive || p.untilExclusive > today)).map(p => p.clientId));
+  return { rows: breakdown.filter(row => row.date >= monthStart), sample: result.sample, eligibleClients,
     forecasts: new Map(result.clients.map(row => [row.clientId, row.forecast])), projectForecasts };
+}
+
+/** Billable time of the month that no client row contains. A partial retrieval cannot establish it. */
+function unattributedTime(rows: Breakdown | null, records: Records | null, listed: ReadonlySet<string>) {
+  if (!rows || records?.unavailableClientIds?.length) {
+    return { status: "unavailable", projects: null, projectSeconds: null, withoutProjectSeconds: null } as const;
+  }
+  const left = rows.filter(row => row.seconds > 0 && (row.clientId === null || !listed.has(row.clientId)));
+  const inProjects = left.filter(row => row.projectId !== null);
+  const sum = (part: Breakdown) => part.reduce((total, row) => total + row.seconds, 0);
+  const projectSeconds = sum(inProjects);
+  return { status: "available", projects: new Set(inProjects.map(row => row.projectId)).size,
+    projectSeconds, withoutProjectSeconds: sum(left) - projectSeconds } as const;
 }
 
 export async function monthlyContracts(sources: SummarySources, store: ContractStore, month: string, clientIds?: ReadonlySet<string>) {
@@ -166,14 +183,20 @@ export async function monthlyContracts(sources: SummarySources, store: ContractS
     else if (month < currentMonth) forecast = { status: "pastMonth", seconds: null };
     else if (sources.readForecast) forecast = await sources.readForecast(clientId, month).catch(() => ({ status: "unavailable", seconds: null } as const));
     else forecast = trend?.forecasts.get(clientId) ?? { status: "preparing", seconds: null };
-    // Per-project forecasts come from the same apportioned trend as the client total. Only a
+    // Per-project forecasts come from the same weekday estimates as the client total. Only a
     // current-month trend has them; other months and failed reads omit the field.
     const projects = trend && work.status === "available" ? trend.projectForecasts.get(clientId) ?? [] : undefined;
+    if (forecast.status === "preparing" && projects?.length && records?.unavailableClientIds?.some(id => !clientIds || clientIds.has(id))) {
+      forecast = { status: "unavailable", seconds: null };
+    }
     return {
       clientName, contract, actual: work,
       ...evaluateMonthlyContract(contract, { ...key, actualSeconds: work.seconds, forecast }),
       ...(projects && { projectForecasts: projects.map(({ projectId, forecast: f }) => ({ projectId, ...f })) }),
+      ...(trend?.sample && trend.eligibleClients.has(clientId) && forecast.status === "available" && { forecastSample: trend.sample }),
     };
   }));
-  return { context, month, clients };
+  // A read of selected clients does not tell about the others.
+  return { context, month, clients,
+    ...(!clientIds && { unattributed: unattributedTime(rows, records, new Set(sources.clients.map(client => client.id))) }) };
 }

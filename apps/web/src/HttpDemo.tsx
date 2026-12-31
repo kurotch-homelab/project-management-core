@@ -36,7 +36,8 @@ export function HttpWork() {
   const params = new URLSearchParams(location.search);
   const month = params.get("month");
   const page = (initialMonth: string) =>
-    <WorkPage source={source} initialMonth={initialMonth} initialAdjustOnly={params.get("filter") === "adjust"} demo="http" />;
+    <WorkPage source={source} initialMonth={initialMonth} initialAdjustOnly={params.get("filter") === "adjust"}
+      initialClient={params.get("client")} demo="http" />;
   if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return page(month);
   return <WithSummary title="稼働一覧">{summary => page(summary.periods.month.startDate.slice(0, 7))}</WithSummary>;
 }

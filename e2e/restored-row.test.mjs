@@ -17,8 +17,8 @@ async function waitForCapture(promise, name, operation) {
 }
 
 for (const [name, field, initial, within, warning] of [
-  ["A社", "下限（時間）", "40", "37", "3h不足見込み"],
-  ["B社", "上限（時間）", "20", "23", "3h超過見込み"],
+  ["A社", "下限（時間）", "40", "37", "約3h不足見込み"],
+  ["B社", "上限（時間）", "20", "23", "約3h超過見込み"],
 ]) {
   test(`return to the reinserted ${name} row at ${width}px (${colorScheme})`, { timeout: 45_000 }, async t => {
     const { context, origin, holdRead } = await startDemo(t);

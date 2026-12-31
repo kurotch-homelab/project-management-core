@@ -21,7 +21,7 @@ async function openFixture(t) {
   async function login() {
     await page.goto(f.origin + "/?view=settings", { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
-    await page.getByRole("button", { name: "ログアウト", exact: true }).waitFor();
+    await page.getByRole("button", { name: "アカウント", exact: true }).waitFor();
   }
   await login();
   async function open(second) {

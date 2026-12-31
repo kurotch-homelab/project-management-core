@@ -8,6 +8,7 @@ import Icon from "@cloudscape-design/components/icon";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { useSite } from "../shell/context";
 import { ServiceStatus } from "../src/ServiceStatus";
+import { estimate } from "../src/duration";
 import { EmptyState, Loading } from "../src/states";
 import { CandidateRows, Details, type Selection } from "./Details";
 import { candidatesIn, duration, summary as exampleSummary, type Client } from "./demo";
@@ -18,8 +19,9 @@ import { periods, type HomeSummary, type Period, type PeriodSummary } from "./su
 import { demoWorkSource } from "../work/demo";
 import type { WorkSource } from "../work/contracts";
 import { useMonthlyWork } from "../work/useMonthlyWork";
-import { assessmentLabel } from "../work/assessment";
-import { UnconfirmedNotice } from "../work/UnconfirmedNotice";
+import { forecastGuidance } from "../work/assessment";
+import { forecastLabel } from "../work/forecastLabel";
+import { UnattributedNotice } from "../work/UnattributedNotice";
 import "./home.css";
 
 export type { HomeSummary } from "./summary";
@@ -82,7 +84,7 @@ function ClientRow({ client, onSelect, buttonRef }: {
         <span className="home-client-title">
           <strong>{client.clientName}</strong>
           <span id={`${infoId}-forecast`} className={forecast.status === "belowMinimum" ? "home-under" : forecast.status === "aboveMaximum" ? "home-over" : undefined}>
-            {assessmentLabel(forecast)}
+            {forecastLabel(forecast)}
           </span>
           <Icon name="angle-right" />
         </span>
@@ -91,10 +93,11 @@ function ClientRow({ client, onSelect, buttonRef }: {
         </span>
         <span id={`${infoId}-values`} className="home-client-values">
           <span>実績 <b>{actual.seconds === null ? "取得できません" : duration(actual.seconds)}</b></span>
-          <span>見込み <b>{forecast.seconds === null ? assessmentLabel(forecast) : duration(forecast.seconds)}</b></span>
+          <span>見込み <b>{forecast.seconds === null ? forecastLabel(forecast) : estimate(forecast.seconds)}</b></span>
           <span>{maximum === null ? "上限なし" : <>上限 <b>{duration(maximum)}</b></>}</span>
         </span>
         <span id={`${infoId}-remaining`} className="home-client-remaining">
+          {forecastGuidance(client) && <span>{forecastGuidance(client)}</span>}
           {neededToMinimumSeconds !== null && <span>下限まで {duration(neededToMinimumSeconds)}</span>}
           {remainingToMaximumSeconds !== null && <span>上限まで {duration(remainingToMaximumSeconds)}</span>}
         </span>
@@ -148,7 +151,6 @@ export function Dashboard({ summary, source, example = false, owner = false, can
   const workUrl = site.href("work", example ? undefined : { month });
   const adjustUrl = example ? null : site.href("work", { month, filter: "adjust" });
   const connectionsUrl = site.href("connections");
-  const unconfirmed = source.unconfirmed?.(month);
   const title = owner ? "" : example ? "ブラウザー内デモ · " : "一時 DB のデモ · ";
   const updatedAt = new Intl.DateTimeFormat("ja-JP", {
     timeZone: summary.context.timeZone, dateStyle: "medium", timeStyle: "short",
@@ -178,7 +180,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
           {failed && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
             月別契約を取得できません。{data && "前回取得した内容を表示しています。"}
           </Alert>}
-          {data && unconfirmed && <UnconfirmedNotice unconfirmed={unconfirmed} month={month} />}
+          {data && <UnattributedNotice time={data.unattributed} month={month} source={source} />}
           {!data ? (!failed || refreshing) && <Loading>月別契約を読み込み中</Loading>
             : !data.clients.length ? <EmptyState title="取引先がありません">時間記録サービスに取引先を登録すると、ここに並びます。</EmptyState> : (
               <ul className="home-list">

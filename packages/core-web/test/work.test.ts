@@ -5,7 +5,9 @@ import states from "../../../spec/v1/examples/contracts/states.json" with { type
 import update from "../../../spec/v1/examples/contracts/update.json" with { type: "json" };
 import saved from "../../../spec/v1/examples/contracts/saved.json" with { type: "json" };
 import { VersionConflict } from "../work/contracts.ts";
-import { adjustmentFilter } from "../work/assessment.ts";
+import { adjustmentFilter, forecastGuidance } from "../work/assessment.ts";
+import { duration, estimate } from "../src/duration.ts";
+import { forecastLabel } from "../work/forecastLabel.ts";
 import { demoWorkSource } from "../work/demo.ts";
 import { limitInput, parseLimit } from "../work/limit.ts";
 
@@ -19,6 +21,12 @@ function demo(stateExample = false, values = new Map<string, string>()) {
 test("filtering keeps undetermined clients visible alongside confirmed adjustments", async () => {
   const [below, above] = (await demo().readMonth(december.month)).clients;
   const [preparing, unavailable] = (await demo(true).readMonth(december.month)).clients;
+  assert.match(forecastGuidance({ ...preparing, projectForecasts: [] })!, /「案件の所属」で取引先と適用日/);
+  assert.match(forecastGuidance({ ...preparing, projectForecasts: [{ projectId: "dev", status: "preparing", seconds: null }] })!, /日が変わってから再取得/);
+  // A later month has no project forecasts yet.
+  assert.match(forecastGuidance(preparing)!, /対象の月になり/);
+  assert.match(forecastGuidance(unavailable)!, /接続設定を確認して再試行/);
+  assert.equal(forecastGuidance(below), null);
   assert.deepEqual(adjustmentFilter([below, unavailable]), { visible: [below, unavailable], adjustments: 1, undetermined: 1 });
   assert.deepEqual(adjustmentFilter([preparing, above]), { visible: [preparing, above], adjustments: 1, undetermined: 1 });
   assert.deepEqual(adjustmentFilter([preparing, unavailable]), { visible: [preparing, unavailable], adjustments: 0, undetermined: 2 });
@@ -93,4 +101,14 @@ test("the editor round trips integer seconds, optional limits and decimal hours"
   for (const invalid of ["-1", "0.001", "1:99:00", "NaN", "1e20", "9007199254740991"]) {
     assert.equal(parseLimit(invalid), undefined);
   }
+});
+
+test("estimates read as rounded minutes while recorded time stays exact", () => {
+  const seconds = 92 * 3600 + 49 * 60 + 39;
+  assert.equal(duration(seconds), "92h49分39秒");
+  assert.deepEqual([seconds, 3600, 3629, 3630, 90, 30, 29, 1, 0].map(estimate),
+    ["約92h50分", "約1h", "約1h", "約1h1分", "約2分", "約1分", "1分未満", "1分未満", "約0h"]);
+  assert.equal(forecastLabel({ status: "aboveMaximum", seconds, differenceSeconds: 6 }), "1分未満超過見込み");
+  assert.equal(forecastLabel({ status: "belowMinimum", seconds, differenceSeconds: 7841 }), "約2h11分不足見込み");
+  assert.equal(forecastLabel({ status: "within", seconds, differenceSeconds: 0 }), "契約内");
 });

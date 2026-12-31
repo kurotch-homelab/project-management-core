@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import states from "../../../spec/v1/examples/contracts/states.json" with { type: "json" };
+import weekdays from "../../../spec/v1/examples/contracts/project-weekdays.json" with { type: "json" };
 import { evaluateMonthlyContract } from "../contracts/index.ts";
 import { forecastMonth, type ForecastInput } from "../forecast/index.ts";
 
@@ -28,22 +29,48 @@ const available = (seconds: number) => ({ status: "available", seconds });
 const preparing = { status: "preparing", seconds: null };
 const unavailable = { status: "unavailable", seconds: null };
 
-test("two clients reach the example forecasts from billable history", () => {
+test("the last Tuesday goes to Tuesday's project and future membership cannot claim unassigned history", () => {
+  const projects = [
+    { ...dev, id: "monday" }, { ...support, id: "tuesday" },
+    { ...dev, id: "future", clientId: "c", from: "2026-12-30" },
+  ];
+  const breakdown = weekdays.clients.flatMap(row => row.actual.breakdown);
+  const result = forecastMonth({ month: weekdays.month, today: "2026-12-29", historyFrom: "2026-12-15",
+    projects, absentDates: [], breakdown: [...breakdown,
+      { date: "2026-12-21", projectId: "future", clientId: null, seconds: 1800 }] });
+  for (const { contract, forecast, projectForecasts } of weekdays.clients) {
+    const row = result.clients.find(r => r.clientId === contract.clientId)!;
+    assert.deepEqual(evaluateMonthlyContract(contract, { ...row, clientId: contract.clientId }).forecast, forecast);
+    assert.deepEqual(result.projects.filter(r => r.clientId === contract.clientId)
+      .map(r => ({ projectId: r.projectId, ...r.forecast })), projectForecasts);
+  }
+  assert.deepEqual(result.forecast, { ...preparing, reason: "membershipHistory" });
+});
+
+test("a transferred project waits for usable history, and an idle project remains at zero", () => {
+  const moved = { ...dev, clientId: "b", from: input.today };
+  const idle = { ...moved, id: "idle" };
+  const result = forecastMonth({ ...input, projects: [{ ...dev, untilExclusive: input.today }, moved, idle],
+    breakdown: [work("2025-12-22", dev, 10), work(input.today, moved, 1)] });
+  assert.deepEqual(result.projects.map(p => p.forecast),
+    [available(10), { ...preparing, reason: "membershipHistory" }, available(0)]);
+});
+
+test("each project contributes its own remaining weekdays", () => {
   const original = structuredClone(input);
   const result = forecastMonth(input);
-  // Monday 9h minus 2h already booked, Tuesday absent, Wednesday 9h.
-  // Split the 16h remainder by the active projects' 18:14 sample hours.
+  // Monday 9h minus 2h already booked, Tuesday absent, Wednesday 7h on eligible projects.
   assert.deepEqual(result.clients, [
-    { clientId: "a", month: "2025-12", actualSeconds: 28 * hour, forecast: available(37 * hour) },
+    { clientId: "a", month: "2025-12", actualSeconds: 28 * hour, forecast: available(35 * hour) },
     { clientId: "b", month: "2025-12", actualSeconds: 16 * hour, forecast: available(23 * hour) },
   ]);
   assert.deepEqual(result.projects, [
     { clientId: "a", projectId: "care", actualSeconds: 8 * hour, forecast: available(8 * hour) },
-    { clientId: "a", projectId: "dev", actualSeconds: 20 * hour, forecast: available(29 * hour) },
+    { clientId: "a", projectId: "dev", actualSeconds: 20 * hour, forecast: available(27 * hour) },
     { clientId: "b", projectId: "support", actualSeconds: 16 * hour, forecast: available(23 * hour) },
   ]);
   assert.equal(result.actualSeconds, 44 * hour);
-  assert.deepEqual(result.forecast, available(60 * hour));
+  assert.deepEqual(result.forecast, available(58 * hour));
   assert.deepEqual(forecastMonth({
     ...input, projects: input.projects.toReversed(), breakdown: input.breakdown.toReversed(),
     unavailableClientIds: [],
@@ -86,7 +113,15 @@ test("an absent last day retains its actuals, and a past month has no forecast",
   assert.deepEqual(past.forecast, { status: "pastMonth", seconds: null });
 });
 
-test("a fractional pool is rounded once and apportioned deterministically across clients", () => {
+test("today's overrun on one project leaves another project's remaining hours intact", () => {
+  const monthEnd = { ...input, today: "2025-12-31", historyFrom: "2025-12-17", projects: [dev, support],
+    breakdown: [work("2025-12-17", dev, 4), work("2025-12-17", support, 8), work("2025-12-31", dev, 5)] };
+  const result = forecastMonth(monthEnd);
+  assert.deepEqual(result.projects.map(p => p.forecast), [available(9), available(12)]);
+  assert.deepEqual(result.forecast, available(21));
+});
+
+test("fractional project estimates round once across clients", () => {
   const extra = { ...dev, id: "extra" };
   const projects = [support, extra, dev];
   const breakdown = projects.map(p => work("2025-12-27", p, 1));
@@ -99,7 +134,7 @@ test("a fractional pool is rounded once and apportioned deterministically across
   assert.deepEqual(result, forecastMonth({ ...args, projects: projects.toReversed(), breakdown: breakdown.toReversed() }));
 });
 
-test("a one-second remainder goes to the larger fraction even for nearly equal shares", () => {
+test("large project estimates subtract only today's own work", () => {
   const result = forecastMonth({
     ...input, today: "2025-12-31", historyFrom: "2025-12-29", projects: [dev, support],
     breakdown: [
@@ -107,7 +142,6 @@ test("a one-second remainder goes to the larger fraction even for nearly equal s
       work("2025-12-31", dev, 1),
     ],
   });
-  // The two exact quotas lie just below 100000000.5 and just above 99999999.5.
   assert.deepEqual(result.projects.map(p => p.forecast), [available(300_000_003), available(300_000_000)]);
   assert.deepEqual(result.forecast, available(600_000_003));
 });
@@ -122,10 +156,10 @@ test("project eligibility follows half-open membership dates, even if a project 
   };
   const result = forecastMonth(args);
   assert.deepEqual(result.projects, [
-    { clientId: "a", projectId: "dev", actualSeconds: 6, forecast: available(9) },
-    { clientId: "b", projectId: "dev", actualSeconds: 3, forecast: available(6) },
+    { clientId: "a", projectId: "dev", actualSeconds: 6, forecast: available(8) },
+    { clientId: "b", projectId: "dev", actualSeconds: 3, forecast: available(4) },
   ]);
-  assert.deepEqual(result.forecast, available(15));
+  assert.deepEqual(result.forecast, available(12));
 });
 
 test("preparing, confirmed zero and retrieval failure remain distinct", () => {
@@ -211,10 +245,10 @@ test("unattributed and ended work retains its actuals without supplying an inven
   ];
   const result = forecastMonth({ ...input, breakdown });
   assert.equal(result.actualSeconds, 13);
-  assert.deepEqual(result.forecast, preparing);
+  assert.deepEqual(result.forecast, available(13));
   assert.deepEqual(result.projects.find(p => p.projectId === "care" && p.clientId === "a")?.forecast, available(12));
   assert.deepEqual(result.projects.find(p => p.clientId === null)?.forecast, available(1));
-  assert.deepEqual(result.clients.find(c => c.clientId === "b")?.forecast, preparing);
+  assert.deepEqual(result.clients.find(c => c.clientId === "b")?.forecast, available(0));
 
   const onlyEnded = forecastMonth({ ...input, projects: [care], breakdown });
   assert.deepEqual(onlyEnded.forecast, available(13));

@@ -116,7 +116,10 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
     return [...result, data];
   }
   await compare("unconnected");
+  // The preview asks for the numbers the connected app receives, not for the owner's own forecast.
+  const previewed = page.waitForRequest(request => new URL(request.url()).searchParams.get("basis") === "selectedClients");
   await page.getByRole("button", { name: "集計を確認" }).press("Enter");
+  await previewed;
   const preview = page.getByRole("region", { name: "共有範囲の集計" });
   await preview.getByText(/今日.*実績 10分/).waitFor();
   await preview.getByText(/今週.*実績 40分/).waitFor();

@@ -30,13 +30,13 @@ export async function checkMonthRefresh({ page, origin, pool, upstream, projectI
     await row.press("Enter");
     assert.match(await detail.locator(".work-metrics dd").first().innerText(), /24秒/);
     const before = await currentTotals();
-    assert.deepEqual(before, [24, 216, 7176]);
+    assert.deepEqual(before, [24, 216, 5376]);
     await detail.getByRole("button", { name: "月別契約を編集" }).press("Enter");
     await floor.fill("0:00:01");
     upstream.entries = [entry, { ...entry, id: entries[1].id, start: "2025-12-23T02:00:00Z", end: "2025-12-23T02:00:04Z" }];
     const after = await currentTotals();
     // One completed day supplies the daily estimate for the eight remaining days.
-    assert.deepEqual(after, [28, 252, 7172]);
+    assert.deepEqual(after, [28, 252, 5372]);
     const held = await holdResponse(page, monthUrl, "GET");
     await foreground(page, "focus");
     assert.equal(await held.captured, 200);
@@ -54,8 +54,8 @@ export async function checkMonthRefresh({ page, origin, pool, upstream, projectI
     async function updatedMetrics() {
       const actual = await totals.first().innerText();
       assert.match(actual, /28秒/);
-      assert.match(actual, /上限まで 1h59分32秒/);
-      assert.equal(await totals.nth(1).innerText(), "4分12秒");
+      assert.match(actual, /上限まで 1h29分32秒/);
+      assert.equal(await totals.nth(1).innerText(), "約4分");
     }
     await updatedMetrics();
 

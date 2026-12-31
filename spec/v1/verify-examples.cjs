@@ -45,6 +45,10 @@ assert.equal(api.components.schemas.ContractEditScope.example, require("node:cry
   .update(JSON.stringify([connectionId, organizationId, memberId, monthly.month])).digest("hex"));
 assert.equal(api.paths["/v1/monthly-contracts"].put.parameters.find(p => p.name === "Contract-Edit-Scope").required, true);
 const states = example("contracts", "states", "monthly-contracts");
+// A failed read is not zero.
+for (const invalid of [{ ...states.unattributed, projectSeconds: 0 }, { ...monthly.unattributed, projects: null }]) {
+  assert.equal(ajv.validate("monthly-contracts.schema.json", { ...monthly, unattributed: invalid }), false);
+}
 
 const instant = ajv.getSchema("common.schema.json#/$defs/Instant");
 const boundaries = read("examples/summary/instant-boundaries.json");
@@ -322,6 +326,9 @@ const samples = [
   ["ConnectionSettings", example("settings", "unconnected", "settings")],
   ["ConnectionUpdate", example("settings", "update", "connection-update")],
   ["ProjectDirectory", example("projects", "directory", "project-directory")],
+  ["ProjectDirectory", example("projects", "unconfirmed-months", "project-directory")],
+  ["MonthlyContracts", example("contracts", "weekday-forecast", "monthly-contracts")],
+  ["MonthlyContracts", example("contracts", "project-weekdays", "monthly-contracts")],
   ["ProjectChange", example("projects", "change", "project-change")],
   ["TimeSummary", summary], ["TimeSummary", disconnected], ["MonthlyContracts", monthly],
   ["MonthlyContracts", states], ["MonthlyContractUpdate", update], ["MonthlyContract", saved],

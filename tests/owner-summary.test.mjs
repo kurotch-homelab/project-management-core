@@ -112,19 +112,21 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   // The month holds two seconds before the project's membership resumed and seven seconds without a project.
   async function checkPartial() {
-    await page.getByText("所属が未確定の案件が 1 件あります（2秒 分が取引先別に入っていません）。").waitFor();
-    await page.getByText("案件のない時間記録が 7秒 分あります。", { exact: false }).waitFor();
+    await page.getByText("所属が未確定の時間が 2秒 あります（案件 1 件）。").waitFor();
+    await page.getByText("案件のない時間記録が 7秒 あります。", { exact: false }).waitFor();
     assert.equal(await page.getByRole("link", { name: "案件の所属を確認" }).getAttribute("href"), "/?view=projects");
   }
   await checkPartial();
   const homeRow = page.getByRole("button", { name: "取引先サンプルの案件内訳" });
   await homeRow.press("Enter");
   const detail = page.getByRole("dialog", { name: "取引先サンプル · 2025-12 の内訳" });
+  await detail.getByText("直近2週間の曜日ごとの実績から計算（2025-12-10 〜 2025-12-23）").waitFor();
+  await detail.getByText("集計時点の実績 1h5秒 ＋ 月末までの見込み 約30分").waitFor();
   const edit = detail.getByRole("button", { name: "月別契約を編集" });
   const save = page.getByRole("button", { name: "契約を保存" });
   await edit.press("Enter");
   const limit = page.getByRole("textbox", { name: "上限（時間）" });
-  await limit.fill("2");
+  await limit.fill("1.5");
   // A foreground read can temporarily disable saving. Enter must reach the enabled control.
   const [written] = await Promise.all([
     page.waitForResponse(r => r.url() === origin + contracts && r.request().method() === "PUT"),
@@ -132,17 +134,17 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   ]);
   assert.equal(written.status(), 200);
   const receipt = await written.json();
-  assert.deepEqual([receipt.clientId, receipt.maximumSeconds, receipt.version], [secondClient, 7200, 1]);
-  await detail.getByText("6秒超過見込み", { exact: true }).waitFor();
+  assert.deepEqual([receipt.clientId, receipt.maximumSeconds, receipt.version], [secondClient, 5400, 1]);
+  await detail.getByText("1分未満超過見込み", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.reload();
-  await homeRow.getByText("6秒超過見込み").waitFor();
+  await homeRow.getByText("1分未満超過見込み").waitFor();
   const read = await get(december);
   const { clients } = await read.json();
-  assert.deepEqual(clients.map(c => [c.actual.seconds, c.forecast.seconds]), [[3600, 3600], [3605, 7206]]);
+  assert.deepEqual(clients.map(c => [c.actual.seconds, c.forecast.seconds]), [[3600, 3600], [3605, 5406]]);
   assert.equal(clients[1].contract.version, 1);
   assert.deepEqual((await pool.query("SELECT organization_id, client_id, month, maximum_seconds, version FROM monthly_contracts")).rows,
-    [{ organization_id: organization, client_id: secondClient, month: "2025-12", maximum_seconds: "7200", version: "1" }]);
+    [{ organization_id: organization, client_id: secondClient, month: "2025-12", maximum_seconds: "5400", version: "1" }]);
 
   const peer = await context.newPage();
   await peer.goto(origin + "/?view=settings");
@@ -170,7 +172,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await workRow.press("Enter");
   await edit.press("Enter");
   await limit.fill("3");
-  assert.equal((await put(contracts, { ...clients[1].contract, maximumSeconds: 7000 },
+  assert.equal((await put(contracts, { ...clients[1].contract, maximumSeconds: 5200 },
     { [tokenName]: read.headers()[tokenName.toLowerCase()] })).status(), 200);
   await page.bringToFront();
   await foreground(page, "focus");
@@ -182,7 +184,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await page.getByText("編集元の版 1").waitFor();
   await page.getByRole("button", { name: "最新版を読み直す" }).press("Enter");
   await page.getByRole("dialog", { name: "取引先サンプル · 2025-12 の契約編集" }).waitFor({ state: "detached" });
-  await detail.getByText("3分26秒超過見込み", { exact: true }).waitFor();
+  await detail.getByText("約3分超過見込み", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await detail.waitFor({ state: "detached" });
   assert.ok(await workRow.evaluate(el => el === document.activeElement));
@@ -290,7 +292,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   upstream.user = expectedUser;
   await retry.press("Enter");
   await openDraft(homeRow);
-  await logout(peer).press("Enter");
+  await logout(peer);
   await page.getByText(/本人確認のためログインしてください/).waitFor();
   await denied();
   await assertNoDraft();

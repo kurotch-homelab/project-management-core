@@ -134,8 +134,8 @@ export async function checkDashboard(page, width) {
   }
 
   for (const [company, project, total, maximum, remaining, forecast, difference] of [
-    ["A社", "保守", "28h", "60h", "32h", "37h", "3h不足見込み"],
-    ["B社", "技術支援", "16h", "20h", "4h", "23h", "3h超過見込み"],
+    ["A社", "保守", "28h", "60h", "32h", "約37h", "約3h不足見込み"],
+    ["B社", "技術支援", "16h", "20h", "4h", "約23h", "約3h超過見込み"],
   ]) {
     const row = button(`${company}の案件内訳`);
     for (const text of [`実績 ${total}`, `上限 ${maximum}`, `上限まで ${remaining}`, `見込み ${forecast}`, difference]) {

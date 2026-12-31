@@ -38,4 +38,8 @@ export async function assertChosen(control, option) {
 export const noOrganization = "選択しない";
 export const organizationSelect = page => page.getByLabel("組織", { exact: true });
 export const saveOrganization = page => page.getByRole("button", { name: "保存", exact: true });
-export const logout = page => page.getByRole("banner").getByRole("button", { name: "ログアウト", exact: true });
+export const account = page => page.getByRole("banner").getByRole("button", { name: "アカウント", exact: true });
+export async function logout(page) {
+  await account(page).press("Enter");
+  await page.getByRole("menuitem", { name: "ログアウト", exact: true }).press("Enter");
+}

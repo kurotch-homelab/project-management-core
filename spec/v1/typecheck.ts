@@ -32,6 +32,19 @@ export function projectLabel(row: DailyRow): string {
 export function readForecast(client: Monthly["clients"][number]): number | null {
   return client.forecast.seconds;
 }
+export function preparingReason(client: Monthly["clients"][number]): "membershipHistory" | undefined {
+  return client.forecast.status === "preparing" ? client.forecast.reason : undefined;
+}
+export function sampleMethod(client: Monthly["clients"][number]): "weekday" | "completedDays" | undefined {
+  return client.forecastSample?.method;
+}
+export function missingFromClients(monthly: Monthly): number | null {
+  const time = monthly.unattributed;
+  return time?.status === "available" ? time.projectSeconds + time.withoutProjectSeconds : null;
+}
+export function pastBillableDates(dir: Directory): string[] | undefined {
+  return dir.unconfirmedMonths?.flatMap(row => row.firstDates);
+}
 
 export const query: Query = { month: "2025-12" };
 export const update: Update = { clientId: "b", month: query.month, minimumSeconds: null, maximumSeconds: 72000, version: 1 };

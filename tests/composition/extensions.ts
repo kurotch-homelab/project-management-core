@@ -21,7 +21,9 @@ function ExamplePage({ setUnsaved }: PageProps) {
   }, []);
   return createElement(ContentLayout, { header: createElement(Header, { variant: "h1" }, "拡張ページの例") },
     createElement(FormField, { label: "メモ" }, createElement(Input, { value: note, onChange: ({ detail }) => setNote(detail.value) })),
-    createElement("p", null, createElement("a", { href: "/?view=example-slow" }, "遅いページへ")));
+    createElement("p", null, createElement("a", { href: "/?view=example-slow" }, "遅いページへ"), " ",
+      createElement("a", { href: "#example-note" }, "メモの説明へ")),
+    createElement("p", { id: "example-note" }, "メモの説明"));
 }
 
 function SlowPage() {

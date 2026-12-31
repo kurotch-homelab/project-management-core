@@ -40,14 +40,15 @@ export async function checkProjectConflict(page, origin) {
   await prepare(peer, "2026-02-05", "所属を終了");
   await prepare(page, "2026-02-28", "B社");
   await save(page, api, 204);
-  await page.getByText("2026-02-28 から 2026-03-01 の前日まで　B社").waitFor();
+  // The scheduled period of the same client follows directly, so both read as one.
+  await page.getByText("2026-02-28 から 終了日なし　B社").waitFor();
   await focused(edit(page));
 
   await save(peer, api, 409);
   await focused(reedit(peer));
   await peer.getByText("下書きの適用日　2026-02-05", { exact: false }).waitFor();
   await peer.getByText("下書きの変更先　所属を終了", { exact: false }).waitFor();
-  await peer.getByText("2026-02-28 から 2026-03-01 の前日まで　B社").waitFor();
+  await peer.getByText("2026-02-28 から 終了日なし　B社").waitFor();
   assert.ok(await peer.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const rejected = { ...scheduled, from: "2026-02-05", clientId: null, version: 2 };
   assert.deepEqual(writes, [rejected]);

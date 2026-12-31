@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReportEdits } from "./useReportEdits";
 import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
-import { useUnsaved } from "../shell/context";
 import type { ReportChange, ReportReview } from "@project-management/core-server";
 
 export interface UnsavedReport {
@@ -16,7 +16,6 @@ export interface UnsavedReport {
   approvedAt: string | null;
   body: string;
 }
-export type ReportEdits = Map<string, UnsavedReport>;
 
 interface Props {
   edits: ReportEdits;
@@ -84,7 +83,6 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
 
   const latest = review?.revisions.at(-1);
   const dirty = !!latest && latest.body !== body;
-  useUnsaved(dirty);
   function edit(value: string) {
     if (!latest || busy) return;
     setBody(value);

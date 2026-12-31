@@ -103,7 +103,18 @@
           "additionalProperties": false,
           "required": ["status", "seconds", "differenceSeconds"],
           "properties": {
-            "status": {"type": "string", "enum": ["preparing", "unavailable", "pastMonth"]},
+            "status": {"const": "preparing"},
+            "reason": {"const": "membershipHistory"},
+            "seconds": {"type": "null"},
+            "differenceSeconds": {"type": "null"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "seconds", "differenceSeconds"],
+          "properties": {
+            "status": {"type": "string", "enum": ["unavailable", "pastMonth"]},
             "seconds": {"type": "null"},
             "differenceSeconds": {"type": "null"}
           }

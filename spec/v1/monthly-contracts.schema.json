@@ -7,6 +7,33 @@
   "properties": {
     "context": {"$ref": "./common.schema.json#/$defs/Context"},
     "month": {"$ref": "./common.schema.json#/$defs/Month"},
+    "unattributed": {
+      "description": "対象月の請求対象の実働のうち、clients のどの行にも含まれない時間。会社別の実績と同じ行から計算する。取得に失敗した場合は 0 とせず unavailable を返す。clientId で絞った読み取りでは省略する。",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "projects", "projectSeconds", "withoutProjectSeconds"],
+          "properties": {
+            "status": {"const": "available"},
+            "projects": {"type": "integer", "minimum": 0, "description": "projectSeconds に時間がある案件の数"},
+            "projectSeconds": {"$ref": "./common.schema.json#/$defs/Seconds"},
+            "withoutProjectSeconds": {"$ref": "./common.schema.json#/$defs/Seconds"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "projects", "projectSeconds", "withoutProjectSeconds"],
+          "properties": {
+            "status": {"const": "unavailable"},
+            "projects": {"type": "null"},
+            "projectSeconds": {"type": "null"},
+            "withoutProjectSeconds": {"type": "null"}
+          }
+        }
+      ]
+    },
     "clients": {
       "type": "array",
       "items": {
@@ -38,8 +65,16 @@
           "neededToMinimumSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]},
           "remainingToMaximumSeconds": {"type": ["integer", "null"]},
           "forecast": {"$ref": "./common.schema.json#/$defs/ForecastAssessment"},
+          "forecastSample": {
+            "type": "object", "additionalProperties": false, "required": ["method", "from", "through"],
+            "properties": {
+              "method": {"type": "string", "enum": ["weekday", "completedDays"]},
+              "from": {"$ref": "./common.schema.json#/$defs/Date"},
+              "through": {"$ref": "./common.schema.json#/$defs/Date"}
+            }
+          },
           "projectForecasts": {
-            "description": "当月の傾向から会社合計と同じ計算で按分した案件別の月末予測。当月以外と実績を取得できない場合は省略する。",
+            "description": "案件ごとの曜日別実績から求めた月末予測。取引先の見込みは所属案件の合計。当月以外と実績を取得できない場合は省略する。",
             "type": "array",
             "items": {
               "oneOf": [
@@ -53,7 +88,13 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": ["projectId", "status", "seconds"],
-                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"type": "string", "enum": ["preparing", "unavailable"]}, "seconds": {"type": "null"}}
+                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"const": "preparing"}, "seconds": {"type": "null"}, "reason": {"const": "membershipHistory"}}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["projectId", "status", "seconds"],
+                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"const": "unavailable"}, "seconds": {"type": "null"}}
                 }
               ]
             }

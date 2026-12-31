@@ -11,10 +11,11 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { useSite } from "../shell/context";
 import { DetailPanel } from "../src/DetailPanel";
 import { EmptyState } from "../src/states";
-import { UnconfirmedNotice } from "./UnconfirmedNotice";
-import { duration } from "../src/duration";
+import { UnattributedNotice } from "./UnattributedNotice";
+import { duration, estimate } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
-import { adjustmentFilter, assessmentLabel, isUndetermined } from "./assessment";
+import { adjustmentFilter, forecastGuidance, isUndetermined } from "./assessment";
+import { forecastLabel } from "./forecastLabel";
 import { ContractEditor, type EditTarget } from "./ContractEditor";
 import type { ClientWork, Contract, MonthlyWork, WorkSource } from "./contracts";
 import "../home/home.css";
@@ -33,7 +34,7 @@ const indicators = {
 } as const;
 
 function Assessment({ forecast }: Pick<ClientWork, "forecast">) {
-  return <StatusIndicator type={indicators[forecast.status]}>{assessmentLabel(forecast)}</StatusIndicator>;
+  return <StatusIndicator type={indicators[forecast.status]}>{forecastLabel(forecast)}</StatusIndicator>;
 }
 
 function Metrics({ client }: { client: ClientWork }) {
@@ -45,7 +46,7 @@ function Metrics({ client }: { client: ClientWork }) {
         {remainingToMaximumSeconds !== null && <small>上限まで {duration(remainingToMaximumSeconds)}</small>}
       </dd></div>
       {forecast.status !== "pastMonth" && <div><dt>月末見込み</dt><dd>
-        {forecast.seconds === null ? assessmentLabel(forecast) : duration(forecast.seconds)}
+        {forecast.seconds === null ? forecastLabel(forecast) : estimate(forecast.seconds)}
       </dd></div>}
       <div><dt>月別契約</dt><dd>{limits(contract)}</dd></div>
     </dl>
@@ -69,6 +70,15 @@ function ClientReport({ client, source, readFailed, refreshing, onEdit, onRefres
         {!readFailed && isUndetermined(client) && <Button onClick={onRefresh}>再試行</Button>}
       </div>
       <Metrics client={client} />
+      {forecastGuidance(client) && <p>{forecastGuidance(client)}</p>}
+      {client.forecast.seconds !== null && client.actual.seconds !== null && <section aria-label="月末見込みの根拠">
+        {client.forecastSample && <p>{client.forecastSample.method === "weekday"
+          ? "直近2週間の曜日ごとの実績から計算" : "今月の完了した日の平均実績から計算"}
+          （{client.forecastSample.from} 〜 {client.forecastSample.through}）</p>}
+        {!client.forecastSample && client.projectForecasts && client.forecast.seconds === client.actual.seconds &&
+          <p>月末までの配分がないため、見込みは登録済みの実績と同じです。</p>}
+        <p>集計時点の実績 {duration(client.actual.seconds)} ＋ 月末までの見込み {estimate(client.forecast.seconds - client.actual.seconds)}</p>
+      </section>}
       {refreshing && <p role="status">月別契約を再取得中</p>}
       <Button disabled={refreshing || readFailed} onClick={() => onEdit(client)}>月別契約を編集</Button>
       <h3>案件・日別の請求実績</h3>
@@ -123,9 +133,13 @@ export function ClientDetails({ client, source, readFailed, refreshing, onBack, 
   );
 }
 
-function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: boolean; source: WorkSource }) {
+function MonthList({ month, adjustOnly, source, asked, onAnswered }: {
+  month: string; adjustOnly: boolean; source: WorkSource;
+  /** The client named by the address, until its details are closed. */
+  asked: string | null; onAnswered(): void;
+}) {
   const { data, failed, refreshing, refresh } = useMonthlyWork(source, month);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(asked);
   const [notice, setNotice] = useState("");
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const returnToClient = useRef<string | null>(null);
@@ -149,7 +163,6 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
   const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
   const visible = filtered?.visible ?? data?.clients;
   const client = data?.clients.find((item) => item.contract.clientId === selected);
-  const unconfirmed = source.unconfirmed?.(month);
   return (
     <Container header={<h2 className="work-heading" ref={heading} tabIndex={-1}>クライアント別の稼働</h2>}>
       {notice && <p role="status">{notice}</p>}
@@ -159,7 +172,8 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
       {filtered && filtered.undetermined > 0 && <p role="status">
         要調整 {filtered.adjustments}社 · 判定不能 {filtered.undetermined}社
       </p>}
-      {data && unconfirmed && <UnconfirmedNotice unconfirmed={unconfirmed} month={month} />}
+      {data && <UnattributedNotice time={data.unattributed} month={month} source={source} />}
+      {asked !== null && data && !client && <Alert type="info">{source.clientName?.(asked) ?? asked}の稼働は {month} の一覧にありません。</Alert>}
       {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
         : !data.clients.length ? <EmptyState title="この月のデータはありません。">別の対象月を選んでください。</EmptyState>
         : !visible?.length ? <EmptyState title="要調整のクライアントはありません。">「要調整」を外すと、すべての取引先が並びます。</EmptyState>
@@ -173,6 +187,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
               <Assessment forecast={item.forecast} />
             </div>
             <Metrics client={item} />
+            {forecastGuidance(item) && <p>{forecastGuidance(item)}</p>}
           </li>
         ))}</ul>}
       {(client || (selected !== null && !data && source.owner)) && <ClientDetails key={selected} client={client} source={source} readFailed={failed} refreshing={refreshing} onRefresh={refresh}
@@ -180,17 +195,26 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
         onBack={() => {
           returnToClient.current = selected;
           setSelected(null);
+          onAnswered();
         }} />}
     </Container>
   );
 }
 
-export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo }: {
-  source: WorkSource; initialMonth: string; initialAdjustOnly?: boolean; demo?: "normal" | "states" | "http";
+export function WorkPage({ source, initialMonth, initialAdjustOnly = false, initialClient = null, demo }: {
+  source: WorkSource; initialMonth: string; initialAdjustOnly?: boolean; initialClient?: string | null; demo?: "normal" | "states" | "http";
 }) {
   const [month, setMonth] = useState(initialMonth);
   const [enteredMonth, setEnteredMonth] = useState(initialMonth);
   const [adjustOnly, setAdjustOnly] = useState(initialAdjustOnly);
+  const [asked, setAsked] = useState(initialClient);
+  function answered() {
+    if (asked === null) return;
+    setAsked(null);
+    const url = new URL(location.href);
+    url.searchParams.delete("client");
+    history.replaceState(history.state, "", url);
+  }
   const sampleHref = useSite().href("work", demo === "normal" ? { sample: "states" } : undefined);
   function updateFilter(nextMonth: string, nextAdjustOnly: boolean) {
     setMonth(nextMonth);
@@ -216,7 +240,7 @@ export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo
         </FormField>
         <Checkbox checked={adjustOnly} onChange={({ detail }) => updateFilter(month, detail.checked)}>要調整</Checkbox>
       </div>
-      <MonthList key={month} month={month} adjustOnly={adjustOnly} source={source} />
+      <MonthList key={month} month={month} adjustOnly={adjustOnly} source={source} asked={asked} onAnswered={answered} />
       {(demo === "states" || demo === "normal") && sampleHref && <div><Button href={sampleHref}>
         {demo === "states" ? "通常のデモに戻る" : "予測準備中・取得失敗のデモを見る"}
       </Button></div>}

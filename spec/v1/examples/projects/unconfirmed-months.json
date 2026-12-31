@@ -1,0 +1,7 @@
+{
+  "scope": {"connectionId": "demo-source", "organizationId": "demo-org", "userId": "demo-user", "memberId": "member-self"},
+  "localDate": "2026-01-01", "timeZone": "Asia/Tokyo",
+  "clients": [{"id": "a", "name": "A社", "archived": false}],
+  "projects": [{"id": "new", "name": "案件A", "archived": false, "observedClientId": "a", "defaultBillable": true, "version": 0, "periods": []}],
+  "unconfirmedMonths": [{"projectId": "new", "firstDates": ["2025-11-10", "2025-12-18"]}]
+}

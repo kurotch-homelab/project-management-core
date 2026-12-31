@@ -18,6 +18,77 @@ function fixture() {
   return { session, app, save };
 }
 
+test("bulk preview reports the first billable local date per past month before the first confirmed period", async () => {
+  const { session, app } = fixture();
+  session.asOf = "2026-01-01T00:00:00Z";
+  const entry: TimeEntry = { id: "sample", projectId: "new", memberId: session.scope.memberId, kind: "work",
+    billable: true, start: "2025-11-30T14:59:59Z", end: "2025-11-30T15:00:01Z" };
+  const earlier = { ...entry, start: "2025-10-01T00:00:00Z", end: "2025-10-02T00:00:00Z" };
+  session.entries = [entry, { ...entry, id: "running", start: "2025-12-31T00:00:00Z", end: null },
+    { ...earlier, id: "rest", kind: "break" }, { ...earlier, id: "free", billable: false },
+    { ...earlier, id: "before", projectId: "dev" }, { ...earlier, id: "confirmed", projectId: "dev", start: "2025-11-02T00:00:00Z", end: "2025-11-03T00:00:00Z" },
+    // The first period of care begins on December 1 in local time.
+    { ...earlier, id: "edge", projectId: "care", start: "2025-11-30T14:00:00Z", end: "2025-11-30T16:00:00Z" }, { ...earlier, id: "other", memberId: "other" }];
+  const preview = await (await app.request("/?include=unconfirmedMonths")).json();
+  assert.deepEqual(preview.unconfirmedMonths, [{ projectId: "new", firstDates: ["2025-11-30", "2025-12-01"] },
+    { projectId: "dev", firstDates: ["2025-10-01"] }, { projectId: "care", firstDates: ["2025-11-30"] }]);
+  assert.ok(!("unconfirmedMonths" in await (await app.request("/")).json()));
+});
+
+test("an earlier start with the same client fills only the days before it", async () => {
+  const { session, save } = fixture();
+  const { sources } = await loadDemoInputs(new URL("../../../spec/v1/examples/", import.meta.url));
+  const { memberId, organizationId, connectionId, timeZone } = sources.context;
+  const scope = { memberId, organizationId, connectionId, userId: session.scope.userId };
+  const put = (projectId: string, from: string, clientId: string, version: number) => save({ scope, projectId, from, clientId, version });
+  assert.equal((await put("new", "2025-12-22", "a", 0)).status, 204);
+  assert.equal((await put("new", "2025-12-23", "b", 1)).status, 204);
+  const day = (date: string): TimeEntry => ({ id: date, projectId: "new", memberId, kind: "work", billable: true,
+    start: date + "T01:00:00Z", end: date + "T02:00:00Z" });
+  const entries = ["2025-10-31", "2025-11-14", "2025-12-15", "2025-12-22", "2025-12-23"].map(day);
+  const api = summaryRoutes({ ...sources, readForecast: undefined,
+    async readRecords() { return { entries, projects: await readScopedMemberships(session, { scope, timeZone }) }; },
+  }, { read: async () => null, save: async () => { throw new Error("Unexpected write"); } });
+  async function month(value: string) {
+    const { clients } = await (await api.request("/monthly-contracts?month=" + value)).json();
+    return clients.map((client: { actual: { seconds: number } }) => client.actual.seconds / 3600);
+  }
+  assert.deepEqual(await month("2025-12"), [1, 1]);
+  assert.deepEqual(await month("2025-11"), [0, 0]);
+  const { periods } = (await projectDirectory(session)).projects[2];
+
+  assert.equal((await put("new", "2025-11-01", "a", 2)).status, 204);
+  const moved = (await projectDirectory(session)).projects[2].periods;
+  assert.deepEqual(moved, [{ from: "2025-11-01", untilExclusive: "2025-12-22", clientId: "a" }, ...periods]);
+  // The hour of December 15 moves into the first client. The next client keeps its own, and nothing is counted twice.
+  assert.deepEqual(await month("2025-12"), [2, 1]);
+  assert.deepEqual(await month("2025-11"), [1, 0]);
+  assert.deepEqual(await month("2025-10"), [0, 0]);
+  // Repeating it is refused, because that day already has the client.
+  assert.equal((await put("new", "2025-11-01", "a", 3)).status, 400);
+});
+
+test("a forecast from earlier months is the same before and after the start moves", async () => {
+  const { session, save } = fixture();
+  session.asOf = "2026-01-01T03:00:00Z";
+  const { sources } = await loadDemoInputs(new URL("../../../spec/v1/examples/", import.meta.url));
+  const { memberId, organizationId, connectionId, timeZone } = sources.context;
+  const scope = { memberId, organizationId, connectionId, userId: session.scope.userId };
+  assert.equal((await save({ scope, projectId: "new", from: "2026-01-01", clientId: "a", version: 0 })).status, 204);
+  const entries = Array.from({ length: 31 }, (_, index) => "2025-12-" + String(index + 1).padStart(2, "0")).map((date): TimeEntry =>
+    ({ id: date, projectId: "new", memberId, kind: "work", billable: true, start: date + "T00:00:00Z", end: date + "T01:00:01Z" }));
+  const api = summaryRoutes({ ...sources, context: { ...sources.context, asOf: session.asOf }, readForecast: undefined,
+    async readRecords() { return { entries, projects: (await readScopedMemberships(session, { scope, timeZone })).filter(p => p.id === "new") }; },
+  }, { read: async () => null, save: async () => { throw new Error("Unexpected write"); } });
+  const read = async (month: string) => (await (await api.request("/monthly-contracts?month=" + month)).json()).clients[0];
+  const before = await read("2026-01");
+  assert.equal(before.forecast.seconds, 31 * 3601);
+  assert.equal((await read("2025-12")).actual.seconds, 0);
+  assert.equal((await save({ scope, projectId: "new", from: "2025-12-01", clientId: "a", version: 1 })).status, 204);
+  assert.deepEqual(await read("2026-01"), before);
+  assert.equal((await read("2025-12")).actual.seconds, 31 * 3601);
+});
+
 test("imports and renames by ID without confirming a new affiliation", async () => {
   const { session, app, save } = fixture();
   assert.deepEqual(await (await app.request("/")).json(), expected);
