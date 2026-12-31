@@ -72,11 +72,11 @@ function LeaveConfirmation({ onStay, onLeave }: { onStay(): void; onLeave(): voi
 function Shell({ extensions, server, loadPage }: Props) {
   const [visit, setVisit] = useState(() => ({ key: entryKey(), href: location.href, count: 0, leaving: false }));
   const { site, page } = useMemo(() => resolveRoute(visit.href, server, extensions), [visit.href, server, extensions]);
+  const signedOut = useSignedOut();
   const layout = useRef<AppLayoutProps.Ref>(null);
   const content = useRef<HTMLDivElement>(null);
   const [leaving, setLeaving] = useState<{ proceed(): void } | null>(null);
   const [notice, setNotice] = useState("");
-  const signedOut = useSignedOut();
 
   const dirty = useRef(new Set<string>());
   // The entry being edited. A page can change its own address and state after it was opened.
@@ -95,6 +95,10 @@ function Shell({ extensions, server, loadPage }: Props) {
   }, [warn]);
   const shell = useMemo(() => ({ site, track }), [site, track]);
 
+  const discard = useCallback(() => {
+    for (const part of [...dirty.current]) track(part, false);
+  }, [track]);
+
   const show = useCallback(() => {
     const entry = { key: entryKey(), href: location.href };
     // On a narrow screen this closes the menu and focuses its button. Let that finish before the heading takes focus.
@@ -110,12 +114,13 @@ function Shell({ extensions, server, loadPage }: Props) {
   }, []);
 
   const open = useCallback((address: string) => leave(() => {
+    discard();
     const { href } = new URL(address, location.href);
     if (href === location.href) history.replaceState(history.state, "");
     else history.pushState(null, "", href);
     window.scrollTo(0, 0);
     show();
-  }), [leave, show]);
+  }), [leave, discard, show]);
 
   useEffect(() => {
     function followed(event: MouseEvent) {
@@ -136,13 +141,19 @@ function Shell({ extensions, server, loadPage }: Props) {
   useEffect(() => {
     function traversed() {
       const key: unknown = history.state?.shellKey;
-      if (key === visit.key || (key === undefined && location.hash)) return;
+      if (key === visit.key) return;
+      // A followed fragment is a new entry of the page on screen. Mark it as such, to know it again later.
+      if (key === undefined && location.hash && resolveRoute(location.href, server, extensions).page?.id === page?.id) {
+        history.replaceState({ ...history.state, shellKey: visit.key }, "");
+        return;
+      }
       if (edited.current) {
         // The browser has already moved. Put the edited entry back above the destination, then ask.
         const { href, state } = edited.current;
         history.pushState(state, "", href);
         // A write to the history while the browser goes back would cancel the move, so the page goes first.
         setLeaving({ proceed() {
+          discard();
           flushSync(() => setVisit(previous => ({ ...previous, leaving: true })));
           history.back();
         } });
@@ -150,7 +161,7 @@ function Shell({ extensions, server, loadPage }: Props) {
     }
     window.addEventListener("popstate", traversed);
     return () => window.removeEventListener("popstate", traversed);
-  }, [visit.key, show]);
+  }, [visit.key, show, discard, page, server, extensions]);
 
   const title = page?.title ?? "ページが見つかりません";
   useEffect(() => { document.title = `${title} | ${appName}`; }, [title]);
@@ -226,7 +237,7 @@ function Shell({ extensions, server, loadPage }: Props) {
           </EmptyState>
         </ContentLayout>}</div>} />
     {leaving && <LeaveConfirmation onStay={() => setLeaving(null)} onLeave={() => {
-      for (const part of [...dirty.current]) track(part, false);
+      // The input is given up only when the page goes. A failed logout keeps both.
       setLeaving(null);
       leaving.proceed();
     }} />}

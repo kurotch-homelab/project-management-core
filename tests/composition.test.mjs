@@ -153,6 +153,63 @@ test("a composition replaces extensions.ts to add pages, connections and banners
         assert.equal(await confirmation.count(), 0);
       });
 
+      await t.test("keeps asking after a failed logout", async () => {
+        await openPage(page, "拡張ページの例");
+        await headingFocused(page, "拡張ページの例");
+        const note = page.getByRole("textbox", { name: "メモ" });
+        await note.fill("残す入力");
+        await page.route(origin + "/auth/logout", route => route.fulfill({ status: 503 }), { times: 1 });
+        await logout(page);
+        await confirmation.getByRole("button", { name: "破棄して移動" }).press("Enter");
+        await page.getByText("ログアウトできません。再度お試しください。").waitFor();
+        assert.equal(await note.inputValue(), "残す入力");
+        await openPage(page, "接続");
+        await confirmation.getByRole("button", { name: "編集を続ける" }).press("Enter");
+        assert.equal(await note.inputValue(), "残す入力");
+        const unload = page.waitForEvent("dialog");
+        await page.evaluate(() => { setTimeout(() => location.reload()); });
+        await (await unload).dismiss();
+        await openPage(page, "接続");
+        await confirmation.getByRole("button", { name: "破棄して移動" }).press("Enter");
+        await headingFocused(page, "接続");
+      });
+
+      await t.test("goes back to an entry with a fragment", async () => {
+        await openPage(page, "拡張ページの例");
+        const note = page.getByRole("textbox", { name: "メモ" });
+        await note.fill("残る入力");
+        await page.getByRole("link", { name: "メモの説明へ" }).press("Enter");
+        await page.waitForFunction(() => location.hash === "#example-note");
+        // The fragment is on the same page, so nothing is lost and nothing is asked, in either direction.
+        await page.goBack();
+        await page.waitForFunction(() => !location.hash);
+        await page.goForward();
+        await page.waitForFunction(() => location.hash === "#example-note");
+        assert.equal(await confirmation.count(), 0);
+        assert.equal(await note.inputValue(), "残る入力");
+        await note.fill("");
+        await openPage(page, "接続");
+        await headingFocused(page, "接続");
+        await page.goBack();
+        await headingFocused(page, "拡張ページの例");
+        assert.equal(new URL(page.url()).hash, "#example-note");
+        assert.equal(view(), "example-page");
+        // Another visit of the same page holds its own input. Going back from it to the fragment asks first.
+        await openPage(page, "拡張ページの例");
+        await page.waitForFunction(() => !location.hash);
+        await headingFocused(page, "拡張ページの例");
+        await note.fill("別の入力");
+        await page.goBack();
+        await confirmation.getByRole("button", { name: "編集を続ける" }).press("Enter");
+        assert.equal(await note.inputValue(), "別の入力");
+        assert.equal(new URL(page.url()).hash, "");
+        await page.goBack();
+        await confirmation.getByRole("button", { name: "破棄して移動" }).press("Enter");
+        await page.waitForFunction(() => location.hash === "#example-note");
+        await headingFocused(page, "拡張ページの例");
+        assert.equal(await note.inputValue(), "");
+      });
+
       await t.test("leaves no previous page alive under the address of a slow one", async () => {
         await openPage(page, "拡張ページの例");
         await page.waitForURL(/turn=/);
