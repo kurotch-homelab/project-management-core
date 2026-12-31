@@ -69,6 +69,12 @@ test("January forecasts use December work on newly confirmed projects without mo
   const limited = await monthlyContracts(source, store, "2026-01", grant);
   const visibleOnly = { ...source, async readRecords() { return { projects, entries: entries.slice(-1) }; } };
   assert.deepEqual(limited, await monthlyContracts(visibleOnly, store, "2026-01", grant));
+  // The owner's preview for a connected app shows exactly the limited numbers.
+  const preview = await api.request("/monthly-contracts?month=2026-01&clientId=a&basis=selectedClients");
+  assert.deepEqual((await preview.json()).clients, JSON.parse(JSON.stringify(limited.clients)));
+  for (const query of ["basis=selectedClients", "clientId=a&basis=other", "clientId=a&basis="]) {
+    assert.equal((await api.request("/monthly-contracts?month=2026-01&" + query)).status, 400);
+  }
   assert.deepEqual(limited.clients[0].forecast, { status: "preparing", seconds: null, differenceSeconds: null });
   const short = await monthlyContracts({ ...source, context: { ...context, asOf: "2026-01-03T03:00:00Z" },
     async readRecords() { return { projects, entries: [entries.at(-1)!] }; } }, store, "2026-01");

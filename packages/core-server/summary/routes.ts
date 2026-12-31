@@ -51,7 +51,10 @@ export function summaryRoutes(source: Sources | ((c: Context) => Promise<Sources
     const current = await sources(c);
     // The owner may see everything. A selection only shortens the answer, so its forecast equals the full one.
     const selected = selectedClients(c, current);
-    const { unattributed, ...month } = await monthlyContracts(current, store, months[0]);
+    // What a connected app limited to these clients receives. The owner previews it before sharing.
+    const limited = c.req.query("basis") === "selectedClients" ? selected : undefined;
+    if (c.req.query("basis") !== undefined && !limited) return c.json({ code: "invalidInput" }, 400);
+    const { unattributed, ...month } = await monthlyContracts(current, store, months[0], limited);
     const result = selected ? { ...month, clients: month.clients.filter(client => selected.has(client.contract.clientId)) }
       : { ...month, unattributed };
     current.checkAccess?.();

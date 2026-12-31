@@ -26,7 +26,7 @@ export function McpPreview({ clients, tag }: { clients: AllowedClient[]; tag: st
       const scope = new URLSearchParams(clients.map(c => ["clientId", c.clientId]));
       const summary: HomeSummary = await read("/v1/time-summary?" + scope);
       const monthly: MonthlyWork = await read("/v1/monthly-contracts?" + new URLSearchParams({
-        month: summary.periods.month.startDate.slice(0, 7), clientId: client.clientId,
+        month: summary.periods.month.startDate.slice(0, 7), clientId: client.clientId, basis: "selectedClients",
       }));
       const current = await fetch("/v1/mcp-settings", options);
       if (!current.ok || current.headers.get("ETag") !== tag) throw new Error();

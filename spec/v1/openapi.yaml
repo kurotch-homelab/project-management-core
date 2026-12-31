@@ -319,6 +319,7 @@ paths:
       summary: 対象月のクライアント別実績、契約条件、月末見込みを読む
       parameters:
         - { name: clientId, in: query, required: false, description: 取引先で絞る。同名のパラメーターを繰り返して複数指定できる, schema: { type: array, items: { type: string } } }
+        - { name: basis, in: query, required: false, description: selectedClients は clientId で選んだ取引先の記録だけで見込みを計算し、取引先を限定した接続先アプリと同じ値を返す。clientId が必要。省略時は全件の応答と同じ値, schema: { type: string, enum: [selectedClients] } }
         - name: month
           in: query
           required: true
