@@ -24,6 +24,15 @@ export interface MonthlyWork {
   clients: ClientWork[];
 }
 
+export interface Unconfirmed {
+  /** Projects without a confirmed client for at least part of the month. */
+  projects: number;
+  /** Their billable time, or null when only the project list is known. */
+  seconds: number | null;
+  /** Billable time recorded without any project. */
+  withoutProjectSeconds: number;
+}
+
 export interface WorkSource {
   readMonth(month: string): Promise<MonthlyWork>;
   saveContract(change: Contract, editScope?: string): Promise<Contract>;
@@ -31,6 +40,8 @@ export interface WorkSource {
   owner?: boolean;
   clientName?(id: string | null): string;
   projectName(id: string | null): string;
+  /** Billable time that the client rows of the month leave out, or null when there is none to report. */
+  unconfirmed?(month: string): Unconfirmed | null;
 }
 
 export class VersionConflict extends Error {}

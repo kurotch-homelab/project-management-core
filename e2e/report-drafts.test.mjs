@@ -1,10 +1,19 @@
 import "./report-review.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { assertChosen, chooseOption, openPage } from "../tests/controls.mjs";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
 import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
-import { secondClient } from "../packages/core-server/test/extension-fixture.mjs";
 import { day, reportFixture, target, withDeadline } from "../packages/core-server/test/report-fixture.mjs";
+
+// Both synthetic companies share one name. The list keeps the catalog order.
+async function selectCompany(page, index) {
+  const [response] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === "/v1/extensions" && r.request().method() === "GET"),
+    page.getByLabel("対象クライアント").press("Enter").then(() => page.getByRole("option").nth(index).click()),
+  ]);
+  assert.equal(response.status(), 200);
+}
 
 async function committedDailyJob(pool, id) {
   const db = await pool.connect();
@@ -23,11 +32,11 @@ test("the server saves an original after the requesting browser closes", { timeo
   await owner.select(organization);
   await history((await (await owner.get("/v1/projects")).json()).scope);
   const page = owner.settings;
-  await page.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
-  await page.getByLabel("対象クライアント").selectOption(clientId);
+  await openPage(page, "クライアント別の拡張機能");
+  await selectCompany(page, 0);
   await page.getByRole("switch", { name: "作業報告", exact: true }).press("Space");
-  await page.getByLabel("報告の種類").selectOption("day");
-  await page.getByLabel("報告の対象日").fill(day);
+  await chooseOption(page.getByLabel("報告の種類"), "日報");
+  await page.getByRole("textbox", { name: "報告の対象日" }).fill(day);
 
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const entered = Promise.withResolvers();
@@ -78,10 +87,10 @@ test("the server saves an original after the requesting browser closes", { timeo
   const later = await fixture.session(1280, "light");
   t.after(() => later.context.close());
   const again = later.settings;
-  await again.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
-  await again.getByLabel("対象クライアント").selectOption(clientId);
-  await again.getByLabel("報告の種類").selectOption("day");
-  await again.getByLabel("報告の対象日").fill(day);
+  await openPage(again, "クライアント別の拡張機能");
+  await selectCompany(again, 0);
+  await chooseOption(again.getByLabel("報告の種類"), "日報");
+  await again.getByRole("textbox", { name: "報告の対象日" }).fill(day);
   await again.getByText(row.body, { exact: true }).waitFor();
   await again.getByText(/版 1（採用 1 件、除外 16 件）/).waitFor();
   assert.ok(await again.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -97,12 +106,11 @@ test("a lost report receipt keeps the same daily request after settings reload",
   const page = owner.settings;
   const button = name => page.getByRole("button", { name, exact: true, disabled: false });
   const kind = page.getByLabel("報告の種類");
-  const date = page.getByLabel("報告の対象日");
-  const client = page.getByLabel("対象クライアント");
+  const date = page.getByRole("textbox", { name: "報告の対象日" });
   const toggle = page.getByRole("switch", { name: "作業報告", exact: true });
-  const daily = async () => { await kind.selectOption("day"); await date.fill(day); };
-  await page.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
-  await client.selectOption(clientId);
+  const daily = async () => { await chooseOption(kind, "日報"); await date.fill(day); };
+  await openPage(page, "クライアント別の拡張機能");
+  await selectCompany(page, 0);
   await toggle.press("Space");
   await daily();
   const endpoint = fixture.origin + target + "/" + day;
@@ -132,24 +140,24 @@ test("a lost report receipt keeps the same daily request after settings reload",
   async function recovered() {
     await page.getByText(/前回の依頼は受付済みです/).waitFor();
     await button("同じ依頼を再試行").waitFor();
-    assert.equal(await kind.inputValue(), "day");
+    await assertChosen(kind, "日報");
     assert.equal(await date.inputValue(), day);
   }
   await button("再読み込み").press("Enter");
   await recovered();
   await page.reload();
   await recovered();
-  await kind.selectOption("month");
+  await chooseOption(kind, "月報");
   await button("下書きを作成").waitFor();
   await daily();
   await recovered();
-  await client.selectOption(secondClient);
+  await selectCompany(page, 1);
   await toggle.press("Space");
-  assert.equal(await kind.inputValue(), "month");
+  await assertChosen(kind, "月報");
   await daily();
   await button("下書きを作成").waitFor();
   assert.equal(await page.getByText("日報の作業", { exact: true }).count(), 0);
-  await client.selectOption(clientId);
+  await selectCompany(page, 0);
   await recovered();
   assert.deepEqual(sent, [first]);
 
@@ -188,7 +196,7 @@ test("a lost report receipt keeps the same daily request after settings reload",
   await toggle.press("Space");
   await kind.waitFor({ state: "detached" });
   await toggle.press("Space");
-  assert.equal(await kind.inputValue(), "month");
+  await assertChosen(kind, "月報");
   await daily();
   await button("新しい版を作成").press("Enter");
   await page.getByText(/受付を確認できません/).waitFor();
@@ -198,12 +206,12 @@ test("a lost report receipt keeps the same daily request after settings reload",
   const logout = await owner.context.request.post(fixture.origin + "/auth/logout", { headers: { Origin: fixture.origin } });
   assert.equal(logout.status(), 204);
   await button("再読み込み").press("Enter");
-  await page.getByText(/接続設定でログインしてください/).waitFor();
+  await page.getByText(/本人確認のためログインしてください/).waitFor();
   const signedIn = await fixture.session(1280);
   await owner.context.addCookies(await signedIn.context.cookies());
   await button("再読み込み").press("Enter");
-  await client.selectOption(clientId);
-  assert.equal(await kind.inputValue(), "month");
+  await selectCompany(page, 0);
+  await assertChosen(kind, "月報");
   await daily();
   await button("新しい版を作成").waitFor();
   assert.equal(sent.length, 5);

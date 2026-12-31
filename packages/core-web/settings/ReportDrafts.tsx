@@ -1,12 +1,20 @@
 import { ReportEditor, type ReportEdits } from "../reports/ReportEditor";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
+import Alert from "@cloudscape-design/components/alert";
+import Box from "@cloudscape-design/components/box";
+import DatePicker from "@cloudscape-design/components/date-picker";
 import FormField from "@cloudscape-design/components/form-field";
+import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
+import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import type { ReportJob } from "@project-management/core-server";
+import "./settings.css";
 
 interface Props { edits: ReportEdits; clientId: string; clientName: string; extensionId: string; months: string[]; stamp: string; version: number }
-const labels = { pending: "処理中", completed: "完了", failed: "作成に失敗しました", denied: "利用許可が変更されました" };
+const labels = { pending: ["in-progress", "処理中"], completed: ["success", "完了"],
+  failed: ["error", "作成に失敗しました"], denied: ["stopped", "利用許可が変更されました"] } as const;
+const kinds = [{ value: "month", label: "月報" }, { value: "day", label: "日報" }];
 
 // Only the selected period and unconfirmed UUIDs belong to the navigation entry.
 // The server-issued stamp binds the session, connection, organization and client.
@@ -104,15 +112,18 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
     } finally { submission.current = null; }
   }
 
-  return <SpaceBetween size="xs">
-    <Button disabled={busy || (!pending && !jobs)} onClick={() => void create()}>
-      {pending ? "同じ依頼を再試行" : jobs?.length ? "新しい版を作成" : "下書きを作成"}
-    </Button>
-    <Button disabled={busy} onClick={() => setRevision(r => r + 1)}>下書きの履歴を更新</Button>
+  return <SpaceBetween size="s">
+    <SpaceBetween direction="horizontal" size="xs">
+      <Button disabled={busy || (!pending && !jobs)} onClick={() => void create()}>
+        {pending ? "同じ依頼を再試行" : jobs?.length ? "新しい版を作成" : "下書きを作成"}
+      </Button>
+      <Button iconName="refresh" disabled={busy} onClick={() => setRevision(r => r + 1)}>下書きの履歴を更新</Button>
+    </SpaceBetween>
     {pending && jobs?.some(job => job.id === pending) && <p role="status">前回の依頼は受付済みです。同じ依頼を再試行しても版は増えません。</p>}
-    {message && <p role="alert">{message}</p>}
-    {!!jobs?.length && <ul>{jobs.map(job => <li key={job.id}>
-      {labels[job.state]}{job.original && <>　版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）
+    {message && <Alert type="error">{message}</Alert>}
+    {!!jobs?.length && <ul className="report-jobs">{jobs.map(job => <li key={job.id}>
+      <StatusIndicator type={labels[job.state][0]}>{labels[job.state][1]}</StatusIndicator>
+      {job.original && <><Box color="text-body-secondary" display="inline">　版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）</Box>
         <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.original.body}</p>
         <Button disabled={busy} onClick={() => { edits.delete(extensionId); setOpened(opened === job.id ? null : job.id); }}>
           {opened === job.id ? "本文の確認を閉じる" : `原本 ${job.original.version} を確認・編集`}
@@ -136,20 +147,27 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
   function select(next: typeof selection) {
     edits.delete(extensionId);
     setSelection(next);
-    if (!next.daily || next.date.slice(0, 7) === next.month) remember(selectionKey, next.daily ? next.date : next.month);
+    if (!next.daily || (next.date.length === 10 && next.date.slice(0, 7) === next.month)) remember(selectionKey, next.daily ? next.date : next.month);
   }
   const period = daily ? date : month;
   const url = ["/v1/reports", clientId, extensionId, period].map((part, i) => i ? encodeURIComponent(part) : part).join("/");
-  return <SpaceBetween size="xs">
-    <FormField label="報告の種類" controlId={id + "-kind"}><select id={id + "-kind"} value={daily ? "day" : "month"}
-      onChange={e => select({ ...selection, daily: e.target.value === "day" })}><option value="month">月報</option><option value="day">日報</option></select></FormField>
-    <FormField label="報告の対象月" controlId={id + "-month"}><select id={id + "-month"} value={month}
-      onChange={e => select({ ...selection, month: e.target.value, date: e.target.value + "-01" })}>
-      {months.map(m => <option key={m}>{m}</option>)}</select></FormField>
-    {daily && <FormField label="報告の対象日" controlId={id + "-day"}>
-      <input id={id + "-day"} type="date" value={date} onChange={e => select({ ...selection, date: e.target.value })} />
-    </FormField>}
-    {period && period.slice(0, 7) === month ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName + "（" + clientId + "）"} period={period} />
+  return <SpaceBetween size="m">
+    <SpaceBetween direction="horizontal" size="s">
+      <FormField label="報告の種類" controlId={id + "-kind"}>
+        <Select controlId={id + "-kind"} selectedOption={kinds[daily ? 1 : 0]} options={kinds}
+          onChange={({ detail }) => select({ ...selection, daily: detail.selectedOption.value === "day" })} />
+      </FormField>
+      <FormField label="報告の対象月" controlId={id + "-month"}>
+        <Select controlId={id + "-month"} selectedOption={{ value: month, label: month }}
+          options={months.map(value => ({ value, label: value }))}
+          onChange={({ detail }) => select({ ...selection, month: detail.selectedOption.value!, date: detail.selectedOption.value + "-01" })} />
+      </FormField>
+      {daily && <FormField label="報告の対象日" controlId={id + "-day"}>
+        <DatePicker controlId={id + "-day"} value={date} format="iso" inputFormat="iso"
+          onChange={({ detail }) => select({ ...selection, date: detail.value })} />
+      </FormField>}
+    </SpaceBetween>
+    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName + "（" + clientId + "）"} period={period} />
       : <p role="status">対象月の日付を選んでください。</p>}
   </SpaceBetween>;
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { chooseOption, openPage } from "../tests/controls.mjs";
 import { foreground, holdResponse } from "../tests/foreground.mjs";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
 import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
@@ -38,12 +39,13 @@ for (const [width, scheme, client, period, original] of [
     const page = owner.settings;
     const button = name => page.getByRole("button", { name, exact: true });
     const press = name => page.getByRole("button", { name, exact: true, disabled: false }).press("Enter");
-    await page.getByRole("link", { name: "クライアント別の拡張機能" }).press("Enter");
+    await openPage(page, "クライアント別の拡張機能");
     const select = page.getByLabel("対象クライアント");
-    if (await select.inputValue() !== client) {
+    if (client === secondClient) {
       const [selected] = await Promise.all([
         page.waitForResponse(r => r.url() === fixture.origin + "/v1/extensions?clientId=" + client, { timeout: 8000 }),
-        select.selectOption(client),
+        // Both companies share one name, so the choice is by position.
+        select.press("Enter").then(() => page.getByRole("option").nth(1).click()),
       ]);
       assert.equal(selected.status(), 200);
     }
@@ -55,8 +57,8 @@ for (const [width, scheme, client, period, original] of [
     ]);
     assert.equal(enabled.status(), 204);
     if (period === day) {
-      await page.getByLabel("報告の種類").selectOption("day");
-      await page.getByLabel("報告の対象日").fill(period);
+      await chooseOption(page.getByLabel("報告の種類"), "日報");
+      await page.getByRole("textbox", { name: "報告の対象日" }).fill(period);
     }
     const endpoint = fixture.origin + (client === clientId ? target : other) + "/" + period;
     phase = "生成依頼の受付";

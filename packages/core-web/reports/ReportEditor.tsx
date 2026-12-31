@@ -3,6 +3,7 @@ import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
+import { useUnsaved } from "../shell/context";
 import type { ReportChange, ReportReview } from "@project-management/core-server";
 
 export interface UnsavedReport {
@@ -83,6 +84,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
 
   const latest = review?.revisions.at(-1);
   const dirty = !!latest && latest.body !== body;
+  useUnsaved(dirty);
   function edit(value: string) {
     if (!latest || busy) return;
     setBody(value);

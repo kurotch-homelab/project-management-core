@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { openPage } from "./controls.mjs";
 
 export const button = (page, name) => page.getByRole("button", { name, exact: true });
 export const dialog = (page, name) => page.getByRole("dialog", { name, exact: true });
@@ -133,7 +134,7 @@ export async function checkWorkContracts(page, origin, width) {
   await button(page, "再試行").press("Enter");
   await a.getByText("下限 37h · 上限 60h").waitFor();
   await b.getByText("上限 20h", { exact: true }).waitFor();
-  await page.getByRole("link", { name: "ホームに戻る" }).click();
+  await openPage(page, "ホーム");
   await button(page, "A社の案件内訳").getByText("契約内").waitFor();
   await button(page, "B社の案件内訳").getByText("3h超過見込み").waitFor();
   await page.getByRole("region", { name: "今月" }).getByText("43%").waitFor();

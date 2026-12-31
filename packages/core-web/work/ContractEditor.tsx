@@ -3,6 +3,7 @@ import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
 import Input, { type InputProps } from "@cloudscape-design/components/input";
+import { useUnsaved } from "../shell/context";
 import { DetailPanel } from "../src/DetailPanel";
 import { VersionConflict, type ClientWork, type MonthlyWork, type WorkSource } from "./contracts";
 import { limitInput, parseLimit } from "./limit";
@@ -44,6 +45,7 @@ export function ContractEditor({ client, source, readFailed, readPending, onBack
       else upperLimit.current?.focus();
     }
   }, [source, readPending, readFailed]);
+  useUnsaved(minimum !== limitInput(contract.minimumSeconds) || maximum !== limitInput(contract.maximumSeconds));
   const busy = status === "saving" || status === "reloading";
   const conflict = status === "conflict" || status === "reloading";
   const unconfirmed = status === "unconfirmed";

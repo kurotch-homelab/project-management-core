@@ -1,0 +1,2 @@
+.report-jobs { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.report-jobs > li + li { padding-block-start: 12px; border-block-start: 1px solid light-dark(#d5dce5, #53647a); }

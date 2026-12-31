@@ -1,13 +1,13 @@
+import { assertChosen, chooseOption, headingFocused, logout, noOrganization, openPage, organizationSelect } from "./controls.mjs";
 import { foreground, revalidate, holdResponse } from "./foreground.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 
-const choices = page => page.getByRole("combobox", { name: "接続する組織" });
-const logout = page => page.getByRole("button", { name: "ログアウト" });
+const choices = organizationSelect;
 const login = page => page.getByRole("button", { name: "ログイン", exact: true });
-const selected = page => page.getByText("solidtime · 組織を設定済み");
-const unselected = page => page.getByText("solidtime · 組織未設定");
+const selected = page => page.getByText("組織を選択済み", { exact: true });
+const unselected = page => page.getByText("組織は未選択", { exact: true });
 
 async function openOwner(page, origin) {
   await page.goto(origin + "/?view=settings");
@@ -20,7 +20,7 @@ export async function checkSettingsErrors(page, { origin }) {
   await openOwner(page, origin);
   const url = origin + "/v1/settings";
   const retry = page.getByRole("button", { name: "再試行" });
-  await choices(page).selectOption(organization);
+  await chooseOption(choices(page), organization);
   await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 });
   await page.reload();
   await retry.waitFor();
@@ -31,7 +31,7 @@ export async function checkSettingsErrors(page, { origin }) {
   await Promise.all([page.waitForEvent("requestfailed", req => req.url() === url), retry.press("Enter")]);
   await retry.press("Enter");
   await unselected(page).waitFor();
-  assert.equal(await choices(page).inputValue(), "");
+  await assertChosen(choices(page), noOrganization);
 
   await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 });
   assert.equal(await revalidate(page, "focus", url), 503);
@@ -56,9 +56,9 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
   await openOwner(page, origin);
   const url = origin + "/v1/settings";
   const save = page.getByRole("button", { name: "保存" });
-  await choices(page).selectOption(organization);
+  await chooseOption(choices(page), organization);
   assert.equal(await revalidate(page, "focus", url), 200);
-  assert.equal(await choices(page).inputValue(), organization);
+  await assertChosen(choices(page), organization);
   assert.ok(await save.isEnabled());
 
   const beforeSave = await holdResponse(page, url, "GET");
@@ -68,7 +68,7 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
   await selected(page).waitFor();
   await beforeSave.release();
   assert.ok(await selected(page).isVisible());
-  assert.equal(await choices(page).inputValue(), organization);
+  await assertChosen(choices(page), organization);
 
   upstream.fail = true;
   try {
@@ -76,7 +76,7 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
     const readCount = upstream.reads.length;
     await page.reload();
     await selected(page).waitFor();
-    assert.equal(await page.getByText("solidtime · 接続中").count(), 0);
+    assert.equal(await page.getByText(/接続(中|済み)/).count(), 0);
     assert.equal(upstream.reads.length, readCount);
   } finally {
     upstream.fail = false;
@@ -90,23 +90,23 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
   await foreground(page, "focus");
   assert.equal(await beforeDisconnect.captured, 200);
   await peer.bringToFront();
-  await choices(peer).selectOption("");
+  await chooseOption(choices(peer), noOrganization);
   await peer.getByRole("button", { name: "保存" }).press("Enter");
   await unselected(peer).waitFor();
   await page.bringToFront();
   assert.equal(await revalidate(page, "visibilitychange", url), 200);
   await unselected(page).waitFor();
   await beforeDisconnect.release();
-  assert.equal(await choices(page).inputValue(), "");
+  await assertChosen(choices(page), noOrganization);
   assert.ok(await unselected(page).isVisible());
 
   // Navigate away and return through history as well as the persisted-pageshow test above.
-  await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
-  await page.getByRole("link", { name: "接続設定" }).waitFor();
+  await openPage(page, "ホーム");
+  await headingFocused(page, "稼働の概要");
   await page.goBack();
   await unselected(page).waitFor();
 
-  await choices(page).selectOption(organization);
+  await chooseOption(choices(page), organization);
   const delayedSave = await holdResponse(page, url, "PUT");
   await save.press("Enter");
   assert.equal(await delayedSave.captured, 200);
@@ -123,7 +123,7 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
   await delayedSave.release();
   assert.ok(await login(page).isVisible());
   assert.equal(await choices(page).count(), 0);
-  assert.equal(await page.getByText("接続設定を保存しました。").count(), 0);
+  assert.equal(await page.getByText("組織の選択を保存しました。").count(), 0);
   assert.equal((await page.request.get(url)).status(), 401);
 }
 
@@ -143,12 +143,12 @@ export async function checkPendingSelection(page, { origin, holdMembership, env,
     const submit = tab => tab.getByRole("button", { name: "保存" }).press("Enter");
     const stale = page.waitForResponse(res => res.url() === url && res.request().method() === "PUT");
     try {
-      await choices(page).selectOption(otherOrganization);
+      await chooseOption(choices(page), otherOrganization);
       await submit(page);
       await gate.reached;
-      await choices(peer).selectOption(winner);
+      await chooseOption(choices(peer), winner || noOrganization);
       await submit(peer);
-      await peer.getByText("接続設定を保存しました。").waitFor();
+      await peer.getByText("組織の選択を保存しました。").waitFor();
       assert.equal((await (await peer.request.get(url)).json()).organizationId, winner || null);
     } finally {
       gate.release();
@@ -156,14 +156,14 @@ export async function checkPendingSelection(page, { origin, holdMembership, env,
     assert.equal((await stale).status(), 409);
     await page.reload();
     await choices(page).waitFor();
-    assert.equal(await choices(page).inputValue(), winner);
+    await assertChosen(choices(page), winner || noOrganization);
     assert.equal(JSON.parse(await readFile(env.SOLIDTIME_SELECTION_FILE, "utf8")), winner || null);
     await restart();
     assert.equal((await peer.request.get(url)).status(), 401);
     await peer.reload();
     await login(peer).press("Enter");
     await choices(peer).waitFor();
-    assert.equal(await choices(peer).inputValue(), winner);
+    await assertChosen(choices(peer), winner || noOrganization);
   }
 }
 
@@ -176,7 +176,7 @@ export async function checkDraftRecovery(page, { origin, upstream, env }) {
   async function interruptDraft(saved, choice) {
     assert.equal((await save(saved)).status(), 200);
     await page.reload();
-    await choices(page).selectOption(choice);
+    await chooseOption(choices(page), choice);
     await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 });
     assert.equal(await revalidate(page, "focus", url), 503);
     await retry.waitFor();
@@ -185,7 +185,7 @@ export async function checkDraftRecovery(page, { origin, upstream, env }) {
   async function recover(expected) {
     await retry.press("Enter");
     await choices(page).waitFor();
-    assert.equal(await choices(page).inputValue(), expected);
+    await assertChosen(choices(page), expected || noOrganization);
   }
   await interruptDraft(organization, otherOrganization);
   await recover(otherOrganization);
@@ -206,17 +206,21 @@ export async function checkDraftRecovery(page, { origin, upstream, env }) {
   await peer.goto(origin + "/?view=settings");
   await logout(peer).press("Enter");
   await login(peer).waitFor();
+  // The other tab is told about the logout. Its draft does not come back with a new session.
+  await login(page).waitFor();
   await login(peer).press("Enter");
   await choices(peer).waitFor();
-  await recover(organization);
+  assert.equal(await revalidate(page, "focus", url), 200);
+  await assertChosen(choices(page), organization);
   await interruptDraft(organization, otherOrganization);
   await logout(peer).press("Enter");
   await login(peer).waitFor();
+  await login(page).waitFor();
   try {
     upstream.subject = "example-other";
     await login(peer).press("Enter");
     await peer.getByText("このアカウントではログインできません。").waitFor();
-    await retry.press("Enter");
+    assert.equal(await revalidate(page, "focus", url), 401);
     await login(page).waitFor();
     assert.equal(await choices(page).count(), 0);
   } finally {

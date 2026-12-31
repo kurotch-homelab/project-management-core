@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { openPage } from "./controls.mjs";
 
 export async function checkProjectHistory(page, origin) {
   const writes = [];
@@ -12,7 +13,7 @@ export async function checkProjectHistory(page, origin) {
   const api = origin + "/v1/projects";
   const [directory] = await Promise.all([
     page.waitForResponse(r => r.url() === api && r.request().method() === "GET"),
-    page.getByRole("link", { name: "案件の所属を開く" }).press("Enter"),
+    openPage(page, "案件の所属"),
   ]);
   assert.equal(directory.status(), 200);
 
@@ -27,8 +28,8 @@ export async function checkProjectHistory(page, origin) {
   await from.fill("2025-12-20");
   await from.focus();
   const client = dialog.getByLabel("変更後のクライアント");
-  // Chromium can visit each segment of a native date field before the next control.
-  for (let step = 0; step < 5 && !await client.evaluate(el => document.activeElement === el); step++) {
+  // The calendar button follows the date field.
+  for (let step = 0; step < 2 && !await client.evaluate(el => document.activeElement === el); step++) {
     await page.keyboard.press("Tab");
   }
   assert.ok(await client.evaluate(el => document.activeElement === el));
@@ -38,8 +39,8 @@ export async function checkProjectHistory(page, origin) {
   await page.keyboard.press("Enter");
   const bounds = await dialog.boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width + 1);
-  await dialog.getByText("変更前　A社（a）", { exact: true }).waitFor();
-  await dialog.getByText("変更後　B社（b）", { exact: true }).waitFor();
+  await dialog.getByText("変更前　A社", { exact: true }).waitFor();
+  await dialog.getByText("変更後　B社", { exact: true }).waitFor();
   await dialog.getByText("適用期間　2025-12-20 から 終了日なし", { exact: true }).waitFor();
   assert.equal(writes.length, 0);
   await dialog.getByRole("button", { name: "取消", exact: true }).press("Enter");
@@ -60,11 +61,11 @@ export async function checkProjectHistory(page, origin) {
   ]);
   assert.equal(saved.status(), 204);
   await page.getByText("所属変更を保存しました。", { exact: true }).waitFor();
-  await page.getByText("確認済み　B社（b）", { exact: true }).waitFor();
+  await page.getByRole("listitem").filter({ has: edit }).getByText(/^確認済みの取引先\s*B社$/).first().waitFor();
   assert.equal(writes.length, 1);
   await page.reload();
-  await page.getByText("2025-12-20 から 終了日なし　B社（b）", { exact: true }).waitFor();
-  await page.getByText("2025-11-01 から 2025-12-20 の前日まで　A社（a）", { exact: true }).waitFor();
+  await page.getByText("2025-12-20 から 終了日なし　B社", { exact: true }).waitFor();
+  await page.getByText("2025-11-01 から 2025-12-20 の前日まで　A社", { exact: true }).waitFor();
 
   await page.route(api, route => route.fulfill({ status: 503, json: { code: "unavailable" } }));
   await page.getByRole("button", { name: "再読み込み" }).press("Enter");

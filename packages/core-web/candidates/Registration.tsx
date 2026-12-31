@@ -89,7 +89,7 @@ export function Registration({ period, row, report, status, refresh, settled }: 
       <dt>組織</dt><dd>{status.scope.organizationId}</dd>
     </dl>
     {review?.state === "available" && review.options.length > 0 && <>
-      <label>取引先・案件 <select value={choice} onChange={event => setChoice(event.target.value)} disabled={submitted.current}>
+      <label className="work-control">取引先・案件<select value={choice} onChange={event => setChoice(event.target.value)} disabled={submitted.current}>
         <option value="">選択してください</option>
         {review.options.map(o => <option key={o.id} value={o.confirmation}>{o.clientName} · {o.name}</option>)}
       </select></label>

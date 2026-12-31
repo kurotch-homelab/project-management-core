@@ -7,6 +7,8 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { checkSettings } from "./settings.mjs";
 import { chromium } from "playwright-core";
+import { headingFocused, openPage } from "./controls.mjs";
+import { checkBulkConfirmation, checkBulkInterruptions } from "./project-bulk.mjs";
 import { checkRemovedClient } from "./project-client-removal.mjs";
 import { checkProjectConflict, checkProjectScopeRecovery } from "./project-history-conflict.mjs";
 import { checkProjectHistory } from "./project-history.mjs";
@@ -109,19 +111,16 @@ test("the built Web supports dashboard navigation and API recovery", { timeout: 
       const row = table.getByRole("row", { name: /本体 API/ });
       await row.getByText("稼働中").waitFor();
       assert.equal(await table.getByRole("row").count(), 2);
-      for (const name of ["接続設定", "案件の所属を開く"]) {
-        assert.ok(await page.getByRole("link", { name, exact: true }).isVisible());
-      }
       assert.equal(await row.getByRole("rowheader").textContent(), "本体 API");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
       assert.equal(await page.getByText("3h超過見込み").count(), 0);
       const demo = page.getByRole("link", { name: "稼働デモを開く" });
-      await page.keyboard.press("Tab");
-      assert.ok(await demo.evaluate((link) => link === document.activeElement));
+      await demo.focus();
       await page.keyboard.press("Enter");
       await page.waitForURL(`${origin}/?demo`);
       await row.getByText("稼働中").waitFor();
+      await headingFocused(page, "稼働の概要");
       await checkDashboard(page, width);
       await page.goBack();
       await demo.waitFor();
@@ -195,7 +194,7 @@ test("extension example home and direct links stay within its available routes",
         await page.goto(origin + path);
         await page.getByRole("row", { name: /本体 API/ }).getByText("稼働中").waitFor();
         assert.ok(await page.getByRole("link", { name: "稼働デモを開く" }).isVisible());
-        for (const name of ["接続設定", "案件の所属を開く"]) {
+        for (const name of ["接続", "案件の所属"]) {
           assert.equal(await page.getByRole("link", { name, exact: true }).count(), 0);
         }
       }
@@ -206,7 +205,7 @@ test("extension example home and direct links stay within its available routes",
       await page.getByRole("button", { name: "A社の内訳" }).press("Enter");
       await page.getByRole("dialog", { name: "A社 · 2025-12 の内訳" }).waitFor();
       await page.keyboard.press("Escape");
-      await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
+      await openPage(page, "ホーム");
       await actual.waitFor();
       assert.equal((await page.request.get(origin + "/demo")).status(), 404);
       assert.deepEqual(privateRequests, []);
@@ -234,6 +233,10 @@ test("project history in a dedicated single-user fixture", { timeout: 90_000 }, 
     }
   }
   for (const [width, mode] of [[1280, "light"], [375, "dark"]]) {
+    for (const [name, check] of [["bulk confirmation", checkBulkConfirmation], ["interrupted bulk confirmation", checkBulkInterruptions]]) {
+      await t.test(`${name} at ${width}px (${mode})`, async t =>
+        check(t, origin => newPage(t, browser, origin, width, mode, { projects: true })));
+    }
     await t.test(`removed draft client at ${width}px (${mode})`, async t =>
       checkRemovedClient(t, origin => newPage(t, browser, origin, width, mode, { projects: true })));
   }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Header from "@cloudscape-design/components/header";
 import FormField from "@cloudscape-design/components/form-field";
+import Select from "@cloudscape-design/components/select";
 import { assessmentLabel } from "../work/assessment";
 import type { MonthlyWork } from "../work/contracts";
 import { periods, type HomeSummary } from "../home/summary";
@@ -41,9 +42,9 @@ export function McpPreview({ clients, tag }: { clients: AllowedClient[]; tag: st
     <Header variant="h2">共有範囲の集計</Header>
     <p>対象　{clients.map(c => c.alias).join("、")}</p>
     {clients.length > 1 && <FormField label="見込みの対象" controlId="forecast-alias">
-      <select id="forecast-alias" value={alias} onChange={e => { setValues(null); setAlias(e.target.value); }}>
-        {clients.map(c => <option key={c.clientId}>{c.alias}</option>)}
-      </select>
+      <Select controlId="forecast-alias" selectedOption={{ value: alias, label: alias }}
+        options={clients.map(c => ({ value: c.alias, label: c.alias }))}
+        onChange={({ detail }) => { setValues(null); setAlias(detail.selectedOption.value!); }} />
     </FormField>}
     {failed ? <p role="alert">共有範囲の集計を取得できません。</p> : !values ? <p role="status">集計を確認中</p> : <>
       <p>集計時刻　<time dateTime={values.summary.context.asOf}>{values.summary.context.asOf}</time></p>

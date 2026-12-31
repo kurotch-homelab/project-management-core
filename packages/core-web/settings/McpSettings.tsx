@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
+import ContentLayout from "@cloudscape-design/components/content-layout";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import Input from "@cloudscape-design/components/input";
@@ -8,6 +10,8 @@ import Multiselect from "@cloudscape-design/components/multiselect";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Table from "@cloudscape-design/components/table";
 import Toggle from "@cloudscape-design/components/toggle";
+import { noteSession, useUnsaved } from "../shell/context";
+import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
 import { McpPreview } from "./McpPreview";
 import type { McpAllowedClient as AllowedClient, McpChange as Change, McpConnection as Connection } from "@project-management/core-server";
 
@@ -24,6 +28,8 @@ export function McpSettings() {
   const [pending, setPending] = useState<Change | null>(null);
   const [token, setToken] = useState("");
   const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState<"guest" | "failed" | null>(null);
+  useUnsaved(draft !== null);
   const sequence = useRef(0);
   const request = useRef<AbortController | null>(null);
   const focusAfterSave = useRef(false);
@@ -37,6 +43,7 @@ export function McpSettings() {
     setPending(null);
     setToken("");
     setMessage("");
+    setProblem(null);
   }, []);
   const load = useCallback(async (note = "", issued?: { tag: string | null; token: string }) => {
     clear();
@@ -45,6 +52,11 @@ export function McpSettings() {
     const signal = AbortSignal.any([request.current.signal, AbortSignal.timeout(30_000)]);
     try {
       const res = await fetch(endpoint, { cache: "no-store", signal });
+      noteSession(res.status);
+      if (res.status === 401) {
+        if (n === sequence.current) setProblem("guest");
+        return;
+      }
       if (!res.ok) throw new Error();
       const data: Omit<Directory, "tag"> = await res.json();
       const tag = res.headers.get("ETag");
@@ -54,7 +66,7 @@ export function McpSettings() {
       setMessage(note);
       if (issued?.tag === tag) setToken(issued.token);
     } catch {
-      if (n === sequence.current) setMessage("MCP設定を取得できません。接続設定で本人と組織を確認してください。");
+      if (n === sequence.current) setProblem("failed");
     }
   }, [clear]);
   useEffect(() => {
@@ -108,10 +120,14 @@ export function McpSettings() {
   const valid = draft && draft.name.trim() && draft.clients.length > 0 && draft.clients.every(c => c.alias.trim());
   const name = (id: string) => view?.clients.find(c => c.id === id)?.name ?? "現在選択できない取引先";
   const stop = pending && ("revoke" in pending || ("enabled" in pending && !pending.enabled));
-  return <Container header={<Header variant="h1">MCP連携</Header>}>
-    <SpaceBetween size="m">
-      <div role="status">{message || (!view && "設定を確認中")}</div>
-      {!view && message && <Button onClick={() => void load()}>再試行</Button>}
+  return <ContentLayout header={<Header variant="h1" description="許可したアプリから、別名で集計を読み取れるようにします。">MCP連携</Header>}>
+    <Container><SpaceBetween size="m">
+      {!view && !problem && <Loading>設定を確認中</Loading>}
+      {problem === "guest" && <SignedOut>MCP連携を設定するには、本人確認のためログインしてください。</SignedOut>}
+      {problem === "failed" && <Alert type="error" action={<SpaceBetween direction="horizontal" size="xs">
+        <ConnectionsLink>接続を確認</ConnectionsLink><Button onClick={() => void load()}>再試行</Button>
+      </SpaceBetween>}>MCP設定を取得できません。「接続」で組織の選択を確認してください。</Alert>}
+      {view && message && <div role="status">{message}</div>}
       {view && <>
         <Toggle checked={view.enabled} disabled={!!pending} onChange={({ detail }) => {
           setToken(""); setDraft(null);
@@ -119,10 +135,10 @@ export function McpSettings() {
         }}>MCP連携 {view.enabled ? "有効" : "無効"}</Toggle>
         {view.enabled && <>
           <Table items={view.connections} trackBy="id" variant="embedded" wrapLines
-            empty="許可した接続はありません。" columnDefinitions={[
+            empty={<EmptyState title="許可した接続はありません。" />} columnDefinitions={[
               { id: "app", header: "アプリ名", cell: row => row.name },
               { id: "clients", header: "取引先と別名", cell: row => row.clients.map(c => name(c.clientId) + " → " + c.alias).join("、") },
-              { id: "manage", header: "操作", cell: row => <SpaceBetween size="xs">
+              { id: "manage", header: "操作", cell: row => <SpaceBetween direction="horizontal" size="xs">
                 <Button disabled={!!pending || !row.clients.every(c => view.clients.some(v => v.id === c.clientId))}
                   onClick={() => { setToken(""); setDraft(null); setPreview(row); }}>集計を確認</Button>
                 <Button disabled={!!pending} onClick={() => { setToken(""); setPreview(null); setDraft({ ...row, clients: row.clients.filter(c => view.clients.some(v => v.id === c.clientId)) }); }}>許可を変更</Button>
@@ -159,7 +175,6 @@ export function McpSettings() {
           <Input value={token} readOnly />
         </FormField>}
       </>}
-      <Button href="?view=settings">接続設定に戻る</Button>
-    </SpaceBetween>
-  </Container>;
+    </SpaceBetween></Container>
+  </ContentLayout>;
 }

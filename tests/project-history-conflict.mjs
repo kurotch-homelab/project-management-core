@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertChosen, chooseOption } from "./controls.mjs";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const edit = page => button(page, "開発（dev）の所属を編集");
@@ -15,7 +16,7 @@ async function focused(control) {
 async function prepare(page, date, client) {
   await edit(page).press("Enter");
   await from(page).fill(date);
-  await target(page).selectOption(client);
+  await chooseOption(target(page), client);
   await button(page, "変更を確認").press("Enter");
 }
 
@@ -36,24 +37,24 @@ export async function checkProjectConflict(page, origin) {
   peer.on("request", request => { if (request.method() === "PUT") writes.push(request.postDataJSON()); });
   for (const tab of [page, peer]) await tab.goto(origin + "/?view=projects");
 
-  await prepare(peer, "2026-02-05", "");
-  await prepare(page, "2026-02-28", "b");
+  await prepare(peer, "2026-02-05", "所属を終了");
+  await prepare(page, "2026-02-28", "B社");
   await save(page, api, 204);
-  await page.getByText("2026-02-28 から 2026-03-01 の前日まで　B社（b）").waitFor();
+  await page.getByText("2026-02-28 から 2026-03-01 の前日まで　B社").waitFor();
   await focused(edit(page));
 
   await save(peer, api, 409);
   await focused(reedit(peer));
   await peer.getByText("下書きの適用日　2026-02-05", { exact: false }).waitFor();
   await peer.getByText("下書きの変更先　所属を終了", { exact: false }).waitFor();
-  await peer.getByText("2026-02-28 から 2026-03-01 の前日まで　B社（b）").waitFor();
+  await peer.getByText("2026-02-28 から 2026-03-01 の前日まで　B社").waitFor();
   assert.ok(await peer.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const rejected = { ...scheduled, from: "2026-02-05", clientId: null, version: 2 };
   assert.deepEqual(writes, [rejected]);
 
   await reedit(peer).press("Enter");
   assert.equal(await from(peer).inputValue(), rejected.from);
-  assert.equal(await target(peer).inputValue(), "");
+  await assertChosen(target(peer), "所属を終了");
   await button(peer, "変更を確認").press("Enter");
   await peer.getByText("適用期間　2026-02-05 から 2026-02-28 の前日まで").waitFor();
   await button(peer, "取消").press("Enter");
@@ -72,7 +73,7 @@ export async function checkProjectConflict(page, origin) {
     return route.fulfill({ json: { ...latest, projects: latest.projects.filter(p => p.id !== "dev") } });
   });
   await save(peer, api, 204);
-  await button(peer, "保守（care）の所属を編集").waitFor();
+  await button(peer, "保守の所属を編集").waitFor();
   await focused(reload(peer));
   assert.equal(await edit(peer).count(), 0);
   assert.deepEqual(writes, [rejected, { ...rejected, version: 3 }]);
@@ -97,7 +98,7 @@ export async function checkProjectScopeRecovery(page, origin) {
       route.fulfill({ json: latest });
   });
   await page.goto(origin + "/?view=projects");
-  await prepare(page, "2026-01-10", "b");
+  await prepare(page, "2026-01-10", "B社");
   failRead = true;
   await save(page, api, 409);
   await page.getByText("案件の所属履歴を取得できません。").waitFor();
@@ -110,10 +111,10 @@ export async function checkProjectScopeRecovery(page, origin) {
     projects: directory.projects.map(p => p.id === "dev" ? { ...p, observedClientId: "a", version: p.version + 1 } : p) };
   await reload(page).press("Enter");
   await focused(reedit(page));
-  await page.getByText("下書きの変更先　変更後B社（b）", { exact: false }).waitFor();
+  await page.getByText("下書きの変更先　変更後B社", { exact: false }).waitFor();
   await reedit(page).press("Enter");
   assert.equal(await from(page).inputValue(), "2026-01-10");
-  assert.equal(await target(page).inputValue(), "b");
+  await assertChosen(target(page), "変更後B社");
   await page.keyboard.press("Escape");
   await button(page, "下書きを破棄").press("Enter");
   await focused(edit(page));
@@ -124,10 +125,10 @@ export async function checkProjectScopeRecovery(page, origin) {
   const otherScopes = ["connectionId", "organizationId", "userId", "memberId"].map(key =>
     ({ ...directory, scope: { ...directory.scope, [key]: "another" } }));
   for (const changed of [...otherScopes, withoutProject]) {
-    await prepare(page, "2026-02-05", "");
+    await prepare(page, "2026-02-05", "所属を終了");
     latest = changed;
     await save(page, api, 409);
-    await page.getByRole("button", { name: "保守（care）の所属を編集" }).waitFor();
+    await page.getByRole("button", { name: "保守の所属を編集" }).waitFor();
     await focused(reload(page));
     assert.equal(await reedit(page).count(), 0);
     latest = directory;

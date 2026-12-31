@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { projectFixture } from "./owner-project-fixture.mjs";
 import { mailDatabase } from "../packages/core-server/test/databases.mjs";
+import { chooseOption, logout, openPage, organizationSelect } from "./controls.mjs";
 import { holdResponse, settle } from "./foreground.mjs";
 import { organization } from "../packages/core-server/test/owner-fixture.ts";
 
@@ -13,7 +14,7 @@ for (const width of [375, 1280]) for (const scheme of ["light", "dark"]) {
     const owner = await fixture.session(width, scheme);
     t.after(() => owner.context.close());
     const page = owner.settings;
-    const open = () => page.getByRole("link", { name: "メール", exact: true }).press("Enter");
+    const open = () => openPage(page, "メール");
     await open();
     const weekly = page.getByRole("switch", { name: "週次サマリー", exact: true });
     const monthly = page.getByRole("switch", { name: "月次サマリー", exact: true });
@@ -39,8 +40,9 @@ for (const width of [375, 1280]) for (const scheme of ["light", "dark"]) {
       assert.deepEqual([await weekly.isChecked(), await monthly.isChecked()], [expected.weekly, expected.monthly]);
       assert.deepEqual(await (await owner.get(endpoint)).json(), expected);
     }
-    await page.getByRole("link", { name: "接続設定へ戻る" }).press("Enter");
-    await page.getByRole("button", { name: "ログアウト" }).press("Enter");
+    await openPage(page, "接続");
+    await organizationSelect(page).waitFor();
+    await logout(page).press("Enter");
     await page.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
     await open();
     await monthly.waitFor();
@@ -76,7 +78,7 @@ async function openMailAndConnection(t) {
   assert.ok(await weekly.isChecked());
   assert.equal(await monthly.isChecked(), false);
   async function saveConnection() {
-    await connection.getByRole("combobox").selectOption(organization);
+    await chooseOption(organizationSelect(connection), organization);
     await connection.getByRole("button", { name: "保存", exact: true }).press("Enter");
   }
   async function assertHidden() {
@@ -94,8 +96,8 @@ test("mail session hides settings on notification and discards a successful GET 
   await assertHidden();
   await page.getByText("メール設定を読み込み中", { exact: true }).waitFor();
 
-  await connection.getByRole("button", { name: "ログアウト" }).press("Enter");
-  const guest = page.getByText("メール設定を開くには接続設定でログインしてください。");
+  await logout(connection).press("Enter");
+  const guest = page.getByText("メール設定を表示するには、本人確認のためログインしてください。");
   await guest.waitFor();
   await oldRead.release();
   assert.ok(await guest.isVisible());
@@ -109,16 +111,16 @@ test("mail session ignores an old save while checking another owner and recovers
   await monthly.press("Space");
   assert.equal(await oldWrite.captured, 200);
   const logoutRead = await holdResponse(page, origin + endpoint, "GET");
-  await connection.getByRole("button", { name: "ログアウト" }).press("Enter");
+  await logout(connection).press("Enter");
   assert.equal(await logoutRead.captured, 401);
   await assertHidden();
   await logoutRead.release();
-  await page.getByText("メール設定を開くには接続設定でログインしてください。").waitFor();
+  await page.getByText("メール設定を表示するには、本人確認のためログインしてください。").waitFor();
 
   env.OIDC_OWNER_SUBJECT = upstream.subject = "second-example-owner";
   restart(true);
   await connection.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
-  await connection.getByRole("combobox").waitFor();
+  await organizationSelect(connection).waitFor();
   await pool.query("ALTER TABLE owner_mail_preferences RENAME TO offline_mail_preferences");
   await saveConnection();
   await page.getByText("メール設定を取得できません。").waitFor();

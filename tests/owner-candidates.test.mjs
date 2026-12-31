@@ -4,6 +4,7 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 import { Pool } from "pg";
 import { ownerFixture, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
+import { chooseOption, organizationSelect } from "./controls.mjs";
 import { foreground, holdResponse } from "./foreground.mjs";
 import { serveOwner } from "./owner-server.mjs";
 
@@ -37,9 +38,9 @@ test("owner reviews scoped device observations without changing registered work"
   await page.goto(origin + "/?view=settings");
   await page.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
   async function choose(tab, org) {
-    await tab.getByRole("combobox", { name: "接続する組織" }).selectOption(org);
+    await chooseOption(organizationSelect(tab), org);
     await tab.getByRole("button", { name: "保存", exact: true }).press("Enter");
-    await tab.getByText("接続設定を保存しました。").waitFor();
+    await tab.getByText("組織の選択を保存しました。").waitFor();
   }
   await choose(page, organization);
   const { scope } = await get("/v1/projects");

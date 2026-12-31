@@ -1,0 +1,20 @@
+/* The text outside Cloudscape components uses the same faces as the text inside them. */
+body { margin: 0; font-family: "Open Sans", "Helvetica Neue", Roboto, Arial, sans-serif; }
+#app-header { position: sticky; inset-block-start: 0; z-index: 1002; }
+.shell-notifications { display: grid; gap: 8px; }
+.shell-problem { max-width: 48rem; margin: 48px auto; padding: 0 16px; }
+.shell-confirmation {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 32px));
+  padding: 24px;
+  border: 0;
+  border-radius: 16px;
+  background: light-dark(#fff, #161d26);
+  color: light-dark(#101e31, #f1f6fa);
+}
+.shell-confirmation::backdrop { background: rgb(10 22 38 / 45%); }
+.shell-confirmation h2 { margin: 0; font-size: 1.25rem; }
+.shell-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (pointer: coarse), (max-width: 688px) {
+  .shell-navigation a { display: block; padding-block: 10px; }
+}

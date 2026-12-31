@@ -3,6 +3,7 @@ import { getRequestListener } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "@project-management/core-server";
 import { chromium } from "playwright-core";
+import { organizationSelect } from "./controls.mjs";
 import { ownerFixture, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 
 export async function projectFixture(t, extensions, database = new URL("postgresql://summary_demo@localhost/summary_demo")) {
@@ -30,7 +31,7 @@ export async function projectFixture(t, extensions, database = new URL("postgres
     const settings = await context.newPage();
     await settings.goto(origin + "/?view=settings");
     await settings.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
-    await settings.getByRole("combobox").waitFor();
+    await organizationSelect(settings).waitFor();
     // API setup can include several membership reads and a database write.
     // Keep its deadline independent of the browser's interaction timeout.
     async function request(method, path, options = {}) {

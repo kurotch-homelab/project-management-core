@@ -29,7 +29,7 @@ test("the explicit demo home keeps keyboard navigation inside the synthetic demo
       await actual.press("Enter");
       await page.getByRole("dialog", { name: "今月の実績内訳" }).waitFor();
       await page.keyboard.press("Escape");
-      assert.equal(await page.getByRole("link", { name: "接続設定" }).count(), 0);
+      assert.equal(await page.getByRole("link", { name: "接続" }).count(), 0);
     }
     assert.deepEqual(ownerRequests, []);
     await page.close();

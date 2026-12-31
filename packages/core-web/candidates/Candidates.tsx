@@ -1,12 +1,15 @@
 import { useState } from "react";
+import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import Header from "@cloudscape-design/components/header";
 import { Registration, type RegistrationStatus } from "./Registration";
 import { DetailPanel } from "../src/DetailPanel";
 import { duration } from "../src/duration";
+import { EmptyState } from "../src/states";
 import { periods, type Period } from "../home/summary";
 import type { CandidateInterval, CandidateReport } from "./report";
 export type { CandidateReport } from "./report";
+export { CandidatesPage } from "./CandidatesPage";
 
 function local(instant: string, timeZone: string) {
   return new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "short", timeStyle: "medium", hour12: false }).format(new Date(instant));
@@ -36,8 +39,10 @@ export function CandidateRows({ rows, timeZone, onSelect }: {
 }
 
 export function CandidateStatus({ report, retry }: { report: CandidateReport | null; retry: () => void }) {
-  if (!report) return <p role="alert">端末の同期状況と候補を取得できません。 <Button onClick={retry}>候補を再取得</Button></p>;
-  if (report.status === "unconnected") return <p>端末は未接続です。</p>;
+  if (!report) return <Alert type="error" action={<Button onClick={retry}>候補を再取得</Button>}>端末の同期状況と候補を取得できません。</Alert>;
+  if (report.status === "unconnected") return <EmptyState title="端末は未接続です。">
+    端末アプリをこのサーバーに登録すると、未登録の時間が候補として並びます。
+  </EmptyState>;
   return <>
     <Header variant="h3">端末別の同期状況</Header>
     <p>基準時 {local(report.context.asOf, report.context.timeZone)}（{report.context.timeZone}）</p>
@@ -72,21 +77,29 @@ export function CandidatePanel({ selection, report, status, retry, onBack }: {
   selection: OpenCandidate; report: CandidateReport | null; retry: () => void; onBack: () => void;
 }) {
   const [period, setPeriod] = useState<Period>("period" in selection ? selection.period : "month");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   if ("id" in selection && report) return <CandidateDetail key={selection.id} report={report} status={status} refresh={retry} period="month"
     row={report.periods.month.intervals.find(row => identity(row) === selection.id)} onBack={onBack} />;
-  const page = report?.periods[period];
   return <DetailPanel title={periods[period] + "の未登録候補"} onBack={onBack}>
-    <label>対象期間 <select value={period} onChange={e => setPeriod(e.target.value as Period)}>
+    <label className="work-control">対象期間<select value={period} onChange={e => setPeriod(e.target.value as Period)}>
       {Object.entries(periods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select></label>
+    <CandidateList period={period} report={report} status={status} retry={retry} />
+    <CandidateStatus report={report} retry={retry} />
+  </DetailPanel>;
+}
+
+export function CandidateList({ period, report, status, retry }: {
+  period: Period; report: CandidateReport | null; status?: RegistrationStatus | null; retry: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const page = report?.periods[period];
+  return <>
     {report?.status === "available" && page && <>
       <p>{page.startDate} から · {page.intervals.length}件 · 合計 {duration(page.seconds!)}</p>
-      {page.intervals.length === 0 ? <p>この期間の候補はありません。</p> :
+      {page.intervals.length === 0 ? <EmptyState title="この期間の候補はありません。" /> :
         <CandidateRows rows={page.intervals} timeZone={report.context.timeZone} onSelect={setSelectedId} />}
       {selectedId && <CandidateDetail key={selectedId} row={page.intervals.find(row => identity(row) === selectedId)}
         report={report} status={status} refresh={retry} period={period} onBack={() => setSelectedId(null)} />}
     </>}
-    <CandidateStatus report={report} retry={retry} />
-  </DetailPanel>;
+  </>;
 }

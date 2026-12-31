@@ -2,16 +2,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
+import ContentLayout from "@cloudscape-design/components/content-layout";
 import Header from "@cloudscape-design/components/header";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Toggle from "@cloudscape-design/components/toggle";
+import { noteSession } from "../shell/context";
+import { Loading, SignedOut } from "../src/states";
 import type { MailKind, MailPreferences } from "@project-management/core-server/mail";
 
 const path = "/v1/settings/mail";
 type Panel = { kind: "ready"; data: MailPreferences; etag: string; turn: number; saving: boolean; notice: string }
   | { kind: "loading" | "guest" | "error" };
 
-export default function MailSettings() {
+export function MailSettings() {
   const [panel, setPanel] = useState<Panel>({ kind: "loading" });
   const generation = useRef(0);
   const pending = useRef<{ etag: string; request: Promise<Response> } | null>(null);
@@ -30,6 +33,7 @@ export default function MailSettings() {
         if (generation.current !== turn) return;
         response = await read();
       }
+      noteSession(response.status);
       let next: Panel;
       if (response.status === 401) next = { kind: "guest" };
       else {
@@ -92,13 +96,13 @@ export default function MailSettings() {
     if (generation.current === turn) await refresh(notice);
   }
 
-  return <Container header={<Header variant="h1">メール</Header>}>
-    <SpaceBetween size="m">
-      {panel.kind === "loading" && <p role="status">メール設定を読み込み中</p>}
+  return <ContentLayout header={<Header variant="h1" description="本人宛に送る稼働サマリーを選びます。">メール</Header>}>
+    <Container><SpaceBetween size="m">
+      {panel.kind === "loading" && <Loading>メール設定を読み込み中</Loading>}
       {panel.kind === "error" && <Alert type="error" action={<Button onClick={() => void refresh()}>再読み込み</Button>}>
         メール設定を取得できません。
       </Alert>}
-      {panel.kind === "guest" && <p>メール設定を開くには接続設定でログインしてください。</p>}
+      {panel.kind === "guest" && <SignedOut>メール設定を表示するには、本人確認のためログインしてください。</SignedOut>}
       {panel.kind === "ready" && <>
         <Toggle checked={panel.data.weekly} disabled={panel.saving} onChange={e => void save("weekly", e.detail.checked)}
           description="前週の登録済みの請求可能時間、未登録の候補時間、稼働率を受け取る">週次サマリー</Toggle>
@@ -106,7 +110,6 @@ export default function MailSettings() {
           description="前月の登録済みの請求可能時間、未登録の候補時間、稼働率と取引先別の実績・契約判定を受け取る">月次サマリー</Toggle>
         <span role="status">{panel.notice}</span>
       </>}
-      <Button href="?view=settings">接続設定へ戻る</Button>
-    </SpaceBetween>
-  </Container>;
+    </SpaceBetween></Container>
+  </ContentLayout>;
 }

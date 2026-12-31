@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
+import Box from "@cloudscape-design/components/box";
 import Container from "@cloudscape-design/components/container";
+import ContentLayout from "@cloudscape-design/components/content-layout";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
+import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
+import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import Table from "@cloudscape-design/components/table";
 import Toggle from "@cloudscape-design/components/toggle";
+import { noteSession } from "../shell/context";
+import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
 import type { ReportEdits } from "../reports/ReportEditor";
 import { ReportDrafts } from "./ReportDrafts";
 import type { ExtensionDirectory } from "@project-management/core-server";
@@ -14,13 +21,30 @@ type View = ExtensionDirectory & { stamp: string | null };
 type Item = View["extensions"][number];
 type Detail = { id: string; month: string; text: string; stamp: string; version: number };
 const endpoint = "/v1/extensions";
-const states = { queued: "予約済み", running: "開始済み", completed: "完了", denied: "拒否", failed: "失敗" };
+const states = {
+  queued: ["pending", "予約済み"], running: ["in-progress", "開始済み"], completed: ["success", "完了"],
+  denied: ["stopped", "拒否"], failed: ["error", "失敗"],
+} as const;
 const surfaces = { screen: "画面", api: "API", job: "ジョブ" };
+
+function MonthScreens({ item, open }: { item: Item; open(month: string): void }) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  if (!item.screenMonths.length) return null;
+  const month = chosen !== null && item.screenMonths.includes(chosen) ? chosen : item.screenMonths[0];
+  return <SpaceBetween direction="horizontal" size="xs" alignItems="end">
+    {item.screenMonths.length > 1 && <FormField label="表示する月">
+      <Select selectedOption={{ value: month, label: month }} options={item.screenMonths.map(value => ({ value, label: value }))}
+        onChange={({ detail }) => setChosen(detail.selectedOption.value!)} />
+    </FormField>}
+    <Button onClick={() => open(month)}>{item.name}（{month}）を開く</Button>
+  </SpaceBetween>;
+}
 
 export function ClientExtensions() {
   const [view, setView] = useState<View | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
+  const [signedOut, setSignedOut] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const active = useRef<AbortController | null>(null);
   const ready = useRef(false);
@@ -35,6 +59,7 @@ export function ClientExtensions() {
     setView(null);
     setDetail(null);
     setMessage("");
+    setSignedOut(false);
     setBusy(true);
   }, []);
 
@@ -52,11 +77,11 @@ export function ClientExtensions() {
       let response = await read(selected.current);
       if (!controller.signal.aborted && [401, 403, 404, 409].includes(response.status)) reportEdits.current.clear();
       if (response.status === 404 && selected.current) response = await read(null);
+      if (controller.signal.aborted) return;
+      noteSession(response.status);
       if (response.status === 401) {
-        if (!controller.signal.aborted) {
-          remember(null);
-          setMessage("拡張機能を表示するには接続設定でログインしてください。");
-        }
+        remember(null);
+        setSignedOut(true);
         return;
       }
       if (!response.ok) throw new Error();
@@ -90,12 +115,15 @@ export function ClientExtensions() {
     const visibility = () => { if (document.visibilityState === "hidden") suspend(); else foreground(); };
     const restore = (event: PageTransitionEvent) => { if (event.persisted) foreground(); };
     void load();
+    const changes = new BroadcastChannel("owner-connection");
+    changes.onmessage = foreground;
     window.addEventListener("focus", foreground);
     window.addEventListener("pagehide", suspend);
     window.addEventListener("pageshow", restore);
     document.addEventListener("visibilitychange", visibility);
     return () => {
       active.current?.abort();
+      changes.close();
       window.removeEventListener("focus", foreground);
       window.removeEventListener("pagehide", suspend);
       window.removeEventListener("pageshow", restore);
@@ -137,37 +165,44 @@ export function ClientExtensions() {
     }
   }
 
-  return <section ref={section}><Container header={<Header variant="h1"
-    actions={<Button disabled={busy} onClick={() => void load()}>再読み込み</Button>}>クライアント別の拡張機能</Header>}>
-    <SpaceBetween size="m">
-      {busy && <p role="status">拡張機能を確認中</p>}
-      {message && <Alert type={view ? "info" : "warning"}>{message}</Alert>}
-      {view && !view.clients.length && <p>設定できる拡張機能はありません。</p>}
-      {view?.clientId && <><FormField label="対象クライアント" controlId="extension-client">
-        <div data-control="client"><select id="extension-client" style={{ maxWidth: "100%", font: "inherit" }} value={view.clientId}
-          onChange={event => { reportEdits.current.clear(); selected.current = event.target.value; focus.current = "client"; void load(); }}>
-          {view.clients.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-        </select></div>
-      </FormField>
-      {view.extensions.map(item => <div key={item.id} data-control={"extension-" + item.id}><SpaceBetween size="xs">
+  const client = view?.clients.find(c => c.id === view.clientId);
+  return <section ref={section}><ContentLayout header={<Header variant="h1" description="取引先ごとに、導入済みの機能を切り替えます。"
+    actions={<Button iconName="refresh" disabled={busy} onClick={() => void load()}>再読み込み</Button>}>クライアント別の拡張機能</Header>}>
+    <SpaceBetween size="l">
+      {message && <Alert type={view ? "info" : "warning"} action={!view && <ConnectionsLink>接続を確認</ConnectionsLink>}>{message}</Alert>}
+      {busy && <Container><Loading>拡張機能を確認中</Loading></Container>}
+      {signedOut && <Container><SignedOut>拡張機能を表示するには、本人確認のためログインしてください。</SignedOut></Container>}
+      {view && !view.clients.length && <Container><EmptyState title="設定できる拡張機能はありません。">
+        サーバーに拡張機能を導入すると、取引先ごとに切り替えられます。
+      </EmptyState></Container>}
+      {client && <SpaceBetween size="l"><Container>
+        <div data-control="client"><FormField label="対象クライアント" controlId="extension-client">
+          <Select controlId="extension-client" selectedOption={{ value: client.id, label: client.name }}
+            options={view!.clients.map(({ id, name }) => ({ value: id, label: name }))}
+            filteringType={view!.clients.length > 10 ? "auto" : "none"} filteringAriaLabel="取引先を検索"
+            onChange={({ detail }) => { reportEdits.current.clear(); selected.current = detail.selectedOption.value!; focus.current = "client"; void load(); }} />
+        </FormField></div>
+      </Container>
+      {view!.extensions.map(item => <Container key={item.id}><div data-control={"extension-" + item.id}><SpaceBetween size="m">
         <Toggle checked={item.enabled} onChange={() => void act(item)}>{item.name}</Toggle>
         {item.screenGrantsUnavailable && <Alert type="warning">
           {item.name}の利用許可を確認できません。無効化するか、再読み込みしてください。
         </Alert>}
         {item.reportGrantsUnavailable && <Alert type="warning">報告書の利用許可を確認できません。</Alert>}
-        {item.enabled && !!item.reportMonths?.length && view.stamp && <ReportDrafts key={JSON.stringify([view.stamp, item.version])}
-          edits={reportEdits.current} clientId={view.clientId!} clientName={view.clients.find(c => c.id === view.clientId)!.name} extensionId={item.id} months={item.reportMonths} stamp={view.stamp} version={item.version} />}
-        {item.screenMonths.map(month => <Button key={month} onClick={() => void act(item, month)}>
-          {item.name}（{month}）を開く
-        </Button>)}
-        {detail?.id === item.id && <p role="status">{detail.text}</p>}
-      </SpaceBetween></div>)}
-      {view.history.length > 0 && <><Header variant="h2">利用履歴</Header>
-        <ul>{view.history.map(row => <li key={row.id}>
-          {view.extensions.find(item => item.id === row.extensionId)?.name ?? row.extensionId}　{row.month}　{surfaces[row.surface]}　{states[row.state]}
-        </li>)}</ul></>}
-      </>}
-      <Button href="?view=settings">接続設定へ戻る</Button>
+        <MonthScreens item={item} open={month => void act(item, month)} />
+        {detail?.id === item.id && <Box><span role="status">{detail.text}</span></Box>}
+        {item.enabled && !!item.reportMonths?.length && view!.stamp && <ReportDrafts key={JSON.stringify([view!.stamp, item.version])}
+          edits={reportEdits.current} clientId={client.id} clientName={client.name} extensionId={item.id} months={item.reportMonths} stamp={view!.stamp} version={item.version} />}
+      </SpaceBetween></div></Container>)}
+      {view!.history.length > 0 && <Table header={<Header variant="h2">利用履歴</Header>} items={view!.history} trackBy="id" wrapLines
+        ariaLabels={{ tableLabel: "利用履歴" }} columnDefinitions={[
+          { id: "extension", header: "機能", isRowHeader: true,
+            cell: row => view!.extensions.find(item => item.id === row.extensionId)?.name ?? row.extensionId },
+          { id: "month", header: "対象月", cell: row => row.month },
+          { id: "surface", header: "利用元", cell: row => surfaces[row.surface] },
+          { id: "state", header: "状態", cell: row => <StatusIndicator type={states[row.state][0]}>{states[row.state][1]}</StatusIndicator> },
+        ]} />}
+      </SpaceBetween>}
     </SpaceBetween>
-  </Container></section>;
+  </ContentLayout></section>;
 }

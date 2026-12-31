@@ -3,6 +3,7 @@ import test from "node:test";
 import { createHash, randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { projectFixture } from "./owner-project-fixture.mjs";
+import { openPage, organizationSelect } from "./controls.mjs";
 import { revalidate } from "./foreground.mjs";
 import { clientId, projectId, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 
@@ -61,7 +62,7 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   const monthly = await owner.get(monthPath);
   assert.equal((await owner.put("/v1/monthly-contracts", { month: "2025-12", clientId, minimumSeconds: 3600,
     maximumSeconds: 7200, version: 0 }, { "Contract-Edit-Scope": monthly.headers()["contract-edit-scope"] })).status(), 200);
-  await page.getByRole("link", { name: "MCP連携" }).press("Enter");
+  await openPage(page, "MCP連携");
   const toggle = page.getByRole("switch");
   await toggle.waitFor();
   assert.equal(await toggle.isChecked(), false);
@@ -218,7 +219,7 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   upstream.fail = true;
   assert.equal((await client.post("tools/list", {})).status, 503);
   assert.equal(await revalidate(page, "focus", origin + endpoint), 503);
-  await page.getByText("MCP設定を取得できません。接続設定で本人と組織を確認してください。").waitFor();
+  await page.getByText("MCP設定を取得できません。「接続」で組織の選択を確認してください。").waitFor();
   assert.equal(await page.getByText("架空B社 → Sky").count(), 0);
   upstream.fail = false;
   await page.getByRole("button", { name: "再試行" }).press("Enter");
@@ -250,12 +251,12 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   f.restart(true);
   const restored = await f.session(Number(process.env.OWNER_WIDTH ?? 375), process.env.OWNER_SCHEME ?? "dark");
   t.after(() => restored.context.close());
-  await restored.settings.getByRole("link", { name: "MCP連携" }).press("Enter");
+  await openPage(restored.settings, "MCP連携");
   await restored.settings.getByRole("switch").press("Space");
   await restored.settings.getByRole("button", { name: "取得を停止" }).press("Enter");
   await restored.settings.getByText("保存しました。").waitFor();
   assert.equal((await second.post("tools/list", {})).status, 401);
   assert.equal(await restored.settings.getByRole("switch").isChecked(), false);
-  await restored.settings.getByRole("link", { name: "接続設定に戻る" }).press("Enter");
-  await restored.settings.getByLabel("接続する組織").waitFor();
+  await openPage(restored.settings, "接続");
+  await organizationSelect(restored.settings).waitFor();
 });

@@ -55,7 +55,7 @@ test("installed SDK builds and serves the ordinary home with zero extensions", {
       });
       const page = await context.newPage();
       await page.goto(origin);
-      await page.getByText("接続設定から本人確認のためログインしてください。").waitFor();
+      await page.getByText("稼働時間を表示するには、本人確認のためログインしてください。").waitFor();
       const table = page.getByRole("table", { name: "サービスの状態" });
       const row = table.getByRole("row", { name: /本体 API/ });
       await row.getByText("稼働中").waitFor();
