@@ -28,22 +28,22 @@ const available = (seconds: number) => ({ status: "available", seconds });
 const preparing = { status: "preparing", seconds: null };
 const unavailable = { status: "unavailable", seconds: null };
 
-test("two clients reach the example forecasts from billable history", () => {
+test("two clients split the remaining pace of eligible projects", () => {
   const original = structuredClone(input);
   const result = forecastMonth(input);
-  // Monday 9h minus 2h already booked, Tuesday absent, Wednesday 9h.
-  // Split the 16h remainder by the active projects' 18:14 sample hours.
+  // Monday 9h minus 2h already booked, Tuesday absent, Wednesday 7h on eligible projects.
+  // Split the 14h remainder by the active projects' 18:14 sample hours.
   assert.deepEqual(result.clients, [
-    { clientId: "a", month: "2025-12", actualSeconds: 28 * hour, forecast: available(37 * hour) },
-    { clientId: "b", month: "2025-12", actualSeconds: 16 * hour, forecast: available(23 * hour) },
+    { clientId: "a", month: "2025-12", actualSeconds: 28 * hour, forecast: available(28 * hour + 28350) },
+    { clientId: "b", month: "2025-12", actualSeconds: 16 * hour, forecast: available(16 * hour + 22050) },
   ]);
   assert.deepEqual(result.projects, [
     { clientId: "a", projectId: "care", actualSeconds: 8 * hour, forecast: available(8 * hour) },
-    { clientId: "a", projectId: "dev", actualSeconds: 20 * hour, forecast: available(29 * hour) },
-    { clientId: "b", projectId: "support", actualSeconds: 16 * hour, forecast: available(23 * hour) },
+    { clientId: "a", projectId: "dev", actualSeconds: 20 * hour, forecast: available(20 * hour + 28350) },
+    { clientId: "b", projectId: "support", actualSeconds: 16 * hour, forecast: available(16 * hour + 22050) },
   ]);
   assert.equal(result.actualSeconds, 44 * hour);
-  assert.deepEqual(result.forecast, available(60 * hour));
+  assert.deepEqual(result.forecast, available(58 * hour));
   assert.deepEqual(forecastMonth({
     ...input, projects: input.projects.toReversed(), breakdown: input.breakdown.toReversed(),
     unavailableClientIds: [],
@@ -122,10 +122,10 @@ test("project eligibility follows half-open membership dates, even if a project 
   };
   const result = forecastMonth(args);
   assert.deepEqual(result.projects, [
-    { clientId: "a", projectId: "dev", actualSeconds: 6, forecast: available(9) },
-    { clientId: "b", projectId: "dev", actualSeconds: 3, forecast: available(6) },
+    { clientId: "a", projectId: "dev", actualSeconds: 6, forecast: available(8) },
+    { clientId: "b", projectId: "dev", actualSeconds: 3, forecast: available(4) },
   ]);
-  assert.deepEqual(result.forecast, available(15));
+  assert.deepEqual(result.forecast, available(12));
 });
 
 test("preparing, confirmed zero and retrieval failure remain distinct", () => {
@@ -211,10 +211,10 @@ test("unattributed and ended work retains its actuals without supplying an inven
   ];
   const result = forecastMonth({ ...input, breakdown });
   assert.equal(result.actualSeconds, 13);
-  assert.deepEqual(result.forecast, preparing);
+  assert.deepEqual(result.forecast, available(13));
   assert.deepEqual(result.projects.find(p => p.projectId === "care" && p.clientId === "a")?.forecast, available(12));
   assert.deepEqual(result.projects.find(p => p.clientId === null)?.forecast, available(1));
-  assert.deepEqual(result.clients.find(c => c.clientId === "b")?.forecast, preparing);
+  assert.deepEqual(result.clients.find(c => c.clientId === "b")?.forecast, available(0));
 
   const onlyEnded = forecastMonth({ ...input, projects: [care], breakdown });
   assert.deepEqual(onlyEnded.forecast, available(13));

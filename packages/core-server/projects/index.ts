@@ -2,6 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { HTTPException } from "hono/http-exception";
 import { Hono, type Context } from "hono";
 import { readSolidtimeCatalog } from "../solidtime/index.ts";
+import type { TimeEntry } from "@project-management/domain/time";
 import {
   attributeProjectDays, checkChange, ProjectError, sameScope, validDate, validId, validScope, timeline,
   type ProjectScope, type ProjectStore, type SavedHistory,
@@ -23,6 +24,7 @@ export interface ProjectSession {
   asOf: string;
   timeZone: string;
   access?: { stamp: string; check(): void };
+  entries?: readonly TimeEntry[];
 }
 
 function checkSource({ scope, catalog }: ProjectSession) {
@@ -72,6 +74,31 @@ export async function projectDirectory(session: ProjectSession) {
 
 export type ProjectDirectory = Awaited<ReturnType<typeof projectDirectory>>;
 
+/** The first billable local date in each past month suffices for any chosen effective date. */
+function unconfirmedMonths(session: ProjectSession, directory: ProjectDirectory) {
+  const open = new Set(directory.projects.filter(p => !p.periods.length).map(p => p.id));
+  const firstDays = new Map<string, Map<string, string>>();
+  const cutoff = Temporal.PlainDate.from(directory.localDate).with({ day: 1 }).toZonedDateTime(session.timeZone).toInstant();
+  for (const entry of session.entries ?? []) {
+    if (!entry.projectId || !open.has(entry.projectId) || entry.memberId !== session.scope.memberId ||
+        entry.kind !== "work" || entry.billable !== true) continue;
+    const start = Temporal.Instant.from(entry.start);
+    const stop = Temporal.Instant.from(entry.end ?? session.asOf);
+    const end = Temporal.Instant.compare(stop, cutoff) < 0 ? stop : cutoff;
+    if (Temporal.Instant.compare(start, end) >= 0) continue;
+    const last = end.subtract({ nanoseconds: 1 }).toZonedDateTimeISO(session.timeZone).toPlainDate();
+    let date = start.toZonedDateTimeISO(session.timeZone).toPlainDate();
+    const months = firstDays.get(entry.projectId) ?? new Map<string, string>();
+    firstDays.set(entry.projectId, months);
+    while (Temporal.PlainDate.compare(date, last) <= 0) {
+      const first = date.toString(), month = first.slice(0, 7);
+      if (!months.has(month) || first < months.get(month)!) months.set(month, first);
+      date = date.with({ day: 1 }).add({ months: 1 });
+    }
+  }
+  return [...firstDays].map(([projectId, months]) => ({ projectId, firstDates: [...months.values()].sort() }));
+}
+
 /** Resolve the trusted session anew for each request. An unconfigured hub can still start. */
 export function createProjectRoutes(resolve?: (request: Request, context: Context) => Promise<ProjectSession | null>) {
   const app = new Hono();
@@ -84,6 +111,9 @@ export function createProjectRoutes(resolve?: (request: Request, context: Contex
       session.access?.check();
       if (c.req.method !== "PUT") {
         if (session.access) c.header("Project-View-Scope", session.access.stamp);
+        if (c.req.query("include") === "unconfirmedMonths" && session.entries) {
+          return c.json({ ...directory, unconfirmedMonths: unconfirmedMonths(session, directory) });
+        }
         return c.json(directory);
       }
       const viewScope = c.req.header("Project-View-Scope");

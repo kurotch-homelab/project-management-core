@@ -18,7 +18,7 @@ import { periods, type HomeSummary, type Period, type PeriodSummary } from "./su
 import { demoWorkSource } from "../work/demo";
 import type { WorkSource } from "../work/contracts";
 import { useMonthlyWork } from "../work/useMonthlyWork";
-import { assessmentLabel } from "../work/assessment";
+import { assessmentLabel, forecastGuidance } from "../work/assessment";
 import { UnconfirmedNotice } from "../work/UnconfirmedNotice";
 import "./home.css";
 
@@ -95,6 +95,7 @@ function ClientRow({ client, onSelect, buttonRef }: {
           <span>{maximum === null ? "上限なし" : <>上限 <b>{duration(maximum)}</b></>}</span>
         </span>
         <span id={`${infoId}-remaining`} className="home-client-remaining">
+          {forecastGuidance(client) && <span>{forecastGuidance(client)}</span>}
           {neededToMinimumSeconds !== null && <span>下限まで {duration(neededToMinimumSeconds)}</span>}
           {remainingToMaximumSeconds !== null && <span>上限まで {duration(remainingToMaximumSeconds)}</span>}
         </span>

@@ -1,0 +1,13 @@
+{
+  "context": {"memberId": "owner", "organizationId": "example", "connectionId": "example-source", "asOf": "2026-01-01T12:00:00+09:00", "timeZone": "Asia/Tokyo", "weekStartsOn": "monday"},
+  "month": "2026-01",
+  "clients": [{
+    "clientName": "A社",
+    "contract": {"clientId": "a", "month": "2026-01", "minimumSeconds": null, "maximumSeconds": null, "version": 0},
+    "actual": {"status": "available", "seconds": 3600, "breakdown": [{"date": "2026-01-01", "clientId": "a", "projectId": "new", "seconds": 3600}]},
+    "neededToMinimumSeconds": null, "remainingToMaximumSeconds": null,
+    "forecast": {"status": "noLimits", "seconds": 18000, "differenceSeconds": 0},
+    "forecastSample": {"method": "weekday", "from": "2025-12-18", "through": "2025-12-31"},
+    "projectForecasts": [{"projectId": "new", "status": "available", "seconds": 18000}]
+  }]
+}

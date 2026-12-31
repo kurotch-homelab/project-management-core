@@ -18,6 +18,20 @@ function fixture() {
   return { session, app, save };
 }
 
+test("bulk preview reports the first billable local date per past month only for unconfirmed projects", async () => {
+  const { session, app } = fixture();
+  session.asOf = "2026-01-01T00:00:00Z";
+  const entry: TimeEntry = { id: "sample", projectId: "new", memberId: session.scope.memberId, kind: "work",
+    billable: true, start: "2025-11-30T14:59:59Z", end: "2025-11-30T15:00:01Z" };
+  const earlier = { ...entry, start: "2025-10-01T00:00:00Z", end: "2025-10-02T00:00:00Z" };
+  session.entries = [entry, { ...entry, id: "running", start: "2025-12-31T00:00:00Z", end: null },
+    { ...earlier, id: "rest", kind: "break" }, { ...earlier, id: "free", billable: false },
+    { ...earlier, id: "confirmed", projectId: "dev" }, { ...earlier, id: "other", memberId: "other" }];
+  const preview = await (await app.request("/?include=unconfirmedMonths")).json();
+  assert.deepEqual(preview.unconfirmedMonths, [{ projectId: "new", firstDates: ["2025-11-30", "2025-12-01"] }]);
+  assert.ok(!("unconfirmedMonths" in await (await app.request("/")).json()));
+});
+
 test("imports and renames by ID without confirming a new affiliation", async () => {
   const { session, app, save } = fixture();
   assert.deepEqual(await (await app.request("/")).json(), expected);

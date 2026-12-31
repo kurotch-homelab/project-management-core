@@ -23,3 +23,12 @@ export function assessmentLabel(forecast: ClientWork["forecast"]) {
     case "pastMonth": return "確定実績";
   }
 }
+
+export function forecastGuidance(client: ClientWork) {
+  if (client.forecast.status === "unavailable") {
+    return "予測に使う実績を取得できません。接続設定を確認して再試行してください。";
+  }
+  if (client.forecast.status !== "preparing") return null;
+  if (client.projectForecasts?.length === 0) return "所属が確定した案件がありません。「案件」で取引先と適用日を確認してください。";
+  return "予測に使える履歴がまだありません。請求対象の記録と適用日を確認し、日が変わってから再取得してください。";
+}

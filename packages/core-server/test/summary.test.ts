@@ -24,13 +24,42 @@ test("owner forecasts use earlier local dates and exclude archived projects from
     async readDeviceActivity() { return { status: "unconnected" }; },
   };
   const month = await monthlyContracts(input, { read: async () => null, save: unavailable }, "2024-03");
-  // Five Fridays at ten seconds each, minus today's three seconds already worked.
-  assert.deepEqual(month.clients.map(c => [c.actual.seconds, c.forecast.seconds]), [[0, 47], [3, 3]]);
+  // Five Fridays at five seconds on the active project. The archived project keeps its actuals.
+  assert.deepEqual(month.clients.map(c => [c.actual.seconds, c.forecast.seconds]), [[0, 25], [3, 3]]);
+  assert.equal(month.clients[1].forecastSample, undefined);
 
   const firstDay = await monthlyContracts({ ...input,
     async readRecords() { return { projects, entries: [{ ...entries[0], memberId: "someone-else" }] }; },
   }, { read: async () => null, save: unavailable }, "2024-03");
   assert.ok(firstDay.clients.every(c => c.actual.seconds === 0 && c.forecast.status === "preparing"));
+});
+
+test("January forecasts use December work on newly confirmed projects without moving another client's rows", async () => {
+  const { sources } = await inputs();
+  const context = { ...sources.context, asOf: "2026-01-01T03:00:00Z" };
+  const projects = [{ id: "new", clientId: "a", from: "2026-01-01", untilExclusive: null },
+    { id: "new", clientId: "b", from: "2025-12-25", untilExclusive: "2025-12-26" }];
+  const row = (id: string, date: string, projectId: string | null): TimeEntry => ({ id, projectId, memberId: context.memberId,
+    kind: "work", billable: true, start: date + "T00:00:00Z", end: date + "T01:00:00Z" });
+  const entries = [
+    // Two different accounts, normalized by the organization reader, register the same hour.
+    row("account-one", "2025-12-18", "new"), row("account-two", "2025-12-18", "new"),
+    row("confirmed-other", "2025-12-25", "new"), row("unassigned", "2025-12-25", null),
+    row("unconfirmed", "2025-12-25", "unknown"), row("archived", "2025-12-25", "old"),
+    row("worked", "2026-01-01", "new"),
+  ];
+  const source: SummarySources = { context, clients: sources.clients, readDeviceActivity: sources.readDeviceActivity,
+    async readRecords() { return { entries, projects: [...projects, { ...projects[0], id: "old" }], archivedProjectIds: new Set(["old"]) }; } };
+  const store = { read: async () => null, save: unavailable };
+  const [a, b] = (await monthlyContracts(source, store, "2026-01")).clients;
+  assert.equal(a.actual.seconds, 3600);
+  assert.equal(a.forecast.seconds, 5 * 3600);
+  assert.deepEqual(a.forecastSample, { method: "weekday", from: "2025-12-18", through: "2025-12-31" });
+  assert.deepEqual(b.projectForecasts, []);
+  assert.equal(b.forecast.status, "preparing");
+  const short = await monthlyContracts({ ...source, context: { ...context, asOf: "2026-01-03T03:00:00Z" },
+    async readRecords() { return { projects, entries: [entries.at(-1)!] }; } }, store, "2026-01");
+  assert.deepEqual(short.clients[0].forecastSample, { method: "completedDays", from: "2026-01-01", through: "2026-01-02" });
 });
 
 test("period totals, attribution and device gaps follow changed records across midnight", async () => {

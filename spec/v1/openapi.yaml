@@ -346,6 +346,7 @@ paths:
               examples:
                 twoClients:
                   externalValue: ./examples/contracts/response.json
+                weekdayForecast: { externalValue: ./examples/contracts/weekday-forecast.json }
         '400':
           $ref: '#/components/responses/InvalidInput'
     put:
@@ -400,6 +401,10 @@ paths:
   /v1/projects:
     get:
       operationId: getProjectDirectory
+      parameters:
+        - name: include
+          in: query
+          schema: { type: string, enum: [unconfirmedMonths] }
       summary: 読み取り時点の案件一覧と確認済みの適用期間を読む
       responses:
         '409': { description: 読み取り中に接続設定が変わったため再取得が必要 }
@@ -416,6 +421,7 @@ paths:
               schema: { $ref: '#/components/schemas/ProjectDirectory' }
               examples:
                 imported: { externalValue: ./examples/projects/directory.json }
+                unconfirmedMonths: { externalValue: ./examples/projects/unconfirmed-months.json }
         '503': { $ref: '#/components/responses/ProjectsUnavailable' }
     put:
       operationId: confirmProjectChange

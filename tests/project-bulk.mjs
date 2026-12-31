@@ -11,6 +11,11 @@ const project = (id, name, clientId) => ({ id, name, clientId, defaultBillable: 
 // Three projects can be confirmed together and two have no usable client. Nothing is confirmed at first.
 async function openBulk(t, newPage) {
   const session = createProjectDemo();
+  session.asOf = "2025-12-31T15:30:00Z";
+  session.entries = ["2025-09-05", "2025-10-08", "2025-12-06"].map((date, index) => ({
+    id: "example-" + index, memberId: session.scope.memberId, projectId: index === 0 ? "p3" : "p1",
+    kind: "work", billable: true, start: date + "T00:00:00Z", end: date + "T00:01:00Z",
+  }));
   session.catalog.projects = [project("p1", "案件1", "a"), project("p2", "案件2", "b"), project("p3", "案件3", "a"),
     project("p4", "案件4", null), project("p5", "案件5", "removed")];
   const app = publicApp().route(path, createProjectRoutes(async () => session));
@@ -48,6 +53,7 @@ export async function checkBulkConfirmation(t, newPage) {
   // Without a choice by the owner, nothing is sent.
   const date = dialog.getByRole("textbox", { name: /^適用日/ });
   assert.equal(await date.inputValue(), from);
+  await dialog.getByText("選択した案件で未確定の請求実績が残る過去の月は 2 か月です。").waitFor();
   await dialog.getByText(/その月の初日以前を選んでください/).waitFor();
   assert.deepEqual(await dialog.getByRole("listitem").allInnerTexts(), ["案件4", "案件5"]);
   await dialog.getByRole("button", { name: "3 件を確定" }).waitFor();
@@ -58,6 +64,7 @@ export async function checkBulkConfirmation(t, newPage) {
 
   await start.press("Enter");
   await dialog.getByRole("checkbox", { name: "案件3を確定する" }).press("Space");
+  await dialog.getByText("選択した案件で未確定の請求実績が残る過去の月は 1 か月です。").waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await press("2 件を確定");
   await dialog.getByText("2 件の所属を 2025-12-01 から確定しました。").waitFor();

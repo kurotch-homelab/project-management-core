@@ -146,7 +146,9 @@ function currentMonthWork(context: TimeContext, records: Records, today: string,
     list.push({ projectId: row.projectId, forecast: row.forecast });
     projectForecasts.set(row.clientId, list);
   }
-  return { rows: breakdown.filter(row => row.date >= monthStart),
+  const nextMonth = day.with({ day: 1 }).add({ months: 1 }).toString();
+  const eligibleClients = new Set(projects.filter(p => p.from < nextMonth && (!p.untilExclusive || p.untilExclusive > today)).map(p => p.clientId));
+  return { rows: breakdown.filter(row => row.date >= monthStart), sample: result.sample, eligibleClients,
     forecasts: new Map(result.clients.map(row => [row.clientId, row.forecast])), projectForecasts };
 }
 
@@ -169,10 +171,14 @@ export async function monthlyContracts(sources: SummarySources, store: ContractS
     // Per-project forecasts come from the same apportioned trend as the client total. Only a
     // current-month trend has them; other months and failed reads omit the field.
     const projects = trend && work.status === "available" ? trend.projectForecasts.get(clientId) ?? [] : undefined;
+    if (forecast.status === "preparing" && projects?.length && records?.unavailableClientIds?.some(id => !clientIds || clientIds.has(id))) {
+      forecast = { status: "unavailable", seconds: null };
+    }
     return {
       clientName, contract, actual: work,
       ...evaluateMonthlyContract(contract, { ...key, actualSeconds: work.seconds, forecast }),
       ...(projects && { projectForecasts: projects.map(({ projectId, forecast: f }) => ({ projectId, ...f })) }),
+      ...(trend?.sample && trend.eligibleClients.has(clientId) && forecast.status === "available" && { forecastSample: trend.sample }),
     };
   }));
   return { context, month, clients };

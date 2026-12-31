@@ -33,7 +33,23 @@ export function BulkConfirmation({ directory, viewTag, checking, readError, retr
       excluded: open.filter(project => !known(project.observedClientId)) };
   });
   const names = projectNames(data);
-  const [from, setFrom] = useState(data.localDate.slice(0, 8) + "01");
+  const [from, setFrom] = useState(() => {
+    const first = new Date(data.localDate.slice(0, 7) + "-01T00:00:00Z");
+    first.setUTCMonth(first.getUTCMonth() - 1);
+    return first.toISOString().slice(0, 10);
+  });
+  const [history, setHistory] = useState<{ projectId: string; firstDates: string[] }[] | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    async function read() {
+      const response = await fetch(endpoint + "?include=unconfirmedMonths", { cache: "no-store", signal: controller.signal });
+      if (!response.ok || response.headers.get("Project-View-Scope") !== tag) throw new Error();
+      const result = await response.json();
+      if (!controller.signal.aborted) setHistory(sameScope(data.scope, result.scope) ? result.unconfirmedMonths ?? null : null);
+    }
+    void read().catch(() => { if (!controller.signal.aborted) setHistory(null); });
+    return () => controller.abort();
+  }, [data, tag]);
   const [selected, setSelected] = useState(targets);
   const [results, setResults] = useState<ReadonlyMap<string, Outcome> | null>(null);
   const [running, setRunning] = useState(false);
@@ -71,6 +87,9 @@ export function BulkConfirmation({ directory, viewTag, checking, readError, retr
   const finish = () => finished(`${results!.size} 件のうち ${saved} 件の所属を確定しました。`);
   const dismiss = () => { if (!running) { if (results) finish(); else close(); } };
   const rows = results ? targets.filter(project => results.has(project.id)) : targets;
+  const selectedIds = new Set(selected.map(p => p.id));
+  const months = new Set(history?.filter(p => selectedIds.has(p.projectId))
+    .flatMap(p => p.firstDates.filter(day => day < from).map(day => day.slice(0, 7))));
   return <Modal visible size="large" onDismiss={dismiss} header="取込時の取引先でまとめて確定"
     footer={<div className="project-actions">
       {results ? <Button variant="primary" loading={running} onClick={finish}>一覧を再読み込み</Button> : <>
@@ -90,7 +109,9 @@ export function BulkConfirmation({ directory, viewTag, checking, readError, retr
             残りは自動で再送しません。一覧を再読み込みして、現在の所属を確認してから確定してください。
           </Alert>}
       </div> : <FormField label={`適用日（${data.timeZone}）`} controlId="bulk-from"
-        constraintText="この日より前の時間は未確定のまま残ります。過去の月も取引先別に集計するときは、その月の初日以前を選んでください。">
+        constraintText={<><span aria-live="polite">{history === undefined ? "過去の請求実績を確認中です。" : history === null
+          ? "未確定で残る月数を取得できません。" : isDate(from) && `選択した案件で未確定の請求実績が残る過去の月は ${months.size} か月です。`}</span>
+          この日より前の時間は未確定のまま残ります。過去の月も取引先別に集計するときは、その月の初日以前を選んでください。</>}>
         <DatePicker controlId="bulk-from" value={from} format="iso" inputFormat="iso" onChange={({ detail }) => setFrom(detail.value)} />
       </FormField>}
       <Table variant="embedded" wrapLines trackBy="id" items={rows} selectionType={results ? undefined : "multi"} selectedItems={selected}
