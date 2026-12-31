@@ -21,7 +21,8 @@ test("extension ids are checked before anything is shown", () => {
     { pages: [page("a")], connections: [{ id: "a", title: "例", load }] }, { banners: [{ id: "b", load }, { id: "b", load }] },
   ]) assert.throws(() => checkExtensions({ ...none, ...extensions }), /重複/);
   assert.throws(() => checkExtensions({ ...none, pages: [page("a", "other")] }), /区分が不正/);
-  for (const id of ["home", "settings", "missing"]) {
+  // Login returns to the connections page.
+  for (const id of ["home", "settings", "missing", "connections"]) {
     assert.throws(() => checkExtensions({ ...none, hiddenPages: [id] }), new RegExp(`hiddenPages.*${id}`));
   }
 });

@@ -70,6 +70,9 @@ export function checkExtensions(extensions: WebExtensions) {
   for (const { id, section } of pages) {
     if (!sections.some(item => item.id === section)) throw new Error(`拡張ページ "${id}" の区分が不正です: ${JSON.stringify(section)}`);
   }
+  if (hiddenPages.includes("connections")) {
+    throw new Error('hiddenPages に "connections" は指定できません。ログイン後に「接続」へ戻るため、このページは常に必要です。');
+  }
   const hideable = new Set<string>([...corePages, ...pages].map(page => page.id).filter(id => id !== "home"));
   for (const id of hiddenPages) {
     if (!hideable.has(id)) throw new Error(`hiddenPages に指定できないページです: ${JSON.stringify(id)}`);
