@@ -49,7 +49,11 @@ export function summaryRoutes(source: Sources | ((c: Context) => Promise<Sources
     if (months?.length !== 1 || !isContractMonth(months[0])) return c.json({ code: "invalidInput" }, 400);
     if (!store) return c.body(null, 503);
     const current = await sources(c);
-    const result = await monthlyContracts(current, store, months[0], selectedClients(c, current));
+    // The owner may see everything. A selection only shortens the answer, so its forecast equals the full one.
+    const selected = selectedClients(c, current);
+    const { unattributed, ...month } = await monthlyContracts(current, store, months[0]);
+    const result = selected ? { ...month, clients: month.clients.filter(client => selected.has(client.contract.clientId)) }
+      : { ...month, unattributed };
     current.checkAccess?.();
     c.header("Cache-Control", "no-store");
     c.header("Contract-Edit-Scope", editScope(current, months[0]));

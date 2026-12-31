@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadDemoInputs } from "../summary/demo.ts";
+import { summaryRoutes } from "../summary/routes.ts";
 import { monthlyContracts, timeSummary, type ContractStore, type SummarySources } from "../summary/service.ts";
 import type { TimeEntry } from "@project-management/domain/time";
 import states from "../../../spec/v1/examples/contracts/states.json" with { type: "json" };
@@ -57,6 +58,13 @@ test("January forecasts use December work on newly confirmed projects without mo
   assert.deepEqual(a.forecastSample, { method: "weekday", from: "2025-12-18", through: "2025-12-31" });
   assert.deepEqual(b.projectForecasts, []);
   assert.equal(b.forecast.status, "preparing");
+  // The owner may ask for one client only. Its numbers are those of the full answer, unlike under a limited grant.
+  const api = summaryRoutes(source, store);
+  const whole = await (await api.request("/monthly-contracts?month=2026-01")).json();
+  const selected = await (await api.request("/monthly-contracts?month=2026-01&clientId=a")).json();
+  assert.deepEqual(selected.clients, whole.clients.slice(0, 1));
+  assert.equal(selected.clients[0].forecast.seconds, 5 * 3600);
+  assert.ok("unattributed" in whole && !("unattributed" in selected));
   const grant = new Set(["a"]);
   const limited = await monthlyContracts(source, store, "2026-01", grant);
   const visibleOnly = { ...source, async readRecords() { return { projects, entries: entries.slice(-1) }; } };
