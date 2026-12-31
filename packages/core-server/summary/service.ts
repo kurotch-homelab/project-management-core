@@ -135,6 +135,8 @@ function currentMonthWork(context: TimeContext, records: Records, today: string,
   const monthStart = month + "-01";
   const range = { startDate: historyFrom < monthStart ? historyFrom : monthStart,
     endDateExclusive: day.add({ days: 1 }).toString() };
+  // A grant covers only work attributed to a permitted client on the entry date.
+  // Even an aggregate derived from earlier unassigned work could disclose hidden activity.
   const breakdown = selectedRows(attribute(billableTimeByDay(context, records.entries, range), records.projects), clientIds);
   const projects = records.projects.filter(p => !records.archivedProjectIds?.has(p.id) && (!clientIds || clientIds.has(p.clientId)));
   const result = forecastMonth({ month, today, historyFrom, projects, breakdown, absentDates: [],
@@ -181,7 +183,7 @@ export async function monthlyContracts(sources: SummarySources, store: ContractS
     else if (month < currentMonth) forecast = { status: "pastMonth", seconds: null };
     else if (sources.readForecast) forecast = await sources.readForecast(clientId, month).catch(() => ({ status: "unavailable", seconds: null } as const));
     else forecast = trend?.forecasts.get(clientId) ?? { status: "preparing", seconds: null };
-    // Per-project forecasts come from the same apportioned trend as the client total. Only a
+    // Per-project forecasts come from the same weekday estimates as the client total. Only a
     // current-month trend has them; other months and failed reads omit the field.
     const projects = trend && work.status === "available" ? trend.projectForecasts.get(clientId) ?? [] : undefined;
     if (forecast.status === "preparing" && projects?.length && records?.unavailableClientIds?.some(id => !clientIds || clientIds.has(id))) {

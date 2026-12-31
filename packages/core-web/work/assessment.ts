@@ -29,6 +29,9 @@ export function forecastGuidance(client: ClientWork) {
     return "予測に使う実績を取得できません。接続設定を確認して再試行してください。";
   }
   if (client.forecast.status !== "preparing") return null;
+  if (client.forecast.reason === "membershipHistory") {
+    return "履歴のある案件で、現在または今後の所属に使える実績がありません。「案件の所属」で取引先と適用日を確認してください。";
+  }
   if (client.projectForecasts?.length === 0) return "所属が確定した案件がありません。「案件の所属」で取引先と適用日を確認してください。";
   // Only the current month has forecasts of its projects.
   if (!client.projectForecasts) return "見込みは、対象の月になり、前日までの記録がそろうと表示します。";

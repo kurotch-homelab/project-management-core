@@ -57,6 +57,11 @@ test("January forecasts use December work on newly confirmed projects without mo
   assert.deepEqual(a.forecastSample, { method: "weekday", from: "2025-12-18", through: "2025-12-31" });
   assert.deepEqual(b.projectForecasts, []);
   assert.equal(b.forecast.status, "preparing");
+  const grant = new Set(["a"]);
+  const limited = await monthlyContracts(source, store, "2026-01", grant);
+  const visibleOnly = { ...source, async readRecords() { return { projects, entries: entries.slice(-1) }; } };
+  assert.deepEqual(limited, await monthlyContracts(visibleOnly, store, "2026-01", grant));
+  assert.deepEqual(limited.clients[0].forecast, { status: "preparing", seconds: null, differenceSeconds: null });
   const short = await monthlyContracts({ ...source, context: { ...context, asOf: "2026-01-03T03:00:00Z" },
     async readRecords() { return { projects, entries: [entries.at(-1)!] }; } }, store, "2026-01");
   assert.deepEqual(short.clients[0].forecastSample, { method: "completedDays", from: "2026-01-01", through: "2026-01-02" });

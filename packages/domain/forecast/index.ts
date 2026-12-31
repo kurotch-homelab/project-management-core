@@ -40,7 +40,7 @@ interface Project {
   projectId: string | null;
   periods: { start: number; end: number }[];
   actual: bigint;
-  weight: bigint;
+  excludedHistory: boolean;
   observed: bigint[];
   todayActual: bigint;
   remaining: bigint | null;
@@ -62,27 +62,21 @@ function seconds(value: bigint): number {
   return Number(value);
 }
 
-// The rows arrive in stable ID order. Largest remainders assign the last whole
-// seconds, even for weights whose product with the budget exceeds Number precision.
-function allocate(budget: bigint, projects: Project[]) {
-  const totalWeight = projects.reduce((sum, project) => sum + project.weight, 0n);
-  if (totalWeight === 0n) {
-    for (const project of projects) project.remaining = null;
-    return;
+// Round the sum of the exact month-end remainders once. Give the leftover seconds
+// to the largest fractions, breaking ties by the stable client/project order.
+function roundEstimates(projects: Project[], divisor: bigint) {
+  const fractions: { project: Project; fraction: bigint }[] = [];
+  let sum = 0n;
+  for (const project of projects) {
+    if (project.remaining === null) continue;
+    const fraction = project.remaining % divisor;
+    project.remaining /= divisor;
+    if (fraction > 0n) fractions.push({ project, fraction });
+    sum += fraction;
   }
-  let left = budget;
-  const shares = projects.map(project => {
-    const product = budget * project.weight;
-    const share = product / totalWeight;
-    left -= share;
-    return { project, share, remainder: product % totalWeight };
-  });
-  shares.sort((a, b) => a.remainder === b.remainder ? 0 : a.remainder > b.remainder ? -1 : 1);
-  for (const { project, share } of shares) {
-    const extra = left > 0n ? 1n : 0n;
-    if (project.remaining !== null) project.remaining += share + extra;
-    left -= extra;
-  }
+  const extra = Number((sum + divisor / 2n) / divisor);
+  fractions.sort((a, b) => Number(b.fraction - a.fraction));
+  for (const { project } of fractions.slice(0, extra)) project.remaining! += 1n;
 }
 
 function balance(rows: readonly Project[], available: boolean, pastMonth: boolean): Balance {
@@ -90,6 +84,9 @@ function balance(rows: readonly Project[], available: boolean, pastMonth: boolea
   const actual = rows.reduce((sum, row) => sum + row.actual, 0n);
   const actualSeconds = seconds(actual);
   if (pastMonth) return { actualSeconds, forecast: { status: "pastMonth", seconds: null } };
+  if (rows.some(row => row.excludedHistory)) {
+    return { actualSeconds, forecast: { status: "preparing", seconds: null, reason: "membershipHistory" } };
+  }
   let estimate = actual;
   for (const row of rows) {
     if (row.remaining === null) return { actualSeconds, forecast: { status: "preparing", seconds: null } };
@@ -123,7 +120,7 @@ export function forecastMonth(input: ForecastInput) {
     const key = JSON.stringify([clientId, projectId]);
     let row = byId.get(key);
     if (!row) {
-      row = { clientId, projectId, periods: [], actual: 0n, weight: 0n, remaining: 0n,
+      row = { clientId, projectId, periods: [], actual: 0n, excludedHistory: false, remaining: 0n,
         observed: Array<bigint>(weekdays ? 7 : 1).fill(0n), todayActual: 0n };
       byId.set(key, row);
     }
@@ -146,6 +143,7 @@ export function forecastMonth(input: ForecastInput) {
       current.set(project.projectId, current.has(project.projectId) ? null : project);
     }
   }
+  const sampledProjects = new Set<string>();
   for (const row of input.breakdown ?? []) {
     if (unavailableClients.has(row.clientId)) continue;
     const day = calendarDay(row.date);
@@ -154,46 +152,31 @@ export function forecastMonth(input: ForecastInput) {
     const amount = BigInt(row.seconds);
     if (day >= monthStart && day < monthEnd) projectFor(row.clientId, row.projectId).actual += amount;
     if (row.projectId === null || day < sampleStart) continue;
+    if (day < today && amount > 0n) sampledProjects.add(row.projectId);
     const project = row.clientId === null ? current.get(row.projectId) : byId.get(JSON.stringify([row.clientId, row.projectId]));
     if (!project || (row.clientId === null && !project.periods.some(p => day < p.start && p.start <= today && today < p.end))) continue;
     if (day === today) project.todayActual += amount;
     else {
       project.observed[bucket(day)] += amount;
-      project.weight += amount;
     }
   }
 
   const projects = [...byId.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row]) => row);
-  // Pool days with identical eligible projects before apportioning. This also
-  // keeps equal shares fair when several individual days each have few seconds.
-  const pools = new Map<string, { projects: Project[]; budget: bigint }>();
-  // Carry fractional seconds forward so the eligible days round once in total.
-  let carry = divisor / 2n;
-  if (input.breakdown !== null) {
+  for (const project of projects) {
+    const excluded = project.projectId !== null && sampledProjects.has(project.projectId) &&
+      project.observed.every(value => value === 0n);
     for (let day = today; day < monthEnd; day++) {
-      if (absent.has(day)) continue;
-      const active = projects.filter(row => row.periods.some(p => p.start <= day && day < p.end));
-      if (active.length === 0) continue;
-      // Both the daily pace and the split use shared history. A partial retrieval
-      // cannot establish the remainder for any project eligible on this day.
-      if (!complete || divisor === 0n) {
-        for (const project of active) project.remaining = null;
-        continue;
+      if (absent.has(day) || !project.periods.some(p => p.start <= day && day < p.end)) continue;
+      if (!complete || divisor === 0n || excluded) {
+        project.excludedHistory = complete && excluded;
+        project.remaining = null;
+        break;
       }
-      const expected = active.reduce((sum, p) => sum + p.observed[bucket(day)] -
-        (day === today ? p.todayActual * divisor : 0n), 0n);
-      if (expected <= 0n) continue;
-      carry += expected;
-      const budget = carry / divisor;
-      carry %= divisor;
-      if (budget === 0n) continue;
-      const key = JSON.stringify(active.map(row => [row.clientId, row.projectId]));
-      const pool = pools.get(key) ?? { projects: active, budget: 0n };
-      pool.budget += budget;
-      pools.set(key, pool);
+      const expected = project.observed[bucket(day)] - (day === today ? project.todayActual * divisor : 0n);
+      if (expected > 0n) project.remaining! += expected;
     }
   }
-  for (const pool of pools.values()) allocate(pool.budget, pool.projects);
+  if (divisor > 0n) roundEstimates(projects, divisor);
 
   const clientBalance = (id: string | null, rows: Project[]) =>
     balance(rows, input.breakdown !== null && !unavailableClients.has(id), pastMonth);
