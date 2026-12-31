@@ -14,7 +14,7 @@ interface Target extends Interval { period: Period }
 interface Session {
   context: TimeContext;
   directory: ProjectDirectory;
-  entries: readonly TimeEntry[];
+  entries: readonly (TimeEntry & { otherMember?: true })[];
   activity: ScopedActivity;
   issuer: string;
   subject: string;
@@ -69,7 +69,7 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
 
   function matchesReceipt(s: Session, selected: Interval, entryId: string, projectId: string, clientId: string, version: number) {
     return assignments(s, selected).some(p => p.id === projectId && p.clientId === clientId && p.version === version) &&
-      s.entries.some(row => row.id === entryId && row.memberId === s.context.memberId && row.projectId === projectId &&
+      s.entries.some(row => row.id === entryId && !row.otherMember && row.memberId === s.context.memberId && row.projectId === projectId &&
         row.start === selected.start && row.end === selected.end && row.kind === "work" && row.billable === true);
   }
 

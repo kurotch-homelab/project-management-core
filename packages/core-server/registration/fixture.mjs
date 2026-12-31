@@ -42,8 +42,9 @@ export async function registrationFixture(t) {
   t.after(() => new Promise(resolve => { receiver.close(resolve); receiver.closeAllConnections(); }));
   const mock = mockReceiver(receiver.address().port);
   let app;
-  function restart(enabled) {
-    app = createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, undefined, enabled ? mock : undefined);
+  function restart(enabled, entryScope) {
+    upstream.organizationEntries = entryScope === "organization";
+    app = createApp({ ...env, CONTRACT_DATABASE_URL: url.href, SOLIDTIME_ENTRY_SCOPE: entryScope }, undefined, undefined, enabled ? mock : undefined);
   }
   restart(false);
   const localHandler = getRequestListener(req => app.fetch(req));

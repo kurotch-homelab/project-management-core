@@ -6,6 +6,7 @@ import { isAbsolute } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
 import { ownerFixture, clientId, projectId, organization, otherOrganization } from "../test/owner-fixture.ts";
+import { ownerHttp } from "../test/owner-http.mjs";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
@@ -165,8 +166,8 @@ test("the ordinary owner routes save contracts under the selected membership in 
   assert.ok(isAbsolute(process.env.PGHOST));
   const database = new URL("postgresql://summary_demo@localhost/summary_demo");
   database.searchParams.set("host", process.env.PGHOST);
-  const app = createApp({ ...env, CONTRACT_DATABASE_URL: database.href });
-  web.on("request", getRequestListener(app.fetch));
+  let app = createApp({ ...env, CONTRACT_DATABASE_URL: database.href });
+  web.on("request", getRequestListener(request => app.fetch(request)));
 
   const post = { method: "POST", headers: { Origin: origin }, redirect: "manual" };
   const start = await fetch(origin + "/auth/login", post);
@@ -249,4 +250,15 @@ test("the ordinary owner routes save contracts under the selected membership in 
   assert.equal((await directory()).projects[0].version, 1);
   assert.equal((await fetch(origin + "/auth/logout", { method: "POST", headers })).status, 204);
   assert.equal((await fetch(url, { headers })).status, 401);
+
+  // Switch the trusted read scope and reuse the saved selection, history and contract.
+  upstream.organizationEntries = true;
+  upstream.entries.push({ ...upstream.entries[0], id: crypto.randomUUID(), user_id: crypto.randomUUID() });
+  app = createApp({ ...env, CONTRACT_DATABASE_URL: database.href, SOLIDTIME_ENTRY_SCOPE: "organization" });
+  const owner = ownerHttp(origin);
+  await owner.login();
+  const expanded = await (await owner.request("/v1/monthly-contracts?month=2025-12&entryScope=member")).json();
+  assert.deepEqual(expanded.clients[0].contract, monthly.clients[0].contract);
+  assert.equal(expanded.clients[0].actual.seconds, 120);
+  assert.deepEqual((await (await owner.request("/v1/projects")).json()).scope, first.scope);
 });
