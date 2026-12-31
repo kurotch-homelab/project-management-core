@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import { connectionSettings } from "../auth/connection.ts";
 import { organization, ownerFixture } from "./owner-fixture.ts";
@@ -62,6 +63,23 @@ test("a host-supplied solidtime token is read for every operation", async t => {
   assert.equal(failed.status, 503);
   assert.ok(!(await failed.text()).includes(SOLIDTIME_TOKEN));
   assert.equal(upstream.reads.length, reads);
+});
+
+test("entry scope comes from trusted configuration and preserves the saved connection", async t => {
+  const { env } = await ownerFixture(t);
+  await writeFile(env.SOLIDTIME_SELECTION_FILE, JSON.stringify(organization));
+  const defaultConnection = await connectionSettings(env).selectedConnection();
+  assert.equal(defaultConnection?.entryScope, "member");
+  for (const entryScope of ["member", "organization"]) {
+    const connection = await connectionSettings({ ...env, SOLIDTIME_ENTRY_SCOPE: entryScope }).selectedConnection();
+    assert.deepEqual(connection && [connection.entryScope, connection.connectionId, connection.organizationId],
+      [entryScope, defaultConnection?.connectionId, organization]);
+  }
+  for (const invalid of ["", "Organization", "all"]) {
+    const settings = connectionSettings({ ...env, SOLIDTIME_ENTRY_SCOPE: invalid });
+    assert.equal(await settings.selectedConnection(), null);
+    assert.deepEqual((await settings.status()).selection.organizations, []);
+  }
 });
 
 test("exactly one solidtime credential source is accepted", async t => {

@@ -1,0 +1,5 @@
+.shown-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.report-job { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.report-job > :last-child:not(:first-child) { margin-inline-start: auto; }
+.report-jobs { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.report-jobs > li + li { padding-block-start: 12px; border-block-start: 1px solid #8c8c94; }

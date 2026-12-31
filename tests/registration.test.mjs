@@ -72,7 +72,7 @@ test("keyboard confirmation, a second tab and restored pending state", { timeout
   await restart();
   await login();
   await first.goto(f.origin);
-  await first.getByText(/保留・再送停止/).waitFor();
+  await first.getByText(/架空A社 · Example project A（保留・再送停止）/).waitFor();
   await first.getByRole("button", { name: /^今日の未登録 / }).press("Enter");
   await first.getByRole("button", { name: /18:00:05の候補/ }).press("Enter");
   await first.getByText("結果は保留です。再送を停止しました。").waitFor();

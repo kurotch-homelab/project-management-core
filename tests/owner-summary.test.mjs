@@ -7,6 +7,7 @@ import { checkMonthRefresh } from "./owner-month-refresh.mjs";
 import { checkSaveReturn } from "./owner-save-return.mjs";
 import { checkOwnerSaveScope } from "./owner-save-scope.mjs";
 import { checkOwnerDraft } from "./owner-contract-draft.mjs";
+import { chooseOption, logout, noOrganization, openPage, organizationSelect } from "./controls.mjs";
 import { foreground, holdResponse } from "./foreground.mjs";
 import { serveOwner } from "./owner-server.mjs";
 
@@ -67,7 +68,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   }
   await denied();
   await page.goto(origin);
-  await page.getByRole("link", { name: "接続設定" }).press("Enter");
+  await openPage(page, "接続");
   const login = page.getByRole("button", { name: "ログイン", exact: true });
   upstream.subject = "example-other";
   await login.press("Enter");
@@ -75,10 +76,9 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await denied();
   upstream.subject = env.OIDC_OWNER_SUBJECT;
   await login.press("Enter");
-  const choices = page.getByRole("combobox", { name: "接続する組織" });
-  await choices.selectOption(organization);
+  await chooseOption(organizationSelect(page), organization);
   await page.getByRole("button", { name: "保存", exact: true }).press("Enter");
-  await page.getByText("接続設定を保存しました。").waitFor();
+  await page.getByText("組織の選択を保存しました。").waitFor();
   assert.equal((await context.request.post(origin + "/v1/device-events", { data: {} })).status(), 401);
   const directory = await (await get("/v1/projects")).json();
   for (const [version, from, target] of [
@@ -92,7 +92,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   assert.deepEqual(periods.month.candidates, { status: "unconnected", seconds: null });
   const previous = await (await get(contracts + "?month=2025-11")).json();
   assert.deepEqual(previous.clients.map(c => [c.actual.seconds, c.forecast.status]), [[1, "pastMonth"], [0, "pastMonth"]]);
-  await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
+  await openPage(page, "ホーム");
   const actual = page.getByRole("button", { name: "今月の実績 2h14秒", exact: true });
   await actual.waitFor();
   const cdp = await context.newCDPSession(page);
@@ -110,6 +110,13 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await page.keyboard.press("Escape");
   assert.ok(await actual.evaluate(el => el === document.activeElement));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // The month holds two seconds before the project's membership resumed and seven seconds without a project.
+  async function checkPartial() {
+    await page.getByText("所属が未確定の案件が 1 件あります（2秒 分が取引先別に入っていません）。").waitFor();
+    await page.getByText("案件のない時間記録が 7秒 分あります。", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "案件の所属を確認" }).getAttribute("href"), "/?view=projects");
+  }
+  await checkPartial();
   const homeRow = page.getByRole("button", { name: "取引先サンプルの案件内訳" });
   await homeRow.press("Enter");
   const detail = page.getByRole("dialog", { name: "取引先サンプル · 2025-12 の内訳" });
@@ -159,6 +166,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   }
   await page.getByRole("link", { name: "要調整を開く" }).press("Enter");
   const workRow = page.getByRole("button", { name: "取引先サンプルの内訳" });
+  await checkPartial();
   await workRow.press("Enter");
   await edit.press("Enter");
   await limit.fill("3");
@@ -214,13 +222,13 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await page.keyboard.press("Escape");
   await limit.waitFor({ state: "detached" });
   await page.keyboard.press("Escape");
-  await page.getByRole("link", { name: "ホームに戻る" }).press("Enter");
+  await openPage(page, "ホーム");
   await homeRow.waitFor();
 
   async function choose(id) {
-    await peer.getByRole("combobox", { name: "接続する組織" }).selectOption(id);
+    await chooseOption(organizationSelect(peer), id || noOrganization);
     await peer.getByRole("button", { name: "保存", exact: true }).press("Enter");
-    await peer.getByText("接続設定を保存しました。").waitFor();
+    await peer.getByText("組織の選択を保存しました。").waitFor();
   }
   await openDraft(homeRow);
   const delayed = await holdResponse(page, origin + "/v1/time-summary?include=candidates", "GET");
@@ -237,7 +245,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   assert.equal((await put(contracts, clients[1].contract, { [tokenName]: read.headers()[tokenName.toLowerCase()] })).status(), 409);
   await openDraft(homeRow);
   await choose("");
-  await page.getByText(/solidtime は未接続です/).waitFor();
+  await page.getByText("時間記録の組織を選んでいません").waitFor();
   assert.equal(await homeRow.count(), 0);
   await assertNoDraft();
   await choose(organization);
@@ -282,7 +290,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   upstream.user = expectedUser;
   await retry.press("Enter");
   await openDraft(homeRow);
-  await peer.getByRole("button", { name: "ログアウト" }).press("Enter");
+  await logout(peer).press("Enter");
   await page.getByText(/本人確認のためログインしてください/).waitFor();
   await denied();
   await assertNoDraft();

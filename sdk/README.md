@@ -28,6 +28,30 @@ npm start
 
 IdP でこのアプリへの割当を必須にする場合は、SDK のサーバーに `OIDC_ACCESS_MODE=provider-assigned` を設定し、`OIDC_OWNER_SUBJECT` を省略します。割当済みの利用者は接続前の設定と拡張 0 件の一覧を確認できます。[認証設定と利用できる操作](../packages/core-server/auth/README.md#idp-で利用者を割り当てる場合)
 
+## ページ・接続・お知らせを追加する
+
+イメージの `apps/web/src/extensions.ts` だけを差し替えてビルドします。型と画面の枠は `@project-management/core-web/shell` にあります。初期状態の一覧は空です。
+
+```ts
+import type { WebExtensions } from "@project-management/core-web/shell";
+
+export const extensions: WebExtensions = {
+  pages: [{ id: "example-page", section: "reports", title: "例のページ", load: () => import("./ExamplePage") }],
+  connections: [{ id: "example-service", title: "例のサービス", load: () => import("./ExampleService") }],
+  banners: [{ id: "example-notice", load: () => import("./ExampleNotice") }],
+  hiddenPages: ["mcp"],
+  demo: false,
+};
+```
+
+- 各ファイルは部品を `default` で公開します。ページと接続は `{ setUnsaved(dirty: boolean): void }` を受け取り、未保存の入力があるあいだ `true` を渡します。
+- ページは `/?view=<id>` で開きます。`section` は `work`、`clients`、`billing`、`reports`、`settings` のどれかです。ページは `ContentLayout` と `Header variant="h1"` を描き、接続は枠と見出しを除いた中身だけを描きます。お知らせは何も表示しないとき `null` を返せます。
+- `id` は英小文字で始まる 40 文字以内の英小文字・数字・ハイフンです。本体のページ、`settings`、追加したほかの項目と重複できません。不正な ID と重複は、画面に原因を表示して停止します。
+- `hiddenPages` のページはメニュー、アドレス、本体内のリンクから外れます。`home` は隠せません。`demo: false` でデモのリンクとアドレスを外します。
+- 同一オリジンの `/?view=...` へのリンクは、枠が再読み込みなしで開きます。`@project-management/core-web/states` の `Loading`、`EmptyState`、`SignedOut` を使うと、本体と同じ状態表示になります。
+
+枠と画面の決まりは[画面設計](https://github.com/kurotch-homelab/project-management-core/blob/main/docs/project-management/DESIGN.md#共通の枠)を参照してください。
+
 ## 非発行の検証
 
 一般ユーザーの使い捨て Linux 環境に Python 3.9 以降、Skopeo、OpenSSL、PostgreSQL のサーバー・クライアントツール、指定の Node・npm、Chromium とその共有ライブラリを用意します。検証するコミットのクリーンなチェックアウトで実行します。
@@ -38,7 +62,7 @@ npx --no-install playwright-core install --only-shell chromium
 sh sdk/verify.sh /tmp/core-sdk.tar
 ```
 
-インストール済みブラウザーの実行パスは `CHROMIUM_PATH` に指定できます。検証はイメージの全層、OCI 記述子、パッケージ内部を公開ファイル一覧とビルド入力に照合します。ソースマップと埋め込みソースを拒否し、削除前の層やアーカイブ内に架空ファイルを置いた対照試験も行います。検査した層を空ディレクトリに展開し、ローカルパッケージの解決先を確認してから Web とサーバーをビルドします。実際のループバック HTTP とブラウザーで通常のホーム、認証前の応答、模擬ログイン後の空の拡張一覧、未定義 API、表示失敗からの再確認を試します。梱包した SQL を空の一時 PostgreSQL に適用し、模擬ログイン後に合成端末からの同期、端末別の遅延、重複をまとめた候補の表示と閲覧時の書き込み 0 件も確認します。テスト用ドライバーは OCI の外で実行します。
+インストール済みブラウザーの実行パスは `CHROMIUM_PATH` に指定できます。検証はイメージの全層、OCI 記述子、パッケージ内部を公開ファイル一覧とビルド入力に照合します。ソースマップと埋め込みソースを拒否し、削除前の層やアーカイブ内に架空ファイルを置いた対照試験も行います。検査した層を空ディレクトリに展開し、ローカルパッケージの解決先を確認してから Web とサーバーをビルドします。実際のループバック HTTP とブラウザーで通常のホーム、認証前の応答、模擬ログイン後の空の拡張一覧、未定義 API、表示失敗からの再確認を試します。続けて `extensions.ts` を合成のページ、接続、お知らせに差し替えて再ビルドし、メニュー、移動、未保存の確認、非表示のページを確認します。梱包した SQL を空の一時 PostgreSQL に適用し、模擬ログイン後に合成端末からの同期、端末別の遅延、重複をまとめた候補の表示と閲覧時の書き込み 0 件も確認します。テスト用ドライバーは OCI の外で実行します。
 
 ## 正式リリース
 

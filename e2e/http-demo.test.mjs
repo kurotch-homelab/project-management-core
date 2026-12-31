@@ -9,6 +9,7 @@ import states from "../spec/v1/examples/contracts/states.json" with { type: "jso
 import update from "../spec/v1/examples/contracts/update.json" with { type: "json" };
 import saved from "../spec/v1/examples/contracts/saved.json" with { type: "json" };
 import { button, company, dialog } from "../tests/work-contracts.mjs";
+import { openPage } from "../tests/controls.mjs";
 import { checkProjectHistory } from "../tests/project-history.mjs";
 
 const summaryPath = "/v1/time-summary";
@@ -54,7 +55,7 @@ async function checkJapaneseFont(page) {
     await session.send("DOM.enable");
     await session.send("CSS.enable");
     const { root } = await session.send("DOM.getDocument");
-    const { nodeId } = await session.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".app-header" });
+    const { nodeId } = await session.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".home-period h3" });
     const { fonts } = await session.send("CSS.getPlatformFontsForNode", { nodeId });
     const japanese = fonts.find(font => font.glyphCount > 0 && families.includes(font.familyName));
     assert.ok(japanese, "the Japanese heading uses an installed Japanese font");
@@ -94,11 +95,11 @@ test(`HTTP contract demo at ${width}px (${colorScheme})`, { timeout: 90_000 }, a
   assert.equal(page.url(), origin + "/demo");
   const [projectRead] = await Promise.all([
     page.waitForResponse(origin + "/v1/projects"),
-    page.getByRole("link", { name: "案件の所属を開く" }).press("Enter"),
+    openPage(page, "案件の所属"),
   ]);
   assert.equal(projectRead.status(), 503);
   await page.getByText("案件の読み取り元が未接続です。").waitFor();
-  await home(page, origin, () => page.getByRole("link", { name: "ホームへ戻る" }).click(), december);
+  await home(page, origin, () => openPage(page, "ホーム"), december);
   assert.equal(page.url(), origin + "/demo");
   const font = await checkJapaneseFont(page);
   t.diagnostic(`Chromium ${browser.version()}${font ? ", " + font : ""}`);
@@ -146,7 +147,7 @@ test(`HTTP contract demo at ${width}px (${colorScheme})`, { timeout: 90_000 }, a
     contract: saved, neededToMinimumSeconds: 9 * 3600,
     forecast: { status: "within", seconds: 37 * 3600, differenceSeconds: 0 },
   });
-  await home(page, origin, () => page.getByRole("link", { name: "ホームに戻る" }).click(), after);
+  await home(page, origin, () => openPage(page, "ホーム"), after);
   await home(page, origin, () => page.reload(), after);
   const fresh = await (await contextFor(browser, t, origin)).newPage();
   await home(fresh, origin, () => fresh.goto(origin + "/demo"), after);
@@ -231,12 +232,12 @@ test(`the projects demo and HTTP contract demo keep their own navigation at ${wi
   await button(page, "今月の実績 120h").waitFor();
   const [directory] = await Promise.all([
     page.waitForResponse(origin + "/v1/projects"),
-    page.getByRole("link", { name: "案件の所属を開く" }).press("Enter"),
+    openPage(page, "案件の所属"),
   ]);
   assert.equal(directory.status(), 200);
-  await page.getByText("2025-12-20 から 終了日なし　B社（b）", { exact: true }).waitFor();
-  await page.getByRole("link", { name: "ホームへ戻る" }).press("Enter");
+  await page.getByText("2025-12-20 から 終了日なし　B社", { exact: true }).waitFor();
+  await openPage(page, "ホーム");
   await button(page, "今月の実績 120h").waitFor();
   assert.equal(page.url(), origin + "/demo");
-  assert.equal(await page.getByRole("link", { name: "接続設定" }).count(), 0);
+  assert.equal(await page.getByRole("link", { name: "接続" }).count(), 0);
 });

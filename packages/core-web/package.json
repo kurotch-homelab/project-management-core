@@ -1,6 +1,6 @@
 {
   "name": "@project-management/core-web",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -11,16 +11,21 @@
     "./work": "./work/index.ts",
     "./extensions": "./settings/ClientExtensions.tsx",
     "./mcp": "./settings/McpSettings.tsx",
+    "./mail": "./settings/MailSettings.tsx",
     "./settings": "./settings/Settings.tsx",
+    "./shell": "./shell/index.ts",
+    "./states": "./src/states.tsx",
     "./projects": "./projects/ProjectDirectory.tsx"
   },
   "dependencies": {
     "@cloudscape-design/components": "3.0.1442",
-    "@project-management/core-server": "0.6.0",
-    "@project-management/domain": "0.6.0",
-    "react": "19.3.1"
+    "@project-management/core-server": "0.7.0",
+    "@project-management/domain": "0.7.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@types/react": "19.3.4"
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0"
   }
 }

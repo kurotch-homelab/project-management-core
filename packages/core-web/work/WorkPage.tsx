@@ -3,9 +3,15 @@ import Alert from "@cloudscape-design/components/alert";
 import Button, { type ButtonProps } from "@cloudscape-design/components/button";
 import Checkbox from "@cloudscape-design/components/checkbox";
 import Container from "@cloudscape-design/components/container";
+import ContentLayout from "@cloudscape-design/components/content-layout";
+import DatePicker from "@cloudscape-design/components/date-picker";
+import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import { useSite } from "../shell/context";
 import { DetailPanel } from "../src/DetailPanel";
+import { EmptyState } from "../src/states";
+import { UnconfirmedNotice } from "./UnconfirmedNotice";
 import { duration } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
 import { adjustmentFilter, assessmentLabel, isUndetermined } from "./assessment";
@@ -143,6 +149,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
   const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
   const visible = filtered?.visible ?? data?.clients;
   const client = data?.clients.find((item) => item.contract.clientId === selected);
+  const unconfirmed = source.unconfirmed?.(month);
   return (
     <Container header={<h2 className="work-heading" ref={heading} tabIndex={-1}>クライアント別の稼働</h2>}>
       {notice && <p role="status">{notice}</p>}
@@ -152,9 +159,10 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
       {filtered && filtered.undetermined > 0 && <p role="status">
         要調整 {filtered.adjustments}社 · 判定不能 {filtered.undetermined}社
       </p>}
+      {data && unconfirmed && <UnconfirmedNotice unconfirmed={unconfirmed} month={month} />}
       {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
-        : !data.clients.length ? <p>この月のデータはありません。</p>
-        : !visible?.length ? <p>要調整のクライアントはありません。</p>
+        : !data.clients.length ? <EmptyState title="この月のデータはありません。">別の対象月を選んでください。</EmptyState>
+        : !visible?.length ? <EmptyState title="要調整のクライアントはありません。">「要調整」を外すと、すべての取引先が並びます。</EmptyState>
         : <ul className="home-list">{visible.map((item) => (
           <li key={item.contract.clientId} className="work-row">
             <div className="work-row-head">
@@ -181,7 +189,9 @@ export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo
   source: WorkSource; initialMonth: string; initialAdjustOnly?: boolean; demo?: "normal" | "states" | "http";
 }) {
   const [month, setMonth] = useState(initialMonth);
+  const [enteredMonth, setEnteredMonth] = useState(initialMonth);
   const [adjustOnly, setAdjustOnly] = useState(initialAdjustOnly);
+  const sampleHref = useSite().href("work", demo === "normal" ? { sample: "states" } : undefined);
   function updateFilter(nextMonth: string, nextAdjustOnly: boolean) {
     setMonth(nextMonth);
     setAdjustOnly(nextAdjustOnly);
@@ -190,23 +200,26 @@ export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo
       url.searchParams.set("month", nextMonth);
       if (nextAdjustOnly) url.searchParams.set("filter", "adjust");
       else url.searchParams.delete("filter");
-      history.replaceState(null, "", url);
+      history.replaceState(history.state, "", url);
     }
   }
 
   return (
-    <section className="home-dashboard work-dashboard">
-      <Header variant="h1" description={demo === "http" ? "デモ · 契約の変更は一時データベースに保存します。" : demo && "デモ · 架空の実績と見込みを表示します。契約の変更はこのブラウザーに保存します。"}
-        actions={<Button href={demo === "http" ? "/demo" : demo ? "?demo" : "/"}>ホームに戻る</Button>}>稼働一覧</Header>
+    <div className="home-dashboard work-dashboard"><ContentLayout header={
+      <Header variant="h1" description={demo === "http" ? "デモ · 契約の変更は一時データベースに保存します。" : demo && "デモ · 架空の実績と見込みを表示します。契約の変更はこのブラウザーに保存します。"}>稼働一覧</Header>}><div className="home-stack">
       <div className="work-toolbar">
-        <label className="work-control">対象月<input type="month" required value={month}
-          onChange={(event) => { if (event.target.validity.valid) updateFilter(event.target.value, adjustOnly); }} /></label>
+        <FormField label="対象月" controlId="work-month">
+          <DatePicker controlId="work-month" granularity="month" format="iso" inputFormat="iso" value={enteredMonth} onChange={({ detail }) => {
+            setEnteredMonth(detail.value);
+            if (/^\d{4}-(0[1-9]|1[0-2])$/.test(detail.value)) updateFilter(detail.value, adjustOnly);
+          }} />
+        </FormField>
         <Checkbox checked={adjustOnly} onChange={({ detail }) => updateFilter(month, detail.checked)}>要調整</Checkbox>
       </div>
       <MonthList key={month} month={month} adjustOnly={adjustOnly} source={source} />
-      {(demo === "states" || demo === "normal") && <div><Button href={demo === "states" ? "?demo&view=work" : "?demo&view=work&sample=states"}>
+      {(demo === "states" || demo === "normal") && sampleHref && <div><Button href={sampleHref}>
         {demo === "states" ? "通常のデモに戻る" : "予測準備中・取得失敗のデモを見る"}
       </Button></div>}
-    </section>
+    </div></ContentLayout></div>
   );
 }

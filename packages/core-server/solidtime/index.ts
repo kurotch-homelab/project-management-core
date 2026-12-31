@@ -1,8 +1,11 @@
+type EntryScope = "member" | "organization";
+
 interface SolidtimeConnection {
   /** Trusted server-side configuration, including the /api/v1 prefix. */
   apiBaseUrl: string;
   organizationId: string;
   expectedUserId?: string;
+  entryScope?: EntryScope;
   token: string;
   /** Told when the endpoint answers 401 to this token. */
   rejected?: () => void;
@@ -33,7 +36,7 @@ function instant(value: unknown): string {
   return value;
 }
 
-function makeReader({ apiBaseUrl, token, rejected }: SolidtimeConnection): Read {
+function makeReader({ apiBaseUrl, token, rejected, entryScope = "member" }: SolidtimeConnection): Read {
   let base: URL;
   try {
     base = new URL(apiBaseUrl);
@@ -42,7 +45,7 @@ function makeReader({ apiBaseUrl, token, rejected }: SolidtimeConnection): Read 
   }
   const loopback = base.hostname === "127.0.0.1" || base.hostname === "[::1]";
   if ((base.protocol !== "https:" && !(base.protocol === "http:" && loopback)) ||
-      base.username || base.password || base.search || base.hash ||
+      base.username || base.password || base.search || base.hash || (entryScope !== "member" && entryScope !== "organization") ||
       typeof token !== "string" || !/^[A-Za-z0-9._~+/-]+=*$/.test(token)) {
     throw new Error("Invalid solidtime connection");
   }
@@ -87,9 +90,12 @@ function project(row: Row) {
   };
 }
 
-function entry(row: Row, organizationId: string, userId: string, memberId: string) {
-  requireResponse(id(row.organization_id) === organizationId && id(row.user_id) === userId);
-  requireResponse(row.member_id === undefined || id(row.member_id) === memberId);
+function entry(row: Row, organizationId: string, userId: string, memberId: string, scope: EntryScope = "member") {
+  requireResponse(id(row.organization_id) === organizationId);
+  const rowUser = id(row.user_id);
+  const rowMember = row.member_id === undefined ? undefined : id(row.member_id);
+  const own = rowUser === userId && (rowMember === undefined || rowMember === memberId);
+  requireResponse(scope === "organization" || own);
   requireResponse(row.type === "work" || row.type === "break");
   const billable = row.billable ?? null;
   requireResponse(billable === null || typeof billable === "boolean");
@@ -97,28 +103,30 @@ function entry(row: Row, organizationId: string, userId: string, memberId: strin
   const end = row.end === null ? null : instant(row.end);
   requireResponse(end === null || start <= end);
   return {
+    // Normalize for aggregation, but preserve authorship for registration read-back.
+    ...(own ? {} : { otherMember: true as const }),
     id: id(row.id), memberId, projectId: row.project_id === null ? null : id(row.project_id),
     kind: row.type, start, end, billable,
   } as const;
 }
 
 async function readCollection<T extends { id: string }>(
-  read: Read, path: string, decode: (row: Row) => T, memberId?: string,
+  read: Read, path: string, decode: (row: Row) => T, entryFilter?: Record<string, string>,
 ): Promise<T[]> {
   const rows = new Map<string, T>();
   let total: number | undefined;
   let pageSize: number | undefined;
   for (let page = 1; ; page++) {
-    const query: Record<string, string> = memberId === undefined
+    const query: Record<string, string> = entryFilter === undefined
       ? { page: String(page), archived: "all" }
-      : { offset: String(rows.size), limit: "100", member_id: memberId };
+      : { offset: String(rows.size), limit: "100", ...entryFilter };
     const { data, meta: metadata } = await read(path, query);
     const meta = object(metadata);
     requireResponse(Array.isArray(data) && typeof meta.total === "number" &&
       Number.isSafeInteger(meta.total) && meta.total >= 0);
     total ??= meta.total;
     requireResponse(meta.total === total);
-    if (memberId === undefined) {
+    if (entryFilter === undefined) {
       requireResponse(typeof meta.per_page === "number" && Number.isSafeInteger(meta.per_page) && meta.per_page > 0);
       pageSize ??= meta.per_page;
       requireResponse(meta.current_page === page && meta.per_page === pageSize &&
@@ -152,6 +160,14 @@ async function resolveIdentity(read: Read, selectedOrganization: string, expecte
   return { organizationId, userId, memberId };
 }
 
+function readTimeEntries<T extends { id: string }>(read: Read, identity: Awaited<ReturnType<typeof resolveIdentity>>,
+  scope: EntryScope | undefined, projectRow: (work: ReturnType<typeof entry>, row: Row) => T) {
+  const { organizationId, userId, memberId } = identity;
+  const filter: Record<string, string> = scope === "organization" ? {} : { member_id: memberId };
+  return readCollection(read, `organizations/${organizationId}/time-entries`,
+    row => projectRow(entry(row, organizationId, userId, memberId, scope), row), filter);
+}
+
 /** Check the credential and membership without reading any work records. */
 export async function checkSolidtimeMembership(connection: SolidtimeConnection) {
   const read = makeReader(connection);
@@ -173,8 +189,7 @@ async function loadCatalog(connection: SolidtimeConnection) {
   const projects = await readCollection(read, path + "projects", row => publicFields(project(row)));
   return {
     catalog: { ...identity, clients, projects },
-    readEntries: () => readCollection(read, path + "time-entries",
-      row => publicFields(entry(row, organizationId, userId, memberId)), memberId),
+    readEntries: () => readTimeEntries(read, identity, connection.entryScope, work => publicFields(work)),
   };
 }
 
@@ -182,7 +197,7 @@ export async function readSolidtimeCatalog(connection: SolidtimeConnection) {
   return (await loadCatalog(connection)).catalog;
 }
 
-/** Confirm this catalog's member before allowing a caller to read their records. */
+/** Confirm the owner's membership before reading entries within the configured scope. */
 export async function openSolidtimeRead(connection: SolidtimeConnection) {
   const { catalog, readEntries } = await loadCatalog(connection);
   return { catalog, async records() {
@@ -198,18 +213,16 @@ export async function openSolidtimeRead(connection: SolidtimeConnection) {
  */
 export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
   const read = makeReader(connection);
-  const { organizationId, userId, memberId } = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
-  const path = `organizations/${organizationId}/time-entries`;
-  const rows = await readCollection(read, path, row => {
-    const work = entry(row, organizationId, userId, memberId);
+  const identity = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
+  const rows = await readTimeEntries(read, identity, connection.entryScope, (work, row) => {
     const description = row.description ?? null;
     requireResponse(description === null || typeof description === "string");
     requireResponse(description === null || !description.includes(connection.token));
     return { ...work, description };
-  }, memberId);
+  });
   const materials = rows.filter(row => row.kind === "work" && row.billable === true && row.projectId !== null &&
     row.end !== null && row.start < row.end && typeof row.description === "string" && row.description.trim() !== "");
-  return { organizationId, userId, memberId, materials: materials.map(({ projectId, start, end, description }) =>
+  return { ...identity, materials: materials.map(({ projectId, start, end, description }) =>
     ({ projectId: projectId!, start, end: end!, text: description! })) };
 }
 

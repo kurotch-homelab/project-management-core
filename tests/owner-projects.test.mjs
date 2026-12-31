@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { Pool } from "pg";
 import { clientId, projectId, organization as a, otherOrganization as b } from "../packages/core-server/test/owner-fixture.ts";
+import { assertChosen, chooseOption, logout, organizationSelect } from "./controls.mjs";
 import { foreground, revalidate, holdResponse } from "./foreground.mjs";
 import { projectFixture } from "./owner-project-fixture.mjs";
 
@@ -144,6 +145,7 @@ test("foreground checks protect the open project list and preserve same-scope ke
       const page = await owner.context.newPage();
       await page.goto(origin + "/?view=projects");
       const url = origin + projects;
+      const project = name => page.getByText("Example project " + name, { exact: true }).first();
       const edit = page.getByRole("button", { name: /Example project A.*所属を編集/ });
       await edit.press("Enter");
       const date = page.getByLabel("適用日（Asia/Tokyo）");
@@ -166,12 +168,12 @@ test("foreground checks protect the open project list and preserve same-scope ke
       const held = await holdResponse(page, url, "GET");
       await foreground(page, "focus");
       assert.equal(await held.captured, 200);
-      assert.equal(await page.getByText("Example project A（" + projectId + "）", { exact: true }).first().isVisible(), false);
+      assert.equal(await project("A").first().isVisible(), false);
       await owner.settings.bringToFront();
       const settingsUrl = origin + "/v1/settings";
       assert.equal(await revalidate(owner.settings, "focus", settingsUrl), 200);
-      assert.equal(await owner.settings.getByRole("combobox").inputValue(), a);
-      await owner.settings.getByRole("combobox").selectOption(b);
+      await assertChosen(organizationSelect(owner.settings), a);
+      await chooseOption(organizationSelect(owner.settings), b);
       const [switched] = await Promise.all([
         owner.settings.waitForResponse(r => r.url() === settingsUrl && r.request().method() === "PUT"),
         owner.settings.getByRole("button", { name: "保存" }).press("Enter"),
@@ -180,7 +182,7 @@ test("foreground checks protect the open project list and preserve same-scope ke
       assert.equal((await (await owner.get("/v1/settings")).json()).organizationId, b);
       await page.bringToFront();
       assert.equal(await revalidate(page, "visibilitychange", url), 200);
-      await page.getByRole("heading", { name: /Example project B/ }).waitFor();
+      await project("B").waitFor();
       await held.release();
       assert.equal(await edit.count(), 0);
       assert.equal(await date.count(), 0);
@@ -190,14 +192,14 @@ test("foreground checks protect the open project list and preserve same-scope ke
       // A response from an already committed B write may arrive after switching to A.
       await page.getByRole("button", { name: /Example project B.*所属を編集/ }).press("Enter");
       await date.fill(width === 375 ? "2027-02-05" : "2026-01-02");
-      await page.getByLabel("変更後のクライアント").selectOption(clientId);
+      await chooseOption(page.getByLabel("変更後のクライアント"), "Example client");
       await page.getByRole("button", { name: "変更を確認" }).press("Enter");
       const saved = await holdResponse(page, url, "PUT");
       await page.getByRole("button", { name: "確定して保存" }).press("Enter");
       assert.equal(await saved.captured, 204);
       await owner.select(a);
       assert.equal(await revalidate(page, "pageshow", url), 200);
-      await page.getByRole("heading", { name: /Example project A/ }).waitFor();
+      await project("A").waitFor();
       await saved.release();
       assert.equal(await page.getByText("所属変更を保存しました。").count(), 0);
       assert.deepEqual(writes.map(change => change.scope.organizationId), [b]);
@@ -211,19 +213,19 @@ test("foreground checks protect the open project list and preserve same-scope ke
       await page.getByText("案件の所属履歴を取得できません。").waitFor();
       upstream.fail = false;
       await page.getByRole("button", { name: "再読み込み" }).press("Enter");
-      await page.getByRole("heading", { name: /Example project B/ }).waitFor();
+      await project("B").waitFor();
       const old = await holdResponse(page, url, "GET");
       await foreground(page, "pageshow");
       assert.equal(await old.captured, 200);
-      await owner.settings.getByRole("button", { name: "ログアウト" }).press("Enter");
+      await logout(owner.settings).press("Enter");
       await owner.settings.getByRole("button", { name: "ログイン", exact: true }).waitFor();
       assert.equal(await revalidate(page, "pageshow", url), 401);
       await old.release();
-      await page.getByText("案件を表示するには接続設定でログインしてください。").waitFor();
-      assert.equal(await page.getByRole("heading", { name: /Example project/ }).count(), 0);
+      await page.getByText("案件を表示するには、本人確認のためログインしてください。").waitFor();
+      assert.equal(await page.getByText(/Example project/).count(), 0);
       await page.goto(origin);
       await page.goBack();
-      await page.getByText("案件を表示するには接続設定でログインしてください。").waitFor();
+      await page.getByText("案件を表示するには、本人確認のためログインしてください。").waitFor();
       assert.deepEqual(writes.map(change => change.scope.organizationId), [b]);
       await owner.context.close();
     });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { noteSession } from "../shell/context";
 
 type SettingsData = { organizations: string[]; organizationId: string | null };
 type Ready = { kind: "ready"; message: string; data: SettingsData; choice: string; tag: string | null };
@@ -24,6 +25,7 @@ export function useConnectionSettings(loginResult: string | null) {
   const mounted = useRef(false);
   const version = useRef(0);
   const writing = useRef(false);
+  const channel = useRef<BroadcastChannel | null>(null);
   const loginNotice = useRef(loginResult === "unavailable" ? "ログインを利用できません。サーバーの認証設定を確認してください。"
     : loginResult === "denied" ? "このアカウントではログインできません。" : "");
 
@@ -32,6 +34,7 @@ export function useConnectionSettings(loginResult: string | null) {
     try {
       const response = await fetch("/v1/settings", { cache: "no-store" });
       if (request !== version.current) return;
+      noteSession(response.status);
       if (response.status === 401) {
         setPanel({ kind: "guest", message: loginNotice.current });
         return;
@@ -55,47 +58,46 @@ export function useConnectionSettings(loginResult: string | null) {
     function restored(event: PageTransitionEvent) {
       if (event.persisted) void refresh();
     }
+    // Messages posted here do not come back to this page.
+    const changes = channel.current = new BroadcastChannel("owner-connection");
+    changes.onmessage = () => void refresh();
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("pageshow", restored);
     return () => {
       mounted.current = false;
       ++version.current;
+      changes.close();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("pageshow", restored);
     };
   }, [refresh]);
 
-  async function change(action: "save" | "logout") {
-    if (writing.current || (action === "save" && panel.kind !== "ready")) return;
+  async function save() {
+    if (writing.current || panel.kind !== "ready") return;
     const request = ++version.current;
     writing.current = true;
     setBusy(true);
     setPanel(previous => ({ ...previous, message: "" }));
     try {
-      const response = action === "logout" ? await fetch("/auth/logout", { method: "POST" }) : await fetch("/v1/settings", {
+      const response = await fetch("/v1/settings", {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ organizationId: panel.kind === "ready" ? panel.choice || null : null }),
+        body: JSON.stringify({ organizationId: panel.choice || null }),
       });
       if (response.ok) {
-        const changes = new BroadcastChannel("owner-connection");
+        // The page can be left while the write is on its way. Its own channel is closed by then.
+        const changes = mounted.current ? channel.current! : new BroadcastChannel("owner-connection");
         changes.postMessage("changed");
-        changes.close();
+        if (changes !== channel.current) changes.close();
       }
       if (!mounted.current) return;
-      if (action === "logout" && response.ok) {
-        ++version.current;
-        loginNotice.current = "";
-        setPanel({ kind: "guest", message: "" });
-        return;
-      }
       if (response.status === 401 && request === version.current) {
-        loginNotice.current = "";
+        noteSession(401);
         setPanel({ kind: "guest", message: "" });
         return;
       }
-      if (action === "save" && response.status === 409) {
+      if (response.status === 409) {
         await refresh();
         return;
       }
@@ -103,7 +105,7 @@ export function useConnectionSettings(loginResult: string | null) {
       const data: SettingsData = await response.json();
       if (!mounted.current) return;
       if (request === version.current) {
-        setPanel({ ...ready(data, response.headers.get("ETag")), message: "接続設定を保存しました。" });
+        setPanel({ ...ready(data, response.headers.get("ETag")), message: "組織の選択を保存しました。" });
       } else {
         // A foreground read overlapped the save. Read the current session and
         // selection after the write instead of applying its older response.
@@ -111,8 +113,7 @@ export function useConnectionSettings(loginResult: string | null) {
       }
     } catch {
       if (mounted.current) {
-        const message = action === "logout" ? "ログアウトできません。再度お試しください。"
-          : "保存できません。接続先と組織の設定を確認してください。";
+        const message = "保存できません。接続先と組織の設定を確認してください。";
         setPanel(previous => previous.kind === "guest" ? previous : { ...previous, message });
       }
     } finally {
@@ -124,5 +125,5 @@ export function useConnectionSettings(loginResult: string | null) {
   function choose(choice: string) {
     setPanel(previous => previous.kind === "ready" ? { ...previous, choice, message: "" } : previous);
   }
-  return { panel, busy, refresh, choose, change };
+  return { panel, busy, refresh, choose, save };
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { openPage } from "./controls.mjs";
 import { button, company, dialog, openEditor } from "./work-contracts.mjs";
 
 const month = "2025-12";
@@ -131,14 +132,14 @@ export async function checkExampleIsolation(page, origin) {
   await page.getByRole("link", { name: "通常のデモに戻る" }).click();
   await company(page, "B社").getByText("上限 20h", { exact: true }).waitFor();
   await company(page, "B社").getByText("3h超過見込み").waitFor();
-  await page.getByRole("link", { name: "ホームに戻る" }).click();
+  await openPage(page, "ホーム");
   const home = button(page, "B社の案件内訳");
   await home.getByText("上限 20h").waitFor();
   await home.getByText("3h超過見込み").waitFor();
 
   await page.getByRole("link", { name: "稼働一覧を開く" }).click();
   await saveLimit(page, "B社", maximum, "24");
-  await page.getByRole("link", { name: "ホームに戻る" }).click();
+  await openPage(page, "ホーム");
   await home.getByText("上限 24h").waitFor();
   await home.getByText("契約内").waitFor();
   await page.getByRole("link", { name: "稼働一覧を開く" }).click();

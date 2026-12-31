@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 import { createSolidtimeTimeEntry, readSolidtime, readSolidtimeCatalog, readSolidtimeMaterials, SolidtimeRefusal } from "../solidtime/index.ts";
 import { readProjectCatalog, projectDirectory } from "../projects/index.ts";
 import { findUnregisteredTime } from "../../domain/candidates/index.ts";
+import { summarizeBillableTime } from "../../domain/time/index.ts";
 
 const uuid = (n: number) => `abcd0000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const organizationId = uuid(1);
@@ -115,6 +116,53 @@ test("reads the selected membership and every page, including archived and runni
     start: "2025-12-01T10:21:00Z", end: "2025-12-01T10:21:00Z", billable: true,
   });
   assert.doesNotMatch(JSON.stringify(result), /example-read-token|sample@example\.test|Example note/);
+});
+
+test("organization reads sum overlapping accounts across pages and cover all registered intervals", async t => {
+  const at = (minute: string) => `2025-12-01T09:${minute}:00Z`;
+  const asOf = "2025-12-01T10:00:00Z";
+  const other = { user_id: uuid(44), member_id: uuid(45) };
+  const row = (n: number, start: string, end: string | null) => ({
+    ...timeEntry(4), id: uuid(n), start: at(start), end: end && at(end), billable: true,
+  });
+  const data = [
+    { ...row(1, "50", null), ...other },
+    { ...row(2, "40", "45"), ...other, type: "break" },
+    { ...row(3, "30", "35"), ...other, billable: false },
+    ...Array.from({ length: 96 }, (_, i) => row(i + 4, "25", "25")),
+    row(100, "10", "20"), { ...row(101, "05", "15"), ...other },
+  ];
+  const { config, calls } = await mockApi(t, url => {
+    if (url.pathname !== org + "time-entries") return example(url);
+    const offset = Number(url.searchParams.get("offset"));
+    return { data: data.slice(offset, offset + 100), meta: { total: data.length } };
+  });
+  const connection = { ...config, expectedUserId: userId, entryScope: "organization" as const };
+  const read = await readSolidtime(connection);
+  const context = { memberId, organizationId, connectionId: "example", asOf, timeZone: "UTC", weekStartsOn: "monday" as const };
+  assert.equal(read.entries.length, 101);
+  assert.equal(summarizeBillableTime(context, read.calculationEntries).month.actualSeconds, 1800);
+  assert.equal(findUnregisteredTime(context, [{ start: at("00"), end: asOf }], read.calculationEntries).seconds, 1500);
+  const report = await readSolidtimeMaterials(connection);
+  assert.deepEqual(report.materials.map(item => item.start), [at("10"), at("05")]);
+  assert.deepEqual(calls.filter(c => c.url.pathname === org + "time-entries").map(c => Object.fromEntries(c.url.searchParams)),
+    ["0", "100", "0", "100"].map(offset => ({ offset, limit: "100" })));
+});
+
+test("organization readers reject forbidden or invalid rows without a member retry", async t => {
+  for (const failure of [403, { organization_id: uuid(5) }, { user_id: undefined }, { user_id: "invalid" }] as const) {
+    const { config, calls } = await mockApi(t, (url, res) => {
+      if (url.pathname !== org + "time-entries") return example(url);
+      if (failure === 403) return res.writeHead(403).end();
+      return { data: [{ ...timeEntry(4), ...failure }], meta: { total: 1 } };
+    });
+    const connection = { ...config, entryScope: "organization" as const };
+    await assert.rejects(readSolidtime(connection));
+    await assert.rejects(readSolidtimeMaterials(connection));
+    const entries = calls.filter(c => c.url.pathname === org + "time-entries");
+    assert.equal(entries.length, 2);
+    assert.ok(entries.every(c => !c.url.searchParams.has("member_id")));
+  }
 });
 
 test("a completed zero-second entry leaves candidates and billable seconds unchanged", async t => {
@@ -328,7 +376,7 @@ test("creates one billable work entry for the selected member and classifies fai
     if (mode === "unauthorized") { res.statusCode = 401; return { message: "Unauthenticated." }; }
     if (mode === "failed") { res.statusCode = 502; return {}; }
     res.statusCode = 201;
-    const created = { id: uuid(3001), organization_id: organizationId, user_id: userId, member_id: memberId,
+    const created = { id: uuid(3001), organization_id: organizationId, user_id: mode === "otherUser" ? uuid(44) : userId, member_id: memberId,
       project_id: mode === "other" ? uuid(22) : projectId, type: "work", start, end, billable: true, description: null };
     return { data: created };
   });
@@ -340,6 +388,10 @@ test("creates one billable work entry for the selected member and classifies fai
   t.after(() => { globalThis.fetch = original; });
   assert.equal(await createSolidtimeTimeEntry(config, { memberId, projectId, start, end }), uuid(3001));
   assert.deepEqual(received, [{ member_id: memberId, project_id: projectId, start, end, billable: true, description: null, tags: [] }]);
+  const organization = { ...config, entryScope: "organization" as const };
+  mode = "otherUser";
+  await assert.rejects(createSolidtimeTimeEntry(organization, { memberId, projectId, start, end }), /Unable to confirm/);
+  assert.deepEqual(received[1], received[0]);
   assert.ok(calls.filter(c => c.method === "POST").every(c => c.authenticated && c.url.pathname === org + "time-entries"));
   mode = "refused";
   await assert.rejects(createSolidtimeTimeEntry(config, { memberId, projectId, start, end }), SolidtimeRefusal);
@@ -359,6 +411,7 @@ test("creates one billable work entry for the selected member and classifies fai
   assert.equal(rejected, 1);
   mode = "created";
   const posts = calls.filter(c => c.method === "POST").length;
+  await assert.rejects(createSolidtimeTimeEntry(organization, { memberId: uuid(4), projectId, start, end }));
   await assert.rejects(createSolidtimeTimeEntry(config, { memberId: uuid(4), projectId, start, end }));
   await assert.rejects(createSolidtimeTimeEntry(config, { memberId, projectId, start: end, end: start }));
   assert.equal(calls.filter(c => c.method === "POST").length, posts, "nothing is sent for another member or an empty interval");

@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { openPage } from "./controls.mjs";
+import { projectFixture } from "./owner-project-fixture.mjs";
+import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
+
+const id = n => "00000000-0000-4000-8000-0000000003" + String(n).padStart(2, "0");
+
+test("home and work list say when billable time has no confirmed client", { timeout: 60_000 }, async t => {
+  const fixture = await projectFixture(t);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2025, 11, 24, 12) });
+  const { upstream, origin } = fixture;
+  upstream.clients[0].name = "A社";
+  upstream.extraProjects.push(...[1, 2].map(n => ({ id: id(n), name: "案件" + n, client_id: clientId, is_archived: false, is_billable: true })));
+  upstream.entries = [1, 2].map(n => ({ id: id(n + 10), project_id: id(n), type: "work", billable: true,
+    start: `2025-12-0${n}T01:00:00Z`, end: `2025-12-0${n}T0${n + 1}:00:00Z` }));
+  const owner = await fixture.session(375, "dark");
+  t.after(() => owner.context.close());
+  await owner.select(organization);
+  const page = owner.settings;
+  const partial = page.getByText("取引先別の時間は一部だけです");
+  const missing = (count, hours) => page.getByText(`所属が未確定の案件が ${count} 件あります（${hours}h 分が取引先別に入っていません）。`);
+
+  await page.goto(origin);
+  await missing(2, 3).waitFor();
+  await page.getByRole("button", { name: "A社の案件内訳" }).getByText("実績 0h").waitFor();
+  await openPage(page, "稼働一覧");
+  await missing(2, 3).waitFor();
+  // Another month has no per-project time to add up. The project list still tells that rows can be missing.
+  await page.getByLabel("対象月").fill("2025-11");
+  await page.getByText(/^2025-11の初めに所属が確定していない案件が 3 件あります。/).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await page.getByRole("link", { name: "案件の所属を確認" }).press("Enter");
+  await page.getByRole("button", { name: "まとめて確定", exact: true }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "取込時の取引先でまとめて確定" });
+  await dialog.getByRole("checkbox", { name: "案件2を確定する" }).press("Space");
+  await dialog.getByRole("checkbox", { name: "案件2を確定する" }).and(page.locator(":not(:checked)")).waitFor();
+  await dialog.getByRole("button", { name: /件を確定$/ }).press("Enter");
+  await dialog.getByRole("row").filter({ hasText: "案件1" }).getByText("確定しました").waitFor();
+  await dialog.getByRole("button", { name: "一覧を再読み込み" }).press("Enter");
+
+  await openPage(page, "ホーム");
+  await missing(1, 2).waitFor();
+  await page.getByRole("button", { name: "A社の案件内訳" }).getByText("実績 1h").waitFor();
+  const { scope } = await (await owner.get("/v1/projects")).json();
+  assert.equal((await owner.put("/v1/projects", { scope, projectId: id(2), version: 0, from: "2025-12-01", clientId })).status(), 204);
+  await page.reload();
+  await page.getByRole("button", { name: "A社の案件内訳" }).getByText("実績 3h").waitFor();
+  assert.equal(await partial.count(), 0);
+});

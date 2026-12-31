@@ -1,18 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
+import ContentLayout from "@cloudscape-design/components/content-layout";
 import Header from "@cloudscape-design/components/header";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import { ServiceStatus } from "@project-management/core-web";
+import { CandidatesPage, type CandidateReport } from "@project-management/core-web/candidates";
 import { Dashboard, type HomeSummary } from "@project-management/core-web/home";
-import type { CandidateReport } from "@project-management/core-web/candidates";
-import { WorkPage, type WorkSource } from "@project-management/core-web/work";
+import { noteSession, useSite } from "@project-management/core-web/shell";
+import { ConnectionsLink, EmptyState, Loading, SignedOut } from "@project-management/core-web/states";
+import { unconfirmedProjects, unconfirmedRows, WorkPage, type WorkSource } from "@project-management/core-web/work";
 import { httpSource, HttpError, request, type ReportScope } from "./reportApi";
 
 type Summary = HomeSummary & { context: ReportScope; candidateReport?: CandidateReport | null };
-type Directory = { scope: ReportScope; clients: Named[]; projects: Named[] };
+type Directory = { scope: ReportScope; clients: Named[]; projects: (Named & { periods: { from: string }[] })[] };
 type Named = { id: string; name: string };
-type Panel = { kind: "ready"; key: string; summary: Summary; source: WorkSource }
-  | { kind: "loading" | "guest" | "unconnected" | "failed" };
+type Ready = { kind: "ready"; key: string; summary: Summary; source: WorkSource };
+type Panel = Ready | { kind: "loading" | "guest" | "unconnected" | "failed" };
 
 function sameScope(a: ReportScope, b: ReportScope) {
   return a.organizationId === b.organizationId && a.memberId === b.memberId && a.connectionId === b.connectionId;
@@ -25,10 +30,9 @@ async function selection() {
   return { organization: data.organizationId, tag };
 }
 
-export function OwnerOverview({ params }: { params: URLSearchParams }) {
+function useOwner(withCandidates: boolean) {
   const [panel, setPanel] = useState<Panel>({ kind: "loading" });
   const [checking, setChecking] = useState(true);
-  const home = params.get("view") !== "work";
   const latest = useRef(0);
   const refresh = useCallback(async () => {
     const version = ++latest.current;
@@ -37,13 +41,15 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
     try {
       const selected = await selection();
       if (!current()) return;
+      noteSession(200);
       if (!selected.organization) { setPanel({ kind: "unconnected" }); return; }
-      const { data: summary } = await request<Summary>(home ? "/v1/time-summary?include=candidates" : "/v1/time-summary");
+      const { data: summary } = await request<Summary>(withCandidates ? "/v1/time-summary?include=candidates" : "/v1/time-summary");
       if (!current()) return;
-      // The summary also works without project storage. IDs identify rows if the catalog is unavailable.
+      // The summary also works without the directory. IDs identify rows if it cannot be read, whatever the
+      // reason. Only a lost session or a changed scope concerns the rest of the page.
       const directory = await request<Directory>("/v1/projects").catch(error => {
-        if (error instanceof HttpError && error.status === 503) return null;
-        throw error;
+        if (error instanceof HttpError && [401, 409].includes(error.status)) throw error;
+        return null;
       });
       if (selected.organization !== summary.context.organizationId ||
           (directory && !sameScope(directory.data.scope, summary.context)) ||
@@ -56,6 +62,11 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
         ...httpSource, owner: true,
         projectName: id => id === null ? "案件未割当" : projects.get(id) ?? id,
         clientName: id => id === null ? "所属履歴不明" : clients.get(id) ?? id,
+        unconfirmed(month) {
+          const { startDate, actual } = summary.periods.month;
+          if (month === startDate.slice(0, 7)) return actual.breakdown && unconfirmedRows(actual.breakdown);
+          return directory && unconfirmedProjects(directory.data.projects, month);
+        },
         async saveContract(change, editScope) {
           if (!current()) throw new HttpError(409);
           try {
@@ -95,11 +106,14 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
       setPanel({ kind: "ready", key: JSON.stringify([selected.tag, organizationId, memberId, connectionId]),
         summary, source });
     } catch (error) {
-      if (current()) setPanel({ kind: error instanceof HttpError && error.status === 401 ? "guest" : "failed" });
+      if (!current()) return;
+      const guest = error instanceof HttpError && error.status === 401;
+      if (guest) noteSession(401);
+      setPanel({ kind: guest ? "guest" : "failed" });
     } finally {
       if (current()) setChecking(false);
     }
-  }, [home]);
+  }, [withCandidates]);
 
   useEffect(() => {
     void refresh();
@@ -119,30 +133,54 @@ export function OwnerOverview({ params }: { params: URLSearchParams }) {
     };
   }, [refresh]);
 
-  if (panel.kind !== "ready") return <Container header={<Header variant="h1">稼働の概要</Header>}>
-    {panel.kind === "guest" && <p>接続設定から本人確認のためログインしてください。</p>}
-    {panel.kind === "unconnected" && <p>solidtime は未接続です。接続設定で組織を選んでください。</p>}
-    {panel.kind === "failed" && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
-      稼働情報を取得できません。
-    </Alert>}
-    {checking && <p role="status">稼働情報を確認中</p>}
-    <Button href="?demo">稼働デモを開く</Button>
-  </Container>;
-  const requestedMonth = params.get("month") ?? "";
-  const currentMonth = panel.summary.periods.month.startDate.slice(0, 7);
+  return { panel, checking, refresh };
+}
+
+function OwnerFrame({ title, withCandidates = false, footer, children }: {
+  title: string; withCandidates?: boolean; footer?: ReactNode; children(ready: Ready, refresh: () => void): ReactNode;
+}) {
+  const { panel, checking, refresh } = useOwner(withCandidates);
+  if (panel.kind !== "ready") return <ContentLayout header={<Header variant="h1">{title}</Header>}><SpaceBetween size="l">
+    <Container>
+      {panel.kind === "guest" && <SignedOut action={<ConnectionsLink />}>稼働時間を表示するには、本人確認のためログインしてください。</SignedOut>}
+      {panel.kind === "unconnected" && <EmptyState title="時間記録の組織を選んでいません" action={<ConnectionsLink />}>
+        「接続」で組織を選ぶと、請求実績と契約上限までの残り時間を表示します。
+      </EmptyState>}
+      {panel.kind === "failed" && <Alert type="error" header="稼働情報を取得できません。" action={<SpaceBetween direction="horizontal" size="xs">
+        <ConnectionsLink>接続を確認</ConnectionsLink><Button onClick={refresh}>再試行</Button>
+      </SpaceBetween>}>時間記録サービスとの接続と、選んだ組織を確認してください。</Alert>}
+      {checking && <Loading>稼働情報を確認中</Loading>}
+    </Container>
+    {footer}
+  </SpaceBetween></ContentLayout>;
   return <>
-    {checking && <p role="status">稼働情報を確認中</p>}
-    <div key={panel.key} hidden={checking} className="owner-reports">
-      {params.get("view") === "work" ? <WorkPage source={panel.source}
-        initialMonth={/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth) ? requestedMonth : currentMonth}
-        initialAdjustOnly={params.get("filter") === "adjust"} />
-        : <>
-          {panel.summary.periods.month.actual.seconds === null && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
-            請求実績を取得できません。
-          </Alert>}
-          <Dashboard key={currentMonth} summary={panel.summary} source={panel.source} owner candidateReport={panel.summary.candidateReport} retryCandidates={refresh} />
-          <Button href="?demo">稼働デモを開く</Button>
-        </>}
-    </div>
+    {checking && <Loading>稼働情報を確認中</Loading>}
+    <div key={panel.key} hidden={checking} className="owner-reports">{children(panel, refresh)}</div>
   </>;
+}
+
+export function OwnerHome() {
+  const { demoHref } = useSite();
+  return <OwnerFrame title="稼働の概要" withCandidates footer={<SpaceBetween size="l">
+    {demoHref && <Button href={demoHref}>稼働デモを開く</Button>}
+    <ServiceStatus />
+  </SpaceBetween>}>{({ summary, source }, refresh) =>
+    <Dashboard key={summary.periods.month.startDate} summary={summary} source={source} owner
+      candidateReport={summary.candidateReport} retryCandidates={refresh} />}
+  </OwnerFrame>;
+}
+
+export function OwnerWork() {
+  return <OwnerFrame title="稼働一覧">{({ summary, source }) => {
+    const params = new URLSearchParams(location.search);
+    const month = params.get("month") ?? "";
+    return <WorkPage source={source} initialAdjustOnly={params.get("filter") === "adjust"}
+      initialMonth={/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : summary.periods.month.startDate.slice(0, 7)} />;
+  }}</OwnerFrame>;
+}
+
+export function OwnerCandidates() {
+  return <OwnerFrame title="未登録時間" withCandidates>{({ summary, source }, refresh) =>
+    <CandidatesPage names={source} report={summary.candidateReport ?? null} timeZone={summary.context.timeZone} retry={refresh} />}
+  </OwnerFrame>;
 }
