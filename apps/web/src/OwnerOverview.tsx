@@ -14,7 +14,7 @@ import { unconfirmedProjects, unconfirmedRows, WorkPage, type WorkSource } from 
 import { httpSource, HttpError, request, type ReportScope } from "./reportApi";
 
 type Summary = HomeSummary & { context: ReportScope; candidateReport?: CandidateReport | null };
-type Directory = { scope: ReportScope; clients: Named[]; projects: (Named & { periods: { from: string }[] })[] };
+type Directory = { scope: ReportScope; clients: Named[]; projects: (Named & { periods: { from: string; untilExclusive: string | null; clientId: string | null }[] })[] };
 type Named = { id: string; name: string };
 type Ready = { kind: "ready"; key: string; summary: Summary; source: WorkSource };
 type Panel = Ready | { kind: "loading" | "guest" | "unconnected" | "failed" };

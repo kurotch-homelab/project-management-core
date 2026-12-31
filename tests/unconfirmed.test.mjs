@@ -28,7 +28,7 @@ test("home and work list say when billable time has no confirmed client", { time
   await missing(2, 3).waitFor();
   // Another month has no per-project time to add up. The project list still tells that rows can be missing.
   await page.getByLabel("対象月").fill("2025-11");
-  await page.getByText(/^2025-11の初めに所属が確定していない案件が 3 件あります。/).waitFor();
+  await page.getByText(/^2025-11に取引先が決まっていない日のある案件が 3 件あります。/).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.getByRole("link", { name: "案件の所属を確認" }).press("Enter");

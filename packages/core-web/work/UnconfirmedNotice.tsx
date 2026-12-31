@@ -12,7 +12,7 @@ export function UnconfirmedNotice({ unconfirmed, month }: { unconfirmed: Unconfi
   return <Box margin={{ bottom: "m" }}><Alert type="warning" header="取引先別の時間は一部だけです"
     action={projects > 0 && href && <Button href={href}>案件の所属を確認</Button>}>
     {projects > 0 && <div>{seconds === null
-      ? `${month}の初めに所属が確定していない案件が ${projects} 件あります。この月に作業があれば、その時間は下の取引先別に入っていません。`
+      ? `${month}に取引先が決まっていない日のある案件が ${projects} 件あります。その日に作業があれば、その時間は下の取引先別に入っていません。`
       : `所属が未確定の案件が ${projects} 件あります（${duration(seconds)} 分が取引先別に入っていません）。`}</div>}
     {withoutProjectSeconds > 0 && <div>案件のない時間記録が {duration(withoutProjectSeconds)} 分あります。時間記録に案件を設定すると取引先別に入ります。</div>}
   </Alert></Box>;
