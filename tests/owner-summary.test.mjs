@@ -112,8 +112,8 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   // The month holds two seconds before the project's membership resumed and seven seconds without a project.
   async function checkPartial() {
-    await page.getByText("所属が未確定の時間が 2秒 分あります（案件 1 件）。").waitFor();
-    await page.getByText("案件のない時間記録が 7秒 分あります。", { exact: false }).waitFor();
+    await page.getByText("所属が未確定の時間が 2秒 あります（案件 1 件）。").waitFor();
+    await page.getByText("案件のない時間記録が 7秒 あります。", { exact: false }).waitFor();
     assert.equal(await page.getByRole("link", { name: "案件の所属を確認" }).getAttribute("href"), "/?view=projects");
   }
   await checkPartial();

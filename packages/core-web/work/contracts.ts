@@ -39,6 +39,8 @@ export interface WorkSource {
   owner?: boolean;
   clientName?(id: string | null): string;
   projectName(id: string | null): string;
+  /** How many projects have billable time in the month before their first confirmed period. */
+  projectsBeforeFirstPeriod?(month: string): Promise<number>;
 }
 
 export class VersionConflict extends Error {}

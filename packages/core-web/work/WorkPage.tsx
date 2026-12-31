@@ -172,7 +172,7 @@ function MonthList({ month, adjustOnly, source, asked, onAnswered }: {
       {filtered && filtered.undetermined > 0 && <p role="status">
         要調整 {filtered.adjustments}社 · 判定不能 {filtered.undetermined}社
       </p>}
-      {data && <UnattributedNotice time={data.unattributed} />}
+      {data && <UnattributedNotice time={data.unattributed} month={month} source={source} />}
       {asked !== null && data && !client && <Alert type="info">{source.clientName?.(asked) ?? asked}の稼働は {month} の一覧にありません。</Alert>}
       {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
         : !data.clients.length ? <EmptyState title="この月のデータはありません。">別の対象月を選んでください。</EmptyState>

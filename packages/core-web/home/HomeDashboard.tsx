@@ -180,7 +180,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
           {failed && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
             月別契約を取得できません。{data && "前回取得した内容を表示しています。"}
           </Alert>}
-          {data && <UnattributedNotice time={data.unattributed} />}
+          {data && <UnattributedNotice time={data.unattributed} month={month} source={source} />}
           {!data ? (!failed || refreshing) && <Loading>月別契約を読み込み中</Loading>
             : !data.clients.length ? <EmptyState title="取引先がありません">時間記録サービスに取引先を登録すると、ここに並びます。</EmptyState> : (
               <ul className="home-list">

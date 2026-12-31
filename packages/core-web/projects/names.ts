@@ -17,6 +17,19 @@ export function clientName({ clients }: Pick<ProjectDirectory, "clients">, id: s
   return id === null ? "所属履歴不明" : labels(clients).get(id) ?? id;
 }
 
+interface Period { from: string; untilExclusive: string | null; clientId: string | null }
+
+/** Periods that follow each other with the same client read as one. */
+export function joined<P extends Period>(periods: readonly P[]) {
+  return periods.reduce<P[]>((list, period) => {
+    const last = list.at(-1);
+    if (last && last.clientId === period.clientId && last.untilExclusive === period.from) {
+      return [...list.slice(0, -1), { ...last, untilExclusive: period.untilExclusive }];
+    }
+    return [...list, period];
+  }, []);
+}
+
 /** Projects whose time cannot be attributed on any date. */
 export function unconfirmed<P extends { periods: readonly unknown[] }>({ projects }: { projects: readonly P[] }) {
   return projects.filter(project => project.periods.length === 0);

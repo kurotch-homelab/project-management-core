@@ -74,13 +74,21 @@ export async function projectDirectory(session: ProjectSession) {
 
 export type ProjectDirectory = Awaited<ReturnType<typeof projectDirectory>>;
 
-/** The first billable local date in each past month suffices for any chosen effective date. */
+/**
+ * Billable time before the first period of a project, or all of it without one. The first local date in each
+ * past month suffices for any chosen effective date.
+ */
 function unconfirmedMonths(session: ProjectSession, directory: ProjectDirectory) {
-  const open = new Set(directory.projects.filter(p => !p.periods.length).map(p => p.id));
+  const localStart = (date: string) => Temporal.PlainDate.from(date).toZonedDateTime(session.timeZone).toInstant();
+  const thisMonth = localStart(directory.localDate.slice(0, 8) + "01");
+  const cutoffs = new Map(directory.projects.map(({ id, periods: [first] }) => {
+    const begins = first && localStart(first.from);
+    return [id, begins && Temporal.Instant.compare(begins, thisMonth) < 0 ? begins : thisMonth];
+  }));
   const firstDays = new Map<string, Map<string, string>>();
-  const cutoff = Temporal.PlainDate.from(directory.localDate).with({ day: 1 }).toZonedDateTime(session.timeZone).toInstant();
   for (const entry of session.entries ?? []) {
-    if (!entry.projectId || !open.has(entry.projectId) || entry.memberId !== session.scope.memberId ||
+    const cutoff = entry.projectId && cutoffs.get(entry.projectId);
+    if (!entry.projectId || !cutoff || entry.memberId !== session.scope.memberId ||
         entry.kind !== "work" || entry.billable !== true) continue;
     const start = Temporal.Instant.from(entry.start);
     const stop = Temporal.Instant.from(entry.end ?? session.asOf);

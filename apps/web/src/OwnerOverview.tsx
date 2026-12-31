@@ -14,7 +14,8 @@ import { WorkPage, type WorkSource } from "@project-management/core-web/work";
 import { httpSource, HttpError, request, type ReportScope } from "./reportApi";
 
 type Summary = HomeSummary & { context: ReportScope; candidateReport?: CandidateReport | null };
-type Directory = { scope: ReportScope; clients: Named[]; projects: Named[] };
+type Directory = { scope: ReportScope; clients: Named[]; projects: (Named & { periods: { from: string; clientId: string | null }[] })[];
+  unconfirmedMonths?: { projectId: string; firstDates: string[] }[] };
 type Named = { id: string; name: string };
 type Ready = { kind: "ready"; key: string; summary: Summary; source: WorkSource };
 type Panel = Ready | { kind: "loading" | "guest" | "unconnected" | "failed" };
@@ -62,6 +63,20 @@ function useOwner(withCandidates: boolean) {
         ...httpSource, owner: true,
         projectName: id => id === null ? "案件未割当" : projects.get(id) ?? id,
         clientName: id => id === null ? "所属履歴不明" : clients.get(id) ?? id,
+        async projectsBeforeFirstPeriod(month) {
+          const { startDate, actual } = summary.periods.month;
+          const starts = (projects: Directory["projects"]) => new Map(projects.flatMap(({ id, periods: [first] }) =>
+            first && first.clientId !== null ? [[id, first.from] as const] : []));
+          if (month === startDate.slice(0, 7)) {
+            const first = starts(directory?.data.projects ?? []);
+            return new Set(actual.breakdown?.filter(row => row.seconds > 0 && row.projectId !== null && row.date < (first.get(row.projectId) ?? ""))
+              .map(row => row.projectId)).size;
+          }
+          const { data } = await request<Directory>("/v1/projects?include=unconfirmedMonths");
+          if (!sameScope(data.scope, summary.context)) return 0;
+          const first = starts(data.projects);
+          return data.unconfirmedMonths?.filter(row => first.has(row.projectId) && row.firstDates.some(date => date.startsWith(month))).length ?? 0;
+        },
         async saveContract(change, editScope) {
           if (!current()) throw new HttpError(409);
           try {

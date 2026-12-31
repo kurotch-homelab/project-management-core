@@ -21,7 +21,7 @@ test("home and work list say when billable time has no confirmed client", { time
   await owner.select(organization);
   const page = owner.settings;
   const partial = page.getByText("取引先別の時間は一部だけです");
-  const missing = (count, hours) => page.getByText(`所属が未確定の時間が ${hours}h 分あります（案件 ${count} 件）。`);
+  const missing = (count, hours) => page.getByText(`所属が未確定の時間が ${hours}h あります（案件 ${count} 件）。`);
 
   await page.goto(origin);
   await missing(2, 3).waitFor();
@@ -31,7 +31,7 @@ test("home and work list say when billable time has no confirmed client", { time
   // Every month counts its own time. A project without a client says nothing where it has no work.
   await page.getByLabel("対象月").fill("2025-11");
   await missing(1, 5).waitFor();
-  await page.getByText("案件のない時間記録が 30分 分あります。", { exact: false }).waitFor();
+  await page.getByText("案件のない時間記録が 30分 あります。", { exact: false }).waitFor();
   await page.getByLabel("対象月").fill("2025-10");
   await page.getByRole("button", { name: "A社の内訳" }).waitFor();
   assert.equal(await partial.count(), 0);
@@ -44,6 +44,7 @@ test("home and work list say when billable time has no confirmed client", { time
   const dialog = page.getByRole("dialog", { name: "取込時の取引先でまとめて確定" });
   await dialog.getByRole("checkbox", { name: "案件2を確定する" }).press("Space");
   await dialog.getByRole("checkbox", { name: "案件2を確定する" }).and(page.locator(":not(:checked)")).waitFor();
+  await dialog.getByRole("textbox", { name: /^適用日/ }).fill("2025-12-01");
   await dialog.getByRole("button", { name: /件を確定$/ }).press("Enter");
   await dialog.getByRole("row").filter({ hasText: "案件1" }).getByText("確定しました").waitFor();
   await dialog.getByRole("button", { name: "一覧を再読み込み" }).press("Enter");
@@ -57,6 +58,28 @@ test("home and work list say when billable time has no confirmed client", { time
   await page.getByRole("button", { name: "A社の案件内訳" }).getByText("実績 3h").waitFor();
   assert.equal(await partial.count(), 0);
 
+  // November still has time from before the memberships begin. Its notice leads straight to moving the start.
+  await openPage(page, "稼働一覧");
+  await page.getByLabel("対象月").fill("2025-11");
+  await missing(1, 5).waitFor();
+  await page.getByText("確定した所属の適用日より前の記録があります。", { exact: false }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "案件の所属を確認" }).count(), 0);
+  await page.getByRole("link", { name: "適用日をまとめて早める" }).press("Enter");
+  const earlier = page.getByRole("dialog", { name: "適用日をまとめて早める" });
+  await earlier.getByText("過去の月は 0 か月です。", { exact: false }).waitFor();
+  assert.equal(await earlier.getByRole("textbox", { name: /^適用日/ }).inputValue(), "2025-11-01");
+  await earlier.getByRole("button", { name: /件の適用日を早める$/ }).press("Enter");
+  await earlier.getByText(/件の適用日を 2025-11-01 に早めました。/).waitFor();
+  await earlier.getByRole("button", { name: "一覧を再読み込み" }).press("Enter");
+  await openPage(page, "稼働一覧");
+  await page.getByLabel("対象月").fill("2025-11");
+  await page.getByRole("button", { name: "A社の内訳" }).waitFor();
+  await page.getByText("案件のない時間記録が 30分 あります。", { exact: false }).waitFor();
+  assert.equal(await page.getByText(/所属が未確定の時間/).count(), 0);
+  await page.locator(".work-row").filter({ hasText: "A社" }).getByText("5h", { exact: true }).waitFor();
+
+  await openPage(page, "ホーム");
+  await page.getByRole("button", { name: "A社の案件内訳" }).waitFor();
   // The header search opens the breakdown of a client. The address names it only while it is open.
   await page.keyboard.press("/");
   await page.keyboard.type("A社");

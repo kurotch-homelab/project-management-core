@@ -142,3 +142,82 @@ export async function checkBulkInterruptions(t, newPage) {
   assert.equal(writes.length, 1);
   assert.deepEqual((await periods()).p9, []);
 }
+
+export async function checkEarlierStart(t, newPage) {
+  const { session, origin, page, writes, periods } = await openBulk(t, newPage);
+  const { scope } = session;
+  const confirm = (projectId, from, clientId, version) => session.store.confirm(scope, { scope, projectId, from, clientId, version });
+  // p1 and p2 begin in December, p3 long ago, p4 only has an end and p5 a client that is gone. p6 has no history.
+  session.catalog.projects.push(project("p6", "案件6", "a"));
+  session.asOf = "2026-01-05T03:00:00Z";
+  await confirm("p1", "2025-12-01", "a", 0); await confirm("p1", "2025-12-20", "b", 1);
+  await confirm("p2", "2025-12-15", "b", 0);
+  await confirm("p3", "2025-01-01", "a", 0);
+  await confirm("p4", "2025-12-01", null, 0);
+  await confirm("p5", "2025-12-01", "removed", 0);
+  const entry = (id, projectId, date) => ({ id, memberId: scope.memberId, projectId, kind: "work", billable: true,
+    start: date + "T00:00:00Z", end: date + "T00:01:00Z" });
+  session.entries = [entry("1", "p1", "2025-09-17"), entry("2", "p1", "2025-11-03"), entry("3", "p2", "2025-12-02"),
+    entry("4", "p2", "2025-12-16"), entry("5", "p6", "2025-03-01"), entry("6", "p5", "2025-02-01")];
+  const dialog = page.getByRole("dialog", { name: "適用日をまとめて早める" });
+  const date = dialog.getByRole("textbox", { name: /^適用日/ });
+  const months = count => dialog.getByText(`選択した案件で未確定の請求実績が残る過去の月は ${count} か月です。`).waitFor();
+  const press = name => dialog.getByRole("button", { name, exact: true }).press("Enter");
+  const rows = async () => (await dialog.getByRole("rowheader").allInnerTexts()).map(text => text.replace(/\s+/g, " "));
+  const result = (name, text) => dialog.getByRole("row").filter({ hasText: name }).getByText(text).waitFor();
+
+  // The address used by the notices opens the action once.
+  await page.route(origin + "/?view=projects&bulk=earlier", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace("<head>", '<head><meta name="demo-mode" content="projects">') });
+  });
+  await page.goto(origin + "/?view=projects&bulk=earlier");
+  await dialog.waitFor();
+  // The oldest record of a project that can move decides. Older ones of p5 and p6 do not.
+  await page.waitForFunction(() => document.querySelector("[role=dialog] input[type=text]")?.value === "2025-09-01");
+  assert.ok(!new URL(page.url()).searchParams.has("bulk"));
+  await months(0);
+  assert.deepEqual(await rows(), ["案件1", "案件2"]);
+  await dialog.getByText("所属がこの日以前に始まる 1 件は変更しません。").waitFor();
+  assert.deepEqual((await dialog.getByRole("listitem").allInnerTexts()).map(text => text.replace(/\s+/g, " ")), ["案件4", "案件5 終了済み"]);
+  await dialog.getByRole("row").filter({ hasText: "案件2" }).getByText("2025-12-15").waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // A later date leaves months behind and drops the projects that already began by then.
+  await date.fill("2025-12-10");
+  await months(1);
+  assert.deepEqual(await rows(), ["案件2"]);
+  await date.fill("2025-11-04");
+  await months(2);
+  assert.deepEqual(await rows(), ["案件1", "案件2"]);
+  await dialog.getByRole("checkbox", { name: "案件1の適用日を早める" }).press("Space");
+  await dialog.getByRole("button", { name: "1 件の適用日を早める" }).waitFor();
+  await months(0);
+  await press("取消");
+  assert.deepEqual(writes, []);
+
+  // Three projects, and another tab changes the one in the middle after the review.
+  await confirm("p6", "2025-12-05", "a", 0);
+  await page.getByRole("button", { name: "再読み込み", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "適用日をまとめて早める" }).press("Enter");
+  await dialog.getByRole("button", { name: "3 件の適用日を早める" }).waitFor();
+  assert.equal(await date.inputValue(), "2025-03-01");
+  await date.fill("2025-09-01");
+  await confirm("p2", "2025-12-18", "a", 1);
+  const kept = await periods();
+  await press("3 件の適用日を早める");
+  await dialog.getByText("3 件のうち 2 件の適用日を早めました").waitFor();
+  await result("案件1", "確定しました");
+  await result("案件2", "所属が先に変更されていました");
+  await result("案件6", "確定しました");
+  assert.deepEqual(writes, [["p1", "a", 2], ["p2", "b", 1], ["p6", "a", 1]].map(([projectId, clientId, version]) =>
+    ({ scope, projectId, from: "2025-09-01", clientId, version })));
+  await press("一覧を再読み込み");
+  await page.getByText("3 件のうち 2 件の適用日を早めました。").waitFor();
+  const after = await periods();
+  const earlier = (untilExclusive, clientId) => ({ from: "2025-09-01", untilExclusive, clientId });
+  assert.deepEqual(after, { ...kept, p1: [earlier("2025-12-01", "a"), ...kept.p1], p6: [earlier("2025-12-05", "a"), ...kept.p6] });
+  // The card shows the two periods of the same client as one.
+  const history = page.getByRole("list", { name: "所属履歴" }).getByRole("listitem").filter({ hasText: "2025-09-01 から" });
+  assert.deepEqual((await history.allInnerTexts()).map(text => text.replace(/\s+/g, " ")).sort(),
+    ["2025-09-01 から 2025-12-20 の前日まで A社", "2025-09-01 から 終了日なし A社"]);
+}

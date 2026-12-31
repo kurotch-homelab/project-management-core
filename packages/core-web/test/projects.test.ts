@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { confirmAll, type Outcome } from "../projects/confirmAll.ts";
-import { clientName, labels, unconfirmed } from "../projects/names.ts";
+import { clientName, joined, labels, unconfirmed } from "../projects/names.ts";
 
 const scope = { connectionId: "c", organizationId: "o", memberId: "m", userId: "u" };
 const changes = ["p1", "p2", "p3"].map(projectId => ({ scope, projectId, from: "2025-12-01", clientId: "a", version: 0 }));
@@ -43,4 +43,14 @@ test("names carry an ID only when they are ambiguous", () => {
   const directory = { clients: [{ id: "a", name: "A社", archived: false }] };
   assert.deepEqual([clientName(directory, "a"), clientName(directory, null), clientName(directory, "z")], ["A社", "所属履歴不明", "z"]);
   assert.deepEqual(unconfirmed({ projects: [{ id: 1, periods: [] }, { id: 2, periods: [{}] }] }).map(p => p.id), [1]);
+});
+
+test("periods that follow each other with the same client read as one", () => {
+  const period = (from: string, untilExclusive: string | null, clientId: string | null) => ({ from, untilExclusive, clientId });
+  assert.deepEqual(joined([period("2025-10-01", "2025-11-01", "a"), period("2025-11-01", "2025-12-01", "a"), period("2025-12-01", "2026-01-01", null),
+    period("2026-01-01", "2026-02-01", "a"), period("2026-02-01", null, "b")]),
+  [period("2025-10-01", "2025-12-01", "a"), period("2025-12-01", "2026-01-01", null), period("2026-01-01", "2026-02-01", "a"), period("2026-02-01", null, "b")]);
+  // A gap keeps them apart.
+  assert.equal(joined([period("2025-10-01", "2025-11-01", "a"), period("2025-11-02", null, "a")]).length, 2);
+  assert.deepEqual(joined([]), []);
 });

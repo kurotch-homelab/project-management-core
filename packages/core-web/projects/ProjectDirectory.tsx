@@ -16,8 +16,8 @@ import type { ProjectChange, ProjectDirectory as Directory } from "@project-mana
 import { sameScope } from "@project-management/core-server/projects/history";
 import { noteSession, useUnsaved } from "../shell/context";
 import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
-import { BulkConfirmation } from "./BulkConfirmation";
-import { clientName, isDate, projectNames, unconfirmed } from "./names";
+import { BulkConfirmation, type BulkKind } from "./BulkConfirmation";
+import { clientName, isDate, joined, projectNames, unconfirmed } from "./names";
 import "./projects.css";
 
 type Project = Directory["projects"][number];
@@ -122,9 +122,9 @@ export function ProjectDirectory() {
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState<"guest" | "unconnected" | null>(null);
   const [editing, setEditing] = useState<Project | null>(null);
-  const [bulk, setBulk] = useState(false);
+  const [bulk, setBulk] = useState<BulkKind | null>(null);
   const bulkOpen = useRef(false);
-  bulkOpen.current = bulk;
+  bulkOpen.current = bulk !== null;
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState<ProjectChange[]>([]);
   useUnsaved(drafts.length > 0);
@@ -135,6 +135,7 @@ export function ProjectDirectory() {
   /** The project named by the address, until the first list is shown. */
   const asked = useRef(new URLSearchParams(location.search).get("project"));
   const reveal = useRef(false);
+  const askedEarlier = useRef(new URLSearchParams(location.search).get("bulk") === "earlier");
 
   useLayoutEffect(() => {
     const origin = returnFocus.current;
@@ -175,9 +176,9 @@ export function ProjectDirectory() {
       foregroundFocus.current = null;
       returnFocus.current = null;
       setEditing(null);
-      setBulk(false);
+      setBulk(null);
       setDrafts([]);
-      setMessage(bulkOpen.current ? "接続または組織が変わったため、まとめて確定を中止しました。現在の所属を確認してください。" : "");
+      setMessage(bulkOpen.current ? "接続または組織が変わったため、まとめての変更を中止しました。現在の所属を確認してください。" : "");
     }
     try {
       const read = () => fetch(endpoint, { signal: controller.signal, cache: "no-store" });
@@ -213,6 +214,14 @@ export function ProjectDirectory() {
         setEditing(project => project && directory.projects.some(p => p.id === project.id) ? project : null);
         setDrafts(items => items.filter(draft => sameScope(directory.scope, draft.scope) &&
           directory.projects.some(project => project.id === draft.projectId)));
+      }
+      if (askedEarlier.current) {
+        // A notice about unattributed time leads here. Opening it once is enough.
+        askedEarlier.current = false;
+        const url = new URL(location.href);
+        url.searchParams.delete("bulk");
+        history.replaceState(history.state, "", url);
+        if (directory.projects.some(project => project.periods.length)) setBulk("earlier");
       }
       if (asked.current !== null) {
         const projectId = asked.current;
@@ -269,7 +278,7 @@ export function ProjectDirectory() {
   function refresh(note: string, origin?: Origin) {
     returnFocus.current = origin ?? returnFocus.current ?? "reload";
     setEditing(null);
-    setBulk(false);
+    setBulk(null);
     setData(null);
     setMessage(note);
     setLoading(true);
@@ -293,12 +302,14 @@ export function ProjectDirectory() {
     </EmptyState></Container>}
     {data && <div className="project-list" hidden={hidden}>
       {waiting > 0 && <Alert type="warning" header={`所属が未確定の案件が ${waiting} 件あります`}
-        action={<Button onClick={() => { setMessage(""); setBulk(true); }}>まとめて確定</Button>}>
+        action={<Button onClick={() => { setMessage(""); setBulk("confirm"); }}>まとめて確定</Button>}>
         確定するまで、これらの案件の時間は取引先別の集計に入りません。
       </Alert>}
       <Cards items={data.projects} trackBy="id" cardsPerRow={[{ cards: 1 }, { minWidth: 760, cards: 2 }]}
         ariaLabels={{ cardsLabel: "案件", itemSelectionLabel: () => "", selectionGroupLabel: "" }}
-        header={<Header variant="h2" counter={`（${data.projects.length}）`} description={`${data.localDate}（${data.timeZone}）の所属`}>案件</Header>}
+        header={<Header variant="h2" counter={`（${data.projects.length}）`} description={`${data.localDate}（${data.timeZone}）の所属`}
+          actions={data.projects.some(project => project.periods.length) &&
+            <Button onClick={() => { setMessage(""); setBulk("earlier"); }}>適用日をまとめて早める</Button>}>案件</Header>}
         empty={<EmptyState title="取り込んだ案件はありません。">時間記録サービスに案件を登録してから、再読み込みしてください。</EmptyState>}
         cardDefinition={{
           header: project => <SpaceBetween direction="horizontal" size="xs">
@@ -311,7 +322,7 @@ export function ProjectDirectory() {
               { label: "取込時の取引先", value: project.observedClientId === null ? "取引先なし" : clientName(data, project.observedClientId) },
             ]} /> },
             { id: "history", header: "所属履歴", content: project => project.periods.length > 0
-              ? <ul aria-label="所属履歴">{project.periods.map(period =>
+              ? <ul aria-label="所属履歴">{joined(project.periods).map(period =>
                 <li key={period.from}>{period.from} から {period.untilExclusive ? `${period.untilExclusive} の前日まで` : "終了日なし"}　{clientName(data, period.clientId)}</li>
               )}</ul> : "確定した所属はありません" },
             { id: "actions", content: project => {
@@ -340,8 +351,8 @@ export function ProjectDirectory() {
         }} />
     </div>}
     </div></ContentLayout>
-    {bulk && data && <BulkConfirmation directory={data} viewTag={viewTag} checking={loading} readError={error} retry={() => void load()}
-      close={() => setBulk(false)} finished={refresh} />}
+    {bulk && data && <BulkConfirmation key={bulk} kind={bulk} directory={data} viewTag={viewTag} checking={loading} readError={error} retry={() => void load()}
+      close={() => setBulk(null)} finished={refresh} />}
     {editing && data && <ProjectEditor data={data} project={editing} checking={loading}
       readError={error} retry={() => void load()} viewTag={viewTag} canSave={() => verified.current && sameView()} signedOut={() => refresh("")}
       draft={drafts.find(change => change.projectId === editing.id)} close={() => setEditing(null)}
