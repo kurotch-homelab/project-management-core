@@ -99,9 +99,9 @@ export function BulkConfirmation({ directory, viewTag, checking, readError, retr
           itemSelectionLabel: (_, project) => `${names.get(project.id)}を確定する` }}
         empty={<Box textAlign="center">まとめて確定できる案件はありません。</Box>}
         columnDefinitions={[
-          { id: "project", header: "案件", isRowHeader: true, cell: project => names.get(project.id) },
-          { id: "client", header: "取引先", cell: project => clientName(data, project.observedClientId) },
-          ...(results ? [{ id: "result", header: "結果", cell: (project: typeof targets[number]) => {
+          { id: "project", header: "案件", isRowHeader: true, minWidth: 100, cell: project => names.get(project.id) },
+          { id: "client", header: "取引先", minWidth: 100, cell: project => clientName(data, project.observedClientId) },
+          ...(results ? [{ id: "result", header: "結果", minWidth: 130, cell: (project: typeof targets[number]) => {
             const result = results.get(project.id)!;
             return running && result === "notSent" ? <StatusIndicator type="pending">待機中</StatusIndicator>
               : <StatusIndicator type={outcomes[result][0]}>{outcomes[result][1]}</StatusIndicator>;

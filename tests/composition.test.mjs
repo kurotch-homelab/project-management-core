@@ -105,6 +105,7 @@ test("a composition replaces extensions.ts to add pages, connections and banners
         await note.fill("架空の入力");
         await openPage(page, "接続");
         await confirmation.waitFor();
+        assert.equal(await confirmation.evaluate(el => getComputedStyle(el).backgroundColor), colorScheme === "dark" ? "rgb(22, 29, 38)" : "rgb(255, 255, 255)");
         await page.keyboard.press("Escape");
         await confirmation.waitFor({ state: "detached" });
         assert.equal(await note.inputValue(), "架空の入力");
