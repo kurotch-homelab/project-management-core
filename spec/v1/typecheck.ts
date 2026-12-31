@@ -39,7 +39,6 @@ export function missingFromClients(monthly: Monthly): number | null {
   const time = monthly.unattributed;
   return time?.status === "available" ? time.projectSeconds + time.withoutProjectSeconds : null;
 }
-type Directory = operations["getProjectDirectory"]["responses"][200]["content"]["application/json"];
 export function pastBillableDates(dir: Directory): string[] | undefined {
   return dir.unconfirmedMonths?.flatMap(row => row.firstDates);
 }
