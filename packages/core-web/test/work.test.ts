@@ -19,8 +19,10 @@ function demo(stateExample = false, values = new Map<string, string>()) {
 test("filtering keeps undetermined clients visible alongside confirmed adjustments", async () => {
   const [below, above] = (await demo().readMonth(december.month)).clients;
   const [preparing, unavailable] = (await demo(true).readMonth(december.month)).clients;
-  assert.match(forecastGuidance({ ...preparing, projectForecasts: [] })!, /「案件」で取引先と適用日/);
-  assert.match(forecastGuidance(preparing)!, /日が変わってから再取得/);
+  assert.match(forecastGuidance({ ...preparing, projectForecasts: [] })!, /「案件の所属」で取引先と適用日/);
+  assert.match(forecastGuidance({ ...preparing, projectForecasts: [{ projectId: "dev", status: "preparing", seconds: null }] })!, /日が変わってから再取得/);
+  // A later month has no project forecasts yet.
+  assert.match(forecastGuidance(preparing)!, /対象の月になり/);
   assert.match(forecastGuidance(unavailable)!, /接続設定を確認して再試行/);
   assert.equal(forecastGuidance(below), null);
   assert.deepEqual(adjustmentFilter([below, unavailable]), { visible: [below, unavailable], adjustments: 1, undetermined: 1 });
