@@ -74,7 +74,7 @@
             }
           },
           "projectForecasts": {
-            "description": "当月の傾向から会社合計と同じ計算で按分した案件別の月末予測。当月以外と実績を取得できない場合は省略する。",
+            "description": "案件ごとの曜日別実績から求めた月末予測。取引先の見込みは所属案件の合計。当月以外と実績を取得できない場合は省略する。",
             "type": "array",
             "items": {
               "oneOf": [
@@ -88,7 +88,13 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": ["projectId", "status", "seconds"],
-                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"type": "string", "enum": ["preparing", "unavailable"]}, "seconds": {"type": "null"}}
+                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"const": "preparing"}, "seconds": {"type": "null"}, "reason": {"const": "membershipHistory"}}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["projectId", "status", "seconds"],
+                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"const": "unavailable"}, "seconds": {"type": "null"}}
                 }
               ]
             }

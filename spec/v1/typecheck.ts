@@ -32,6 +32,9 @@ export function projectLabel(row: DailyRow): string {
 export function readForecast(client: Monthly["clients"][number]): number | null {
   return client.forecast.seconds;
 }
+export function preparingReason(client: Monthly["clients"][number]): "membershipHistory" | undefined {
+  return client.forecast.status === "preparing" ? client.forecast.reason : undefined;
+}
 export function sampleMethod(client: Monthly["clients"][number]): "weekday" | "completedDays" | undefined {
   return client.forecastSample?.method;
 }

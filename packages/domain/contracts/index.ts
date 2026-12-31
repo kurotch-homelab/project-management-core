@@ -8,10 +8,9 @@ export interface MonthlyContract extends ClientMonth {
   maximumSeconds: number | null;
 }
 
-type MissingForecast = {
-  status: "preparing" | "unavailable" | "pastMonth";
-  seconds: null;
-};
+type MissingForecast =
+  | { status: "preparing"; seconds: null; reason?: "membershipHistory" }
+  | { status: "unavailable" | "pastMonth"; seconds: null };
 
 export interface MonthlyTotals extends ClientMonth {
   /** Registered billable work for this member and client. Null means retrieval failed. */
@@ -35,7 +34,7 @@ function assessForecast(
   forecast: MonthlyTotals["forecast"],
 ): ForecastAssessment {
   if (forecast.status !== "available") {
-    return { status: forecast.status, seconds: null, differenceSeconds: null };
+    return { ...forecast, differenceSeconds: null };
   }
   const { seconds } = forecast;
   if (minimumSeconds !== null && seconds < minimumSeconds) {

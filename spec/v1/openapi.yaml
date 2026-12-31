@@ -347,6 +347,7 @@ paths:
                 twoClients:
                   externalValue: ./examples/contracts/response.json
                 weekdayForecast: { externalValue: ./examples/contracts/weekday-forecast.json }
+                projectWeekdays: { externalValue: ./examples/contracts/project-weekdays.json }
         '400':
           $ref: '#/components/responses/InvalidInput'
     put:

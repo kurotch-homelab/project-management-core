@@ -1,0 +1,144 @@
+{
+  "context": {
+    "memberId": "owner",
+    "organizationId": "example",
+    "connectionId": "example-source",
+    "asOf": "2026-12-29T12:00:00+09:00",
+    "timeZone": "Asia/Tokyo",
+    "weekStartsOn": "monday"
+  },
+  "month": "2026-12",
+  "clients": [
+    {
+      "clientName": "A社",
+      "contract": {
+        "clientId": "a",
+        "month": "2026-12",
+        "minimumSeconds": null,
+        "maximumSeconds": null,
+        "version": 0
+      },
+      "actual": {
+        "status": "available",
+        "seconds": 57600,
+        "breakdown": [
+          {
+            "date": "2026-12-21",
+            "clientId": "a",
+            "projectId": "monday",
+            "seconds": 28800
+          },
+          {
+            "date": "2026-12-28",
+            "clientId": "a",
+            "projectId": "monday",
+            "seconds": 28800
+          }
+        ]
+      },
+      "neededToMinimumSeconds": null,
+      "remainingToMaximumSeconds": null,
+      "forecast": {
+        "status": "noLimits",
+        "seconds": 57600,
+        "differenceSeconds": 0
+      },
+      "forecastSample": {
+        "method": "weekday",
+        "from": "2026-12-15",
+        "through": "2026-12-28"
+      },
+      "projectForecasts": [
+        {
+          "projectId": "monday",
+          "status": "available",
+          "seconds": 57600
+        }
+      ]
+    },
+    {
+      "clientName": "B社",
+      "contract": {
+        "clientId": "b",
+        "month": "2026-12",
+        "minimumSeconds": null,
+        "maximumSeconds": null,
+        "version": 0
+      },
+      "actual": {
+        "status": "available",
+        "seconds": 57600,
+        "breakdown": [
+          {
+            "date": "2026-12-15",
+            "clientId": "b",
+            "projectId": "tuesday",
+            "seconds": 28800
+          },
+          {
+            "date": "2026-12-22",
+            "clientId": "b",
+            "projectId": "tuesday",
+            "seconds": 28800
+          }
+        ]
+      },
+      "neededToMinimumSeconds": null,
+      "remainingToMaximumSeconds": null,
+      "forecast": {
+        "status": "noLimits",
+        "seconds": 86400,
+        "differenceSeconds": 0
+      },
+      "forecastSample": {
+        "method": "weekday",
+        "from": "2026-12-15",
+        "through": "2026-12-28"
+      },
+      "projectForecasts": [
+        {
+          "projectId": "tuesday",
+          "status": "available",
+          "seconds": 86400
+        }
+      ]
+    },
+    {
+      "clientName": "C社",
+      "contract": {
+        "clientId": "c",
+        "month": "2026-12",
+        "minimumSeconds": 3600,
+        "maximumSeconds": null,
+        "version": 1
+      },
+      "actual": {
+        "status": "available",
+        "seconds": 0,
+        "breakdown": []
+      },
+      "neededToMinimumSeconds": 3600,
+      "remainingToMaximumSeconds": null,
+      "forecast": {
+        "status": "preparing",
+        "reason": "membershipHistory",
+        "seconds": null,
+        "differenceSeconds": null
+      },
+      "projectForecasts": [
+        {
+          "projectId": "future",
+          "status": "preparing",
+          "seconds": null,
+          "reason": "membershipHistory"
+        }
+      ]
+    }
+  ],
+  "unattributed": {
+    "status": "available",
+    "projects": 1,
+    "projectSeconds": 1800,
+    "withoutProjectSeconds": 0
+  }
+}

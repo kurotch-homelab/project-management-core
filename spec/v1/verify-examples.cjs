@@ -328,6 +328,7 @@ const samples = [
   ["ProjectDirectory", example("projects", "directory", "project-directory")],
   ["ProjectDirectory", example("projects", "unconfirmed-months", "project-directory")],
   ["MonthlyContracts", example("contracts", "weekday-forecast", "monthly-contracts")],
+  ["MonthlyContracts", example("contracts", "project-weekdays", "monthly-contracts")],
   ["ProjectChange", example("projects", "change", "project-change")],
   ["TimeSummary", summary], ["TimeSummary", disconnected], ["MonthlyContracts", monthly],
   ["MonthlyContracts", states], ["MonthlyContractUpdate", update], ["MonthlyContract", saved],
