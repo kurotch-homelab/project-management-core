@@ -86,7 +86,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   }];
   const clients = [{ id: clientId, name: "Example client", is_archived: false }];
   const upstream = { entries, clients, extraProjects: [] as { id: string; name: string; is_archived: boolean; is_billable: boolean; client_id: string | null }[], tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT as string | undefined, ttl: 3600, user, member,
-    reads: [] as string[], tokenRequests: 0, redirectToken: false, tokenAudience: env.OIDC_CLIENT_ID,
+    organizationEntries: false, reads: [] as string[], tokenRequests: 0, redirectToken: false, tokenAudience: env.OIDC_CLIENT_ID,
     denyAssignment: false, wrongKey: false, wrongNonce: false, fail: false };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
@@ -180,7 +180,7 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       }
       const selected = organizations.find(id => url.pathname.startsWith("/api/organizations/" + id + "/"));
       if (url.pathname === "/api/organizations/" + selected + "/time-entries") {
-        assert.equal(url.searchParams.get("member_id"), upstream.member);
+        assert.equal(url.searchParams.get("member_id"), upstream.organizationEntries ? null : upstream.member);
         const data = upstream.entries.map(entry => ({ organization_id: selected, user_id: upstream.user, ...entry }));
         return json(res, { data, meta: { total: data.length } });
       }

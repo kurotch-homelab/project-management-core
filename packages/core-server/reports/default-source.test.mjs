@@ -7,7 +7,6 @@ import { clientId, organization, projectId, ownerFixture } from "../test/owner-f
 import { ownerHttp } from "../test/owner-http.mjs";
 import { day, extensionId, reportFixture, target } from "../test/report-fixture.mjs";
 
-// Without a configured reader, the report job reads the selected connection's own entries.
 test("a report without its own reader uses completed billable solidtime descriptions", { timeout: 60_000 }, async t => {
   const { url, config, reports, inputs, clients, history } = await reportFixture(t);
   delete reports.read;
@@ -16,13 +15,14 @@ test("a report without its own reader uses completed billable solidtime descript
   const entry = (id, start, end, extra = {}) => ({ id: "00000000-0000-4000-8000-0000000009" + id, member_id: upstream.member,
     project_id: projectId, type: "work", billable: true, start, end, description: "作業 " + id, ...extra });
   upstream.entries = [
-    entry("01", "2025-12-15T00:00:00Z", "2025-12-15T01:00:00Z"),
+    entry("01", "2025-12-15T00:00:00Z", "2025-12-15T01:00:00Z", { user_id: crypto.randomUUID(), member_id: crypto.randomUUID() }),
     entry("02", "2025-12-15T01:00:00Z", "2025-12-15T02:00:00Z", { billable: false }),
     entry("03", "2025-12-15T02:00:00Z", null),
     entry("04", "2025-12-16T00:00:00Z", "2025-12-16T01:00:00Z"),
     entry("05", "2025-12-15T03:00:00Z", "2025-12-15T04:00:00Z", { description: "" }),
   ];
-  const app = createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, config);
+  upstream.organizationEntries = true;
+  const app = createApp({ ...env, CONTRACT_DATABASE_URL: url.href, SOLIDTIME_ENTRY_SCOPE: "organization" }, undefined, config);
   web.on("request", getRequestListener(req => app.fetch(req)));
   const { login, request } = ownerHttp(origin);
   await login();

@@ -120,7 +120,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const revision = settings.revision();
     const tag = sessionTag(c);
     return {
-      stamp: `${tag}.${revision}`,
+      stamp: `${tag}.${revision}.${settings.entryScope}`,
       check() {
         if (!sessionTag(c)) throw new HTTPException(401, { res: c.body(null, 401) });
         if (settings.revision() !== revision) {
@@ -155,7 +155,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     access.check();
     return { ...session, ...access };
   }));
-  // Default material source: the selected connection's own entries, tagged with the verified identity.
+  // Report materials use the same entry scope and verified identity as summary reads.
   async function solidtimeMaterials(scope: Readonly<ExtensionScope>) {
     const connection = await settings.selectedConnection();
     if (!connection || connection.connectionId !== scope.connectionId || scope.issuer !== issuer || scope.subject !== subject) {
@@ -203,7 +203,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   app.route("/mcp", mcpRoutes(grants, store, async c => {
     if (!owner.origin) throw new HTTPException(403);
     const revision = settings.revision();
-    return summaryAccess(c, { stamp: String(revision), check() {
+    return summaryAccess(c, { stamp: `${revision}.${settings.entryScope}`, check() {
       if (revision !== settings.revision()) throw new HTTPException(403);
     } }, false);
   }, owner.origin, secrets));

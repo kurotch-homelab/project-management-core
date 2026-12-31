@@ -16,6 +16,8 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function configuration(env: NodeJS.ProcessEnv, credential?: SolidtimeCredential) {
   const { SOLIDTIME_API_BASE_URL: apiBaseUrl, SOLIDTIME_TOKEN: token, SOLIDTIME_USER_ID: expectedUserId,
     SOLIDTIME_SELECTION_FILE: file, SOLIDTIME_ORGANIZATION_IDS: ids } = env;
+  const entryScope = env.SOLIDTIME_ENTRY_SCOPE ?? "member";
+  if (entryScope !== "member" && entryScope !== "organization") return null;
   if (!apiBaseUrl || !URL.canParse(apiBaseUrl) || Boolean(token) === Boolean(credential) || !expectedUserId || !uuid.test(expectedUserId) ||
       !file || !isAbsolute(file) || !ids) return null;
   const url = new URL(apiBaseUrl);
@@ -26,7 +28,7 @@ function configuration(env: NodeJS.ProcessEnv, credential?: SolidtimeCredential)
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   const connectionId = createHash("sha256").update(url.href).digest("hex");
   const source: SolidtimeCredential = credential ?? { token: async () => token! };
-  return { apiBaseUrl, source, expectedUserId, file, organizations, connectionId };
+  return { apiBaseUrl, source, expectedUserId, file, organizations, connectionId, entryScope } as const;
 }
 
 export class SelectionConflict extends Error {}
@@ -93,5 +95,5 @@ export function connectionSettings(env: NodeJS.ProcessEnv, credential?: Solidtim
     if (!config || organizationId === null) return null;
     return connect(organizationId);
   }
-  return { status, update, selectedConnection, revision: () => committed };
+  return { status, update, selectedConnection, revision: () => committed, entryScope: config?.entryScope };
 }

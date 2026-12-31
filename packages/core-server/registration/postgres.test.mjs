@@ -110,6 +110,18 @@ test("owner confirmation rechecks identity, actual entries and membership before
   assert.equal((await f.get(f.root)).pending.length, 0);
 });
 
+test("organization entries from another account cannot confirm an otherwise exact registration receipt", async t => {
+  const f = await registrationFixture(t);
+  f.restart(true, "organization");
+  await f.login();
+  const reviewed = await f.review();
+  f.fixture.afterReceive = () => { f.upstream.entries[0].user_id = randomUUID(); };
+  const response = await f.post(reviewed);
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { state: "pending" });
+  assert.equal((await f.summary()).periods.today.actual.seconds, 2);
+});
+
 test("a newer revision of the same assignment cannot confirm the earlier review", { timeout: 45_000 }, async t => {
   const f = await registrationFixture(t);
   f.restart(true);
