@@ -25,20 +25,31 @@ export function useUnsaved(dirty: boolean) {
   useEffect(() => () => track(part, false), [track, part]);
 }
 
-let signedOut = false;
+let session: "unknown" | "in" | "out" = "unknown";
+let reports: boolean | null = null;
 const listeners = new Set<() => void>();
 
 /** Pages pass the status of their own reads, so the header needs no request of its own. */
 export function noteSession(status: number) {
-  const next = status === 401 ? true : status >= 200 && status < 300 ? false : signedOut;
-  if (next === signedOut) return;
-  signedOut = next;
+  const next = status === 401 ? "out" : status >= 200 && status < 300 ? "in" : session;
+  if (next === session) return;
+  session = next;
+  // The next owner can have other extensions.
+  if (next === "out") reports = null;
   for (const listener of listeners) listener();
 }
 
-export function useSignedOut() {
-  return useSyncExternalStore(listener => {
-    listeners.add(listener);
-    return () => { listeners.delete(listener); };
-  }, () => signedOut);
+/** A page that read the extensions passes on whether one of them offers reports. */
+export function noteReports(offered: boolean) {
+  if (offered === reports) return;
+  reports = offered;
+  for (const listener of listeners) listener();
 }
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export const useSession = () => useSyncExternalStore(subscribe, () => session);
+export const useReports = () => useSyncExternalStore(subscribe, () => reports);

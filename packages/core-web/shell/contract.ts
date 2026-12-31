@@ -46,6 +46,7 @@ export const corePages = [
   { id: "work", section: "work", title: "稼働一覧" },
   { id: "candidates", section: "work", title: "未登録時間" },
   { id: "projects", section: "clients", title: "案件の所属" },
+  { id: "report-drafts", section: "reports", title: "報告書の下書き" },
   { id: "connections", section: "settings", title: "接続" },
   { id: "extensions", section: "settings", title: "クライアント別の拡張機能" },
   { id: "mail", section: "settings", title: "メール" },

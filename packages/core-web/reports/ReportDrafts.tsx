@@ -1,4 +1,4 @@
-import { ReportEditor, type ReportEdits } from "../reports/ReportEditor";
+import { ReportEditor, type ReportEdits } from "./ReportEditor";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import Alert from "@cloudscape-design/components/alert";
@@ -10,7 +10,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { useShown } from "../src/useShown";
 import type { ReportJob } from "@project-management/core-server";
-import "./settings.css";
+import "../settings/settings.css";
 
 interface Props { edits: ReportEdits; clientId: string; clientName: string; extensionId: string; months: string[]; stamp: string; version: number }
 const labels = { pending: ["in-progress", "処理中"], completed: ["success", "完了"],
@@ -116,7 +116,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
     } catch {
       if (!controller.signal.aborted) {
         setJobs(null);
-        setMessage("受付を確認できません。設定を再読み込みするか、同じ依頼を再試行してください。");
+        setMessage("受付を確認できません。再読み込みするか、同じ依頼を再試行してください。");
         setBusy(false);
       }
     } finally { submission.current = null; }
@@ -183,7 +183,7 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
           onChange={({ detail }) => select({ ...selection, date: detail.value })} />
       </FormField>}
     </SpaceBetween>
-    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName + "（" + clientId + "）"} period={period} />
+    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} />
       : <p role="status">対象月の日付を選んでください。</p>}
   </SpaceBetween>;
 }

@@ -12,6 +12,7 @@
     "./extensions": "./settings/ClientExtensions.tsx",
     "./mcp": "./settings/McpSettings.tsx",
     "./mail": "./settings/MailSettings.tsx",
+    "./reports": "./reports/ReportDraftsPage.tsx",
     "./settings": "./settings/Settings.tsx",
     "./shell": "./shell/index.ts",
     "./states": "./src/states.tsx",

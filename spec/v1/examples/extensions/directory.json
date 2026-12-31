@@ -26,6 +26,7 @@
       "enabled": true,
       "version": 1,
       "screenMonths": [],
+      "reports": true,
       "reportMonths": ["2025-12"]
     },
     {

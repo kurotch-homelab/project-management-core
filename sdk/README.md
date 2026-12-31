@@ -47,7 +47,7 @@ export const extensions: WebExtensions = {
 - 各ファイルは部品を `default` で公開します。ページと接続は `{ setUnsaved(dirty: boolean): void }` を受け取り、未保存の入力があるあいだ `true` を渡します。
 - ページは `/?view=<id>` で開きます。`section` は `work`、`clients`、`billing`、`reports`、`settings` のどれかです。ページは `ContentLayout` と `Header variant="h1"` を描き、接続は枠と見出しを除いた中身だけを描きます。お知らせは何も表示しないとき `null` を返せます。
 - `id` は英小文字で始まる 40 文字以内の英小文字・数字・ハイフンです。本体のページ、`settings`、追加したほかの項目と重複できません。不正な ID と重複は、画面に原因を表示して停止します。
-- `hiddenPages` のページはメニュー、アドレス、本体内のリンクから外れます。`home` と、ログイン後に戻る `connections` は隠せません。`demo: false` でデモのリンクとアドレスを外します。
+- `hiddenPages` のページはメニュー、アドレス、本体内のリンクから外れます。`home` と、ログイン後に戻る `connections` は隠せません。`report-drafts` は、報告書に対応した拡張機能をサーバーに導入したときだけメニューに出ます。`demo: false` でデモのリンクとアドレスを外します。
 - 同一オリジンの `/?view=...` へのリンクは、枠が再読み込みなしで開きます。`@project-management/core-web/states` の `Loading`、`EmptyState`、`SignedOut` を使うと、本体と同じ状態表示になります。
 
 枠と画面の決まりは[画面設計](https://github.com/kurotch-homelab/project-management-core/blob/main/docs/project-management/DESIGN.md#共通の枠)を参照してください。

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { chooseOption, openPage } from "../tests/controls.mjs";
+import { chooseOption, headingFocused, openPage } from "../tests/controls.mjs";
 import { foreground, holdResponse } from "../tests/foreground.mjs";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
 import { clientId, organization } from "../packages/core-server/test/owner-fixture.ts";
@@ -56,6 +56,8 @@ for (const [width, scheme, client, period, original] of [
       page.getByRole("switch", { name: "作業報告", exact: true }).press("Space"),
     ]);
     assert.equal(enabled.status(), 204);
+    await page.getByRole("link", { name: "報告書の下書きを開く" }).press("Enter");
+    await headingFocused(page, "報告書の下書き");
     if (period === day) {
       await chooseOption(page.getByLabel("報告の種類"), "日報");
       await page.getByRole("textbox", { name: "報告の対象日" }).fill(period);
@@ -175,7 +177,7 @@ for (const [width, scheme, client, period, original] of [
     reports.months = () => [];
     await foreground(page, "focus");
     await field(2).waitFor({ state: "detached" });
-    await page.getByRole("switch", { name: "作業報告" }).waitFor();
+    await page.getByText("報告書を作成できる月がありません。").waitFor();
     assert.equal(await button("原本 1 を確認・編集").count(), 0);
     reports.months = grants;
     await foreground(page, "focus");

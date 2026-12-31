@@ -13,6 +13,8 @@ export interface ExtensionDirectory {
   extensions: {
     id: string; name: string; enabled: boolean; version: number;
     screenMonths: string[]; screenGrantsUnavailable?: true;
+    /** The extension offers reports, whether or not it is enabled for this client. */
+    reports?: true;
     reportMonths?: string[]; reportGrantsUnavailable?: true;
   }[];
   history: ExtensionHistory[];
@@ -73,7 +75,7 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
     client.check();
     const extensions = [...installed].map(([id, item]) => {
       const { enabled, version } = settings.get(id) ?? { enabled: false, version: 0 };
-      const entry: ExtensionDirectory["extensions"][number] = { id, name: item.name, enabled, version, screenMonths: [] };
+      const entry: ExtensionDirectory["extensions"][number] = { id, name: item.name, enabled, version, screenMonths: [], ...(item.reports && { reports: true }) };
       if (enabled && item.reports) {
         try { entry.reportMonths = reportMonths(item.reports, client.identity, client.clientId); }
         catch { entry.reportGrantsUnavailable = true; }

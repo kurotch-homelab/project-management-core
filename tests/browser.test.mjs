@@ -26,6 +26,8 @@ function unexpectedApiRequests(context, projects) {
         !view.search && !projects) return;
     if (projects && pathname === "/v1/projects" && ["GET", "PUT"].includes(request.method())
       && new URL(request.frame().url()).searchParams.get("view") === "projects") return;
+    // A signed-in page asks once whether an extension offers reports.
+    if (projects && pathname === "/v1/extensions" && request.method() === "GET" && view.searchParams.get("view") === "projects") return;
     unexpected.push(`${request.method()} ${pathname}`);
   });
   return unexpected;

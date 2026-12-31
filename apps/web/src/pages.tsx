@@ -22,6 +22,7 @@ export async function loadPage(id: CorePageId, site: SiteKind): Promise<Loaded> 
     }
     case "candidates": return { default: (await import("./OwnerOverview")).OwnerCandidates };
     case "projects": return { default: (await import("@project-management/core-web/projects")).ProjectDirectory };
+    case "report-drafts": return { default: (await import("@project-management/core-web/reports")).ReportDraftsPage };
     case "extensions": return { default: (await import("@project-management/core-web/extensions")).ClientExtensions };
     case "connections": {
       const { ConnectionsPage } = await import("@project-management/core-web/settings");

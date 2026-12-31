@@ -13,10 +13,11 @@ import SideNavigation, { type SideNavigationProps } from "@cloudscape-design/com
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { EmptyState } from "../src/states";
 import { checkExtensions, sections, type CorePageId, type PageProps, type WebExtensions } from "./contract";
-import { noteSession, ShellContext, useSignedOut } from "./context";
+import { noteSession, ShellContext, useSession } from "./context";
 import { Loaded } from "./Loaded";
 import { resolveRoute, type DemoServer, type SiteKind } from "./routes";
 import { appName, TopBar } from "./TopBar";
+import { useReportsOffered } from "./useReportsOffered";
 import "./shell.css";
 
 const menuLabels = { navigation: "メニュー", navigationToggle: "メニューを開く", navigationClose: "メニューを閉じる", notifications: "お知らせ" };
@@ -47,6 +48,14 @@ function entryKey(): string {
   return shellKey;
 }
 
+// Report drafts used to be part of the extension settings. An entry that remembers one opens where drafts are now.
+function followMovedDraft() {
+  const url = new URL(location.href);
+  if (url.searchParams.get("view") !== "extensions" || !Object.keys(history.state?.reportDrafts ?? {}).length) return;
+  url.searchParams.set("view", "report-drafts");
+  history.replaceState(history.state, "", url);
+}
+
 function LeaveConfirmation({ onStay, onLeave }: { onStay(): void; onLeave(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -70,9 +79,18 @@ function LeaveConfirmation({ onStay, onLeave }: { onStay(): void; onLeave(): voi
 }
 
 function Shell({ extensions, server, loadPage }: Props) {
-  const [visit, setVisit] = useState(() => ({ key: entryKey(), href: location.href, count: 0, leaving: false }));
-  const { site, page } = useMemo(() => resolveRoute(visit.href, server, extensions), [visit.href, server, extensions]);
-  const signedOut = useSignedOut();
+  const [visit, setVisit] = useState(() => {
+    followMovedDraft();
+    return { key: entryKey(), href: location.href, count: 0, leaving: false };
+  });
+  const session = useSession();
+  const signedOut = session === "out";
+  const plain = useMemo(() => resolveRoute(visit.href, server, extensions), [visit.href, server, extensions]);
+  // Every core page reads the session itself. An added page may not, so there the question goes out at once.
+  const added = extensions.pages.some(item => item.id === plain.page?.id);
+  const reports = useReportsOffered(plain.site.kind === "owner" && !extensions.hiddenPages.includes("report-drafts") &&
+    (session === "in" || (added && !signedOut)), visit.count);
+  const { site, page } = useMemo(() => resolveRoute(visit.href, server, extensions, reports), [visit.href, server, extensions, reports]);
   const layout = useRef<AppLayoutProps.Ref>(null);
   const content = useRef<HTMLDivElement>(null);
   const [leaving, setLeaving] = useState<{ proceed(): void } | null>(null);
@@ -100,6 +118,7 @@ function Shell({ extensions, server, loadPage }: Props) {
   }, [track]);
 
   const show = useCallback(() => {
+    followMovedDraft();
     const entry = { key: entryKey(), href: location.href };
     // On a narrow screen this closes the menu and focuses its button. Let that finish before the heading takes focus.
     flushSync(() => layout.current?.closeNavigationIfNecessary());
@@ -222,7 +241,7 @@ function Shell({ extensions, server, loadPage }: Props) {
     <TopBar home={home} site={site} signedOut={signedOut} open={open} logout={() => leave(() => void logout())} />
     <AppLayout ref={layout} headerSelector="#app-header" toolsHide maxContentWidth={1280} navigationWidth={260}
       ariaLabels={menuLabels}
-      navigation={<div className="shell-navigation"><SideNavigation items={items} activeHref={page ? site.href(page.id)! : undefined} /></div>}
+      navigation={<div className="shell-navigation"><SideNavigation items={items} activeHref={(page && site.href(page.id)) ?? undefined} /></div>}
       breadcrumbs={<BreadcrumbGroup items={[{ text: "ホーム", href: home },
         ...(page?.id === "home" ? [] : [{ text: title, href: location.href }])]} />}
       notifications={hasNotifications && <div className="shell-notifications">
