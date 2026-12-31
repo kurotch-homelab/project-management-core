@@ -71,7 +71,7 @@ function LeaveConfirmation({ onStay, onLeave }: { onStay(): void; onLeave(): voi
 }
 
 function Shell({ extensions, server, loadPage }: Props) {
-  const [visit, setVisit] = useState(() => ({ key: entryKey(), href: location.href, count: 0, fromMenu: false }));
+  const [visit, setVisit] = useState(() => ({ key: entryKey(), href: location.href, count: 0 }));
   const { site, page } = useMemo(() => resolveRoute(visit.href, server, extensions), [visit.href, server, extensions]);
   const layout = useRef<AppLayoutProps.Ref>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -97,9 +97,9 @@ function Shell({ extensions, server, loadPage }: Props) {
   const shell = useMemo(() => ({ site, track }), [site, track]);
 
   const show = useCallback(() => {
-    const fromMenu = Boolean(document.activeElement?.closest(".shell-navigation"));
-    layout.current?.closeNavigationIfNecessary();
-    const entry = { key: entryKey(), href: location.href, fromMenu };
+    const entry = { key: entryKey(), href: location.href };
+    // On a narrow screen this closes the menu and focuses its button. Let that finish before the heading takes focus.
+    flushSync(() => layout.current?.closeNavigationIfNecessary());
     // The address has already changed. Unmount the previous page now, before it can write to the new one.
     flushSync(() => {
       setNotice("");
@@ -159,18 +159,8 @@ function Shell({ extensions, server, loadPage }: Props) {
       heading.focus({ preventScroll: true });
     }
     const observer = new MutationObserver(focusHeading);
-    // On a narrow screen the layout closes the menu and gives its button focus once.
-    function menuClosed(event: FocusEvent) {
-      if ((event.target as Element).getAttribute("aria-label") !== menuLabels.navigationToggle) return;
-      window.removeEventListener("focusin", menuClosed);
-      focusHeading();
-    }
-    const stop = () => {
-      observer.disconnect();
-      window.removeEventListener("focusin", menuClosed);
-    };
+    const stop = () => observer.disconnect();
     focusHeading();
-    if (visit.fromMenu) window.addEventListener("focusin", menuClosed);
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("keydown", stop, true);
     window.addEventListener("pointerdown", stop, true);
