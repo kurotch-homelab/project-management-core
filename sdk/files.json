@@ -39,6 +39,7 @@
     "reports/ReportDrafts.tsx",
     "reports/ReportDraftsPage.tsx",
     "reports/ReportEditor.tsx",
+    "reports/useReportEdits.ts",
     "settings/ClientExtensions.tsx",
     "settings/McpPreview.tsx",
     "settings/McpSettings.tsx",

@@ -5,17 +5,25 @@ interface Shell {
   site: Site;
   /** Record whether one part of the page holds unsaved input. */
   track(part: string, dirty: boolean): void;
+  /** Go on at once, or after the owner agreed to give up unsaved input. */
+  leave(proceed: () => void): void;
 }
 
 // Components also work outside the shell, with the plain owner addresses and without the leave confirmation.
 export const ShellContext = createContext<Shell>({
   site: resolveRoute("http://localhost/", null, { pages: [], connections: [], banners: [], hiddenPages: [], demo: true }).site,
   track() {},
+  leave: proceed => proceed(),
 });
 
 /** Addresses of the pages that exist here. A link whose address is null must not be shown. */
 export function useSite() {
   return useContext(ShellContext).site;
+}
+
+/** For a switch inside a page that gives up unsaved input. It asks the same question as leaving the page. */
+export function useLeave() {
+  return useContext(ShellContext).leave;
 }
 
 export function useUnsaved(dirty: boolean) {

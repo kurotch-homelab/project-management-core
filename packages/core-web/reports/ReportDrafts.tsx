@@ -1,4 +1,5 @@
-import { ReportEditor, type ReportEdits } from "./ReportEditor";
+import { ReportEditor } from "./ReportEditor";
+import type { ReportEdits } from "./useReportEdits";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import Alert from "@cloudscape-design/components/alert";
@@ -97,7 +98,6 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
     const id = pending ?? crypto.randomUUID();
     const controller = new AbortController();
     submission.current = controller;
-    edits.delete(extensionId);
     setOpened(null);
     setBusy(true);
     try {
@@ -124,7 +124,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
 
   return <SpaceBetween size="s">
     <SpaceBetween direction="horizontal" size="xs">
-      <Button disabled={busy || (!pending && !jobs)} onClick={() => void create()}>
+      <Button disabled={busy || (!pending && !jobs)} onClick={() => edits.giveUp(extensionId, () => void create())}>
         {pending ? "同じ依頼を再試行" : jobs?.length ? "新しい版を作成" : "下書きを作成"}
       </Button>
       <Button iconName="refresh" disabled={busy} onClick={() => setRevision(r => r + 1)}>下書きの履歴を更新</Button>
@@ -137,7 +137,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
         {job.original && <>
           <Box color="text-body-secondary">版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）</Box>
           <Button ariaExpanded={opened === job.id} disabled={busy}
-            onClick={() => { edits.delete(extensionId); setOpened(opened === job.id ? null : job.id); }}>
+            onClick={() => edits.giveUp(extensionId, () => setOpened(opened === job.id ? null : job.id))}>
             {opened === job.id ? "本文の確認を閉じる" : `原本 ${job.original.version} を確認・編集`}
           </Button>
         </>}
@@ -161,9 +161,10 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
   });
   const { month, daily, date } = selection;
   function select(next: typeof selection) {
-    edits.delete(extensionId);
-    setSelection(next);
-    if (!next.daily || (next.date.length === 10 && next.date.slice(0, 7) === next.month)) remember(selectionKey, next.daily ? next.date : next.month);
+    edits.giveUp(extensionId, () => {
+      setSelection(next);
+      if (!next.daily || (next.date.length === 10 && next.date.slice(0, 7) === next.month)) remember(selectionKey, next.daily ? next.date : next.month);
+    });
   }
   const period = daily ? date : month;
   const url = ["/v1/reports", clientId, extensionId, period].map((part, i) => i ? encodeURIComponent(part) : part).join("/");

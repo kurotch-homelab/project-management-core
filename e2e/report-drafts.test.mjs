@@ -325,3 +325,97 @@ test("report drafts have a page of their own", { timeout: 90_000 }, async t => {
   await menu.getByRole("link", { name: "クライアント別の拡張機能" }).waitFor();
   assert.equal(await menu.getByRole("link", { name: "報告書の下書き" }).count(), 0);
 });
+
+test("unsaved report text is given up only after a question", { timeout: 90_000 }, async t => {
+  const { url, config, reports, history } = await reportFixture(t);
+  const fixture = await projectFixture(t, config, url);
+  reports.months = () => ["2025-11", month];
+  fixture.upstream.clients[0].name = "A社";
+  fixture.upstream.clients.push({ ...fixture.upstream.clients[0], id: secondClient, name: "B社" });
+  const owner = await fixture.session(1280, "light");
+  t.after(() => owner.context.close());
+  await owner.select(organization);
+  await history((await (await owner.get("/v1/projects")).json()).scope);
+  const view = await owner.get("/v1/extensions?clientId=" + clientId);
+  const stamp = { "Extension-View-Scope": view.headers()["extension-view-scope"] };
+  assert.equal((await owner.put("/v1/extensions/" + clientId + "/report-example", { enabled: true, version: 0 }, stamp)).status(), 204);
+  const page = owner.settings;
+  const button = name => page.getByRole("button", { name, exact: true, disabled: false });
+  const question = page.getByRole("dialog", { name: "保存していない変更があります" });
+  const kind = page.getByLabel("報告の種類");
+  const body = page.getByLabel("報告書本文（1 版）");
+  const text = "失いたくない修正";
+  await page.goto(fixture.origin + "/?view=report-drafts&client=" + clientId);
+  await chooseOption(kind, "日報");
+  const date = page.getByRole("textbox", { name: "報告の対象日" });
+  await page.getByLabel("報告の対象月").press("Enter").then(() => page.getByRole("option", { name: month }).click());
+  await date.fill(day);
+  for (const version of [1, 2]) {
+    await button(version === 1 ? "下書きを作成" : "新しい版を作成").press("Enter");
+    const saved = button(`原本 ${version} を確認・編集`).or(button("本文の確認を閉じる"));
+    for (let i = 0; i < 50 && !(await page.getByText(`版 ${version}（採用`).isVisible()); i++) {
+      await button("下書きの履歴を更新").press("Enter");
+      await button("下書きの履歴を更新").waitFor();
+      await page.waitForTimeout(100);
+    }
+    await saved.first().waitFor();
+  }
+  await body.waitFor();
+
+  async function asks(leaving, kept = async () => assert.equal(await body.inputValue(), text)) {
+    await leaving();
+    await question.getByRole("button", { name: "編集を続ける" }).press("Enter");
+    await question.waitFor({ state: "detached" });
+    await kept();
+  }
+  const choose = (label, option) => () => page.getByLabel(label).press("Enter").then(() => page.getByRole("option", { name: option }).click());
+  const ways = {
+    "the kind": choose("報告の種類", "月報"),
+    "the month": choose("報告の対象月", "2025-11"),
+    "the date": () => date.fill(month + "-16"),
+    "the client": choose("対象クライアント", "B社"),
+    "closing the text": () => button("本文の確認を閉じる").press("Enter"),
+    "another version": () => button("原本 1 を確認・編集").press("Enter"),
+    "a new version": () => button("新しい版を作成").press("Enter"),
+    "the menu": () => openPage(page, "接続"),
+  };
+  await body.fill(text);
+  for (const [name, leaving] of Object.entries(ways)) await t.test(name, async () => {
+    await asks(leaving);
+    assert.equal((await kind.innerText()).trim(), "日報");
+    assert.equal(await date.inputValue(), day);
+  });
+
+  await t.test("a check of the settings that failed", async () => {
+    const settings = route => route.fulfill({ status: 503 });
+    await page.route("**/v1/extensions*", settings);
+    await button("再読み込み").press("Enter");
+    await page.getByText("報告書の設定を取得できません。").waitFor();
+    await asks(ways["the menu"], async () => assert.equal(await body.count(), 0));
+    await page.unroute("**/v1/extensions*", settings);
+    await button("再読み込み").press("Enter");
+    await body.waitFor();
+    assert.equal(await body.inputValue(), text);
+  });
+
+  await t.test("a save that failed", async () => {
+    const lost = route => route.request().method() === "POST" ? route.abort("failed") : route.fallback();
+    await page.route("**/v1/reports/**", lost);
+    await button("修正を保存").press("Enter");
+    await page.getByText(/操作結果を確認できません/).waitFor();
+    for (const name of ["the menu", "closing the text", "the kind"]) await asks(ways[name], async () => assert.equal(await body.count(), 0));
+    await page.unroute("**/v1/reports/**", lost);
+    await button("本文と履歴を再取得").press("Enter");
+    await body.waitFor();
+    assert.equal(await body.inputValue(), text);
+  });
+
+  await t.test("giving it up", async () => {
+    await ways["closing the text"]();
+    await question.getByRole("button", { name: "破棄して移動" }).press("Enter");
+    await body.waitFor({ state: "detached" });
+    // Nothing is left to ask about.
+    await openPage(page, "接続");
+    await headingFocused(page, "接続");
+  });
+});

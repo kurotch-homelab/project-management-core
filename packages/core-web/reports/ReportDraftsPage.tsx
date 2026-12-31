@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
@@ -12,20 +11,20 @@ import { useSite } from "../shell/context";
 import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
 import { useExtensionDirectory, type ExtensionView } from "../src/useExtensionDirectory";
 import { ReportDrafts } from "./ReportDrafts";
-import type { ReportEdits } from "./ReportEditor";
+import { useReportEdits } from "./useReportEdits";
 
 type Item = ExtensionView["extensions"][number];
 
 export function ReportDraftsPage() {
-  const edits = useRef<ReportEdits>(new Map());
+  const edits = useReportEdits();
   const { view, message, busy, signedOut, load, select } = useExtensionDirectory({
     failure: "報告書の設定を取得できません。",
-    onLost: () => edits.current.clear(),
+    onLost: () => edits.clear(),
     onRead({ extensions, stamp }) {
-      for (const [extensionId, draft] of edits.current) {
+      for (const [extensionId, draft] of edits.entries()) {
         const item = extensions.find(item => item.id === extensionId);
         if (stamp !== draft.stamp || !item?.enabled || item.version !== draft.version ||
-            (!item.reportGrantsUnavailable && !item.reportMonths?.includes(draft.period.slice(0, 7)))) edits.current.delete(extensionId);
+            (!item.reportGrantsUnavailable && !item.reportMonths?.includes(draft.period.slice(0, 7)))) edits.delete(extensionId);
       }
     },
   });
@@ -45,7 +44,7 @@ export function ReportDraftsPage() {
     if (!item.reportMonths?.length || !view!.stamp) return <EmptyState title="報告書を作成できる月がありません。">
       この取引先に許可された月ができると、ここで選べます。
     </EmptyState>;
-    return <ReportDrafts key={JSON.stringify([view!.stamp, item.version])} edits={edits.current} clientId={clientId!} clientName={client!}
+    return <ReportDrafts key={JSON.stringify([view!.stamp, item.version])} edits={edits} clientId={clientId!} clientName={client!}
       extensionId={item.id} months={item.reportMonths} stamp={view!.stamp} version={item.version} />;
   }
 
@@ -66,7 +65,7 @@ export function ReportDraftsPage() {
           <Select controlId="report-client" selectedOption={{ value: clientId!, label: client }}
             options={view!.clients.map(({ id }) => ({ value: id, label: names.get(id) }))}
             filteringType={view!.clients.length > 10 ? "auto" : "none"} filteringAriaLabel="取引先を検索"
-            onChange={({ detail }) => { edits.current.clear(); select(detail.selectedOption.value!); }} />
+            onChange={({ detail }) => edits.giveUp(null, () => select(detail.selectedOption.value!))} />
         </FormField></Container>
         {providers.map(item => <Container key={item.id} header={<Header variant="h2">{item.name}</Header>}>{content(item)}</Container>)}
       </SpaceBetween>}

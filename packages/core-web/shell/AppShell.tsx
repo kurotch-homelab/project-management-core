@@ -111,8 +111,6 @@ function Shell({ extensions, server, loadPage }: Props) {
       window.addEventListener("beforeunload", warn);
     }
   }, [warn]);
-  const shell = useMemo(() => ({ site, track }), [site, track]);
-
   const discard = useCallback(() => {
     for (const part of [...dirty.current]) track(part, false);
   }, [track]);
@@ -131,6 +129,7 @@ function Shell({ extensions, server, loadPage }: Props) {
   const leave = useCallback((proceed: () => void) => {
     if (dirty.current.size) setLeaving({ proceed }); else proceed();
   }, []);
+  const shell = useMemo(() => ({ site, track, leave }), [site, track, leave]);
 
   const open = useCallback((address: string) => leave(() => {
     discard();
