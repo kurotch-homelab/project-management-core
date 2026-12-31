@@ -48,4 +48,19 @@ test("home and work list say when billable time has no confirmed client", { time
   await page.reload();
   await page.getByRole("button", { name: "A社の案件内訳" }).getByText("実績 3h").waitFor();
   assert.equal(await partial.count(), 0);
+
+  // The header search opens the breakdown of a client. The address names it only while it is open.
+  await page.keyboard.press("/");
+  await page.keyboard.type("A社");
+  await page.getByRole("option", { name: "A社" }).waitFor();
+  await page.keyboard.press("Enter");
+  const details = page.getByRole("dialog", { name: "A社 · 2025-12 の内訳" });
+  await details.getByRole("cell", { name: "案件2", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("client"), clientId);
+  await details.getByRole("button", { name: "戻る" }).press("Enter");
+  await details.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement.getAttribute("aria-label") === "A社の内訳");
+  assert.equal(new URL(page.url()).search, "?view=work");
+  await page.goto(origin + "/?view=work&client=" + id(99));
+  await page.getByText(id(99) + "の稼働は 2025-12 の一覧にありません。").waitFor();
 });

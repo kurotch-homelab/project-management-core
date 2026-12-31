@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { headingFocused, openPage } from "./controls.mjs";
+import { account, headingFocused, logout, openPage } from "./controls.mjs";
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
@@ -91,19 +91,25 @@ test("a composition replaces extensions.ts to add pages, connections and banners
         await openPage(page, "メール");
         await headingFocused(page, "メール");
         // Focus moved without a key press, as assistive technology does, survives a later change of the page.
-        const logout = page.getByRole("banner").getByRole("button", { name: "ログアウト" });
-        await logout.focus();
+        await account(page).focus();
         await page.evaluate(() => new Promise(done => {
           document.querySelector("main").append(document.createElement("i"));
           requestAnimationFrame(() => requestAnimationFrame(done));
         }));
-        assert.ok(await logout.evaluate(el => el === document.activeElement));
+        assert.ok(await account(page).evaluate(el => el === document.activeElement));
         await page.goBack();
         await headingFocused(page, "接続");
         await page.goForward();
         await headingFocused(page, "メール");
         assert.equal(await page.title(), "メール | 案件管理システム");
         assert.ok(await page.evaluate(() => window.sameDocument && document.documentElement.scrollWidth <= innerWidth));
+      });
+
+      await t.test("lists the settings pages of this composition in the header", async () => {
+        await page.getByRole("banner").getByRole("button", { name: "設定", exact: true }).press("Enter");
+        assert.deepEqual(await page.getByRole("menuitem").allInnerTexts(), ["接続", "クライアント別の拡張機能", "メール"]);
+        await page.getByRole("menuitem", { name: "メール" }).press("Enter");
+        await headingFocused(page, "メール");
       });
 
       await t.test("asks before unsaved input is lost", async () => {
@@ -114,6 +120,15 @@ test("a composition replaces extensions.ts to add pages, connections and banners
         await openPage(page, "接続");
         await confirmation.waitFor();
         assert.equal(await confirmation.evaluate(el => getComputedStyle(el).backgroundColor), colorScheme === "dark" ? "rgb(22, 29, 38)" : "rgb(255, 255, 255)");
+        await page.keyboard.press("Escape");
+        await confirmation.waitFor({ state: "detached" });
+        assert.equal(await note.inputValue(), "架空の入力");
+        await account(page).focus();
+        await page.keyboard.press("/");
+        await page.keyboard.type("メール");
+        await page.getByRole("option", { name: "メール" }).waitFor();
+        await page.keyboard.press("Enter");
+        await confirmation.waitFor();
         await page.keyboard.press("Escape");
         await confirmation.waitFor({ state: "detached" });
         assert.equal(await note.inputValue(), "架空の入力");
@@ -188,10 +203,10 @@ test("a composition replaces extensions.ts to add pages, connections and banners
 
       await t.test("signs out from the header on any page", async () => {
         await openPage(page, "メール");
-        const logout = page.getByRole("banner").getByRole("button", { name: "ログアウト" });
-        await logout.press("Enter");
+        await logout(page);
         await page.getByText("ログインしていません").waitFor();
-        assert.equal(await logout.count(), 0);
+        assert.equal(await account(page).count(), 0);
+        assert.equal(await page.getByRole("banner").getByRole("button").count(), 0);
         assert.equal(await main.locator('form[action="/auth/login"]').count(), 1);
       });
     });

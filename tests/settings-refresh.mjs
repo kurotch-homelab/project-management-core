@@ -1,4 +1,4 @@
-import { assertChosen, chooseOption, headingFocused, logout, noOrganization, openPage, organizationSelect } from "./controls.mjs";
+import { account, assertChosen, chooseOption, headingFocused, logout, noOrganization, openPage, organizationSelect } from "./controls.mjs";
 import { foreground, revalidate, holdResponse } from "./foreground.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -24,7 +24,7 @@ export async function checkSettingsErrors(page, { origin }) {
   await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 });
   await page.reload();
   await retry.waitFor();
-  assert.ok(await logout(page).isEnabled());
+  assert.ok(await account(page).isEnabled());
   assert.equal(await choices(page).count(), 0);
 
   await page.route(url, route => route.abort("failed"), { times: 1 });
@@ -37,13 +37,13 @@ export async function checkSettingsErrors(page, { origin }) {
   assert.equal(await revalidate(page, "focus", url), 503);
   await retry.waitFor();
   await page.route(origin + "/auth/logout", route => route.fulfill({ status: 503 }), { times: 1 });
-  await logout(page).press("Enter");
+  await logout(page);
   await page.getByText("ログアウトできません。再度お試しください。").waitFor();
   assert.ok(await retry.isEnabled());
   const beforeLogout = await holdResponse(page, url, "GET");
   await foreground(page, "focus");
   assert.equal(await beforeLogout.captured, 200);
-  await logout(page).press("Enter");
+  await logout(page);
   await login(page).waitFor();
   await beforeLogout.release();
   assert.ok(await login(page).isVisible());
@@ -114,7 +114,7 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
   await foreground(page, "focus");
   assert.equal(await beforeLogout.captured, 200);
   await peer.bringToFront();
-  await logout(peer).press("Enter");
+  await logout(peer);
   await login(peer).waitFor();
   await page.bringToFront();
   assert.equal(await revalidate(page, "pageshow", url), 401);
@@ -204,7 +204,7 @@ export async function checkDraftRecovery(page, { origin, upstream, env }) {
   await interruptDraft(organization, otherOrganization);
   const peer = await page.context().newPage();
   await peer.goto(origin + "/?view=settings");
-  await logout(peer).press("Enter");
+  await logout(peer);
   await login(peer).waitFor();
   // The other tab is told about the logout. Its draft does not come back with a new session.
   await login(page).waitFor();
@@ -213,7 +213,7 @@ export async function checkDraftRecovery(page, { origin, upstream, env }) {
   assert.equal(await revalidate(page, "focus", url), 200);
   await assertChosen(choices(page), organization);
   await interruptDraft(organization, otherOrganization);
-  await logout(peer).press("Enter");
+  await logout(peer);
   await login(peer).waitFor();
   await login(page).waitFor();
   try {

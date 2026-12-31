@@ -217,7 +217,7 @@ test("foreground checks protect the open project list and preserve same-scope ke
       const old = await holdResponse(page, url, "GET");
       await foreground(page, "pageshow");
       assert.equal(await old.captured, 200);
-      await logout(owner.settings).press("Enter");
+      await logout(owner.settings);
       await owner.settings.getByRole("button", { name: "ログイン", exact: true }).waitFor();
       assert.equal(await revalidate(page, "pageshow", url), 401);
       await old.release();

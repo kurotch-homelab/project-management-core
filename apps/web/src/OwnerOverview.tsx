@@ -174,7 +174,7 @@ export function OwnerWork() {
   return <OwnerFrame title="稼働一覧">{({ summary, source }) => {
     const params = new URLSearchParams(location.search);
     const month = params.get("month") ?? "";
-    return <WorkPage source={source} initialAdjustOnly={params.get("filter") === "adjust"}
+    return <WorkPage source={source} initialAdjustOnly={params.get("filter") === "adjust"} initialClient={params.get("client")}
       initialMonth={/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : summary.periods.month.startDate.slice(0, 7)} />;
   }}</OwnerFrame>;
 }

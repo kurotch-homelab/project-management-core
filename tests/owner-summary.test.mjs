@@ -290,7 +290,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   upstream.user = expectedUser;
   await retry.press("Enter");
   await openDraft(homeRow);
-  await logout(peer).press("Enter");
+  await logout(peer);
   await page.getByText(/本人確認のためログインしてください/).waitFor();
   await denied();
   await assertNoDraft();

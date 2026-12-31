@@ -42,7 +42,7 @@ for (const width of [375, 1280]) for (const scheme of ["light", "dark"]) {
     }
     await openPage(page, "接続");
     await organizationSelect(page).waitFor();
-    await logout(page).press("Enter");
+    await logout(page);
     await page.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
     await open();
     await monthly.waitFor();
@@ -96,7 +96,7 @@ test("mail session hides settings on notification and discards a successful GET 
   await assertHidden();
   await page.getByText("メール設定を読み込み中", { exact: true }).waitFor();
 
-  await logout(connection).press("Enter");
+  await logout(connection);
   const guest = page.getByText("メール設定を表示するには、本人確認のためログインしてください。");
   await guest.waitFor();
   await oldRead.release();
@@ -111,7 +111,7 @@ test("mail session ignores an old save while checking another owner and recovers
   await monthly.press("Space");
   assert.equal(await oldWrite.captured, 200);
   const logoutRead = await holdResponse(page, origin + endpoint, "GET");
-  await logout(connection).press("Enter");
+  await logout(connection);
   assert.equal(await logoutRead.captured, 401);
   await assertHidden();
   await logoutRead.release();

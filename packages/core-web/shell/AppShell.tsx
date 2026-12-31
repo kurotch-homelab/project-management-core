@@ -11,15 +11,14 @@ import { I18nProvider } from "@cloudscape-design/components/i18n";
 import messages from "@cloudscape-design/components/i18n/messages/all.ja";
 import SideNavigation, { type SideNavigationProps } from "@cloudscape-design/components/side-navigation";
 import SpaceBetween from "@cloudscape-design/components/space-between";
-import TopNavigation from "@cloudscape-design/components/top-navigation";
 import { EmptyState } from "../src/states";
 import { checkExtensions, sections, type CorePageId, type PageProps, type WebExtensions } from "./contract";
 import { noteSession, ShellContext, useSignedOut } from "./context";
 import { Loaded } from "./Loaded";
 import { resolveRoute, type DemoServer, type SiteKind } from "./routes";
+import { appName, TopBar } from "./TopBar";
 import "./shell.css";
 
-const appName = "案件管理システム";
 const menuLabels = { navigation: "メニュー", navigationToggle: "メニューを開く", navigationClose: "メニューを閉じる", notifications: "お知らせ" };
 
 interface Props {
@@ -35,7 +34,7 @@ export function AppShell(props: Props) {
   });
   return <I18nProvider locale="ja" messages={[messages]}>
     {problem === undefined ? <Shell {...props} />
-      : <main className="shell-problem"><Alert type="error" header="画面の構成に誤りがあります">{problem}</Alert></main>}
+      : <><TopBar home="/" /><main className="shell-problem"><Alert type="error" header="画面の構成に誤りがあります">{problem}</Alert></main></>}
   </I18nProvider>;
 }
 
@@ -110,6 +109,14 @@ function Shell({ extensions, server, loadPage }: Props) {
     if (dirty.current.size) setLeaving({ proceed }); else proceed();
   }, []);
 
+  const open = useCallback((address: string) => leave(() => {
+    const { href } = new URL(address, location.href);
+    if (href === location.href) history.replaceState(history.state, "");
+    else history.pushState(null, "", href);
+    window.scrollTo(0, 0);
+    show();
+  }), [leave, show]);
+
   useEffect(() => {
     function followed(event: MouseEvent) {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -120,16 +127,11 @@ function Shell({ extensions, server, loadPage }: Props) {
       // A fragment on the page itself stays with the browser.
       if (url.hash && url.search === location.search) return;
       event.preventDefault();
-      leave(() => {
-        if (url.href === location.href) history.replaceState(history.state, "");
-        else history.pushState(null, "", url);
-        window.scrollTo(0, 0);
-        show();
-      });
+      open(url.href);
     }
     document.addEventListener("click", followed);
     return () => document.removeEventListener("click", followed);
-  }, [leave, show]);
+  }, [open]);
 
   useEffect(() => {
     function traversed() {
@@ -206,11 +208,7 @@ function Shell({ extensions, server, loadPage }: Props) {
   const hasNotifications = notice !== "" || extensions.banners.length > 0;
 
   return <ShellContext value={shell}>
-    <div id="app-header">
-      <TopNavigation identity={{ title: appName, href: home }} utilities={site.kind === "owner" && !signedOut ? [{
-        type: "button", text: "ログアウト", disableUtilityCollapse: true, onClick: () => leave(() => void logout()),
-      }] : []} />
-    </div>
+    <TopBar home={home} site={site} signedOut={signedOut} open={open} logout={() => leave(() => void logout())} />
     <AppLayout ref={layout} headerSelector="#app-header" toolsHide maxContentWidth={1280} navigationWidth={260}
       ariaLabels={menuLabels}
       navigation={<div className="shell-navigation"><SideNavigation items={items} activeHref={page ? site.href(page.id)! : undefined} /></div>}

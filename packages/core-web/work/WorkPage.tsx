@@ -123,9 +123,13 @@ export function ClientDetails({ client, source, readFailed, refreshing, onBack, 
   );
 }
 
-function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: boolean; source: WorkSource }) {
+function MonthList({ month, adjustOnly, source, asked, onAnswered }: {
+  month: string; adjustOnly: boolean; source: WorkSource;
+  /** The client named by the address, until its details are closed. */
+  asked: string | null; onAnswered(): void;
+}) {
   const { data, failed, refreshing, refresh } = useMonthlyWork(source, month);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(asked);
   const [notice, setNotice] = useState("");
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const returnToClient = useRef<string | null>(null);
@@ -160,6 +164,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
         要調整 {filtered.adjustments}社 · 判定不能 {filtered.undetermined}社
       </p>}
       {data && unconfirmed && <UnconfirmedNotice unconfirmed={unconfirmed} month={month} />}
+      {asked !== null && data && !client && <Alert type="info">{source.clientName?.(asked) ?? asked}の稼働は {month} の一覧にありません。</Alert>}
       {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
         : !data.clients.length ? <EmptyState title="この月のデータはありません。">別の対象月を選んでください。</EmptyState>
         : !visible?.length ? <EmptyState title="要調整のクライアントはありません。">「要調整」を外すと、すべての取引先が並びます。</EmptyState>
@@ -180,17 +185,26 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
         onBack={() => {
           returnToClient.current = selected;
           setSelected(null);
+          onAnswered();
         }} />}
     </Container>
   );
 }
 
-export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo }: {
-  source: WorkSource; initialMonth: string; initialAdjustOnly?: boolean; demo?: "normal" | "states" | "http";
+export function WorkPage({ source, initialMonth, initialAdjustOnly = false, initialClient = null, demo }: {
+  source: WorkSource; initialMonth: string; initialAdjustOnly?: boolean; initialClient?: string | null; demo?: "normal" | "states" | "http";
 }) {
   const [month, setMonth] = useState(initialMonth);
   const [enteredMonth, setEnteredMonth] = useState(initialMonth);
   const [adjustOnly, setAdjustOnly] = useState(initialAdjustOnly);
+  const [asked, setAsked] = useState(initialClient);
+  function answered() {
+    if (asked === null) return;
+    setAsked(null);
+    const url = new URL(location.href);
+    url.searchParams.delete("client");
+    history.replaceState(history.state, "", url);
+  }
   const sampleHref = useSite().href("work", demo === "normal" ? { sample: "states" } : undefined);
   function updateFilter(nextMonth: string, nextAdjustOnly: boolean) {
     setMonth(nextMonth);
@@ -216,7 +230,7 @@ export function WorkPage({ source, initialMonth, initialAdjustOnly = false, demo
         </FormField>
         <Checkbox checked={adjustOnly} onChange={({ detail }) => updateFilter(month, detail.checked)}>要調整</Checkbox>
       </div>
-      <MonthList key={month} month={month} adjustOnly={adjustOnly} source={source} />
+      <MonthList key={month} month={month} adjustOnly={adjustOnly} source={source} asked={asked} onAnswered={answered} />
       {(demo === "states" || demo === "normal") && sampleHref && <div><Button href={sampleHref}>
         {demo === "states" ? "通常のデモに戻る" : "予測準備中・取得失敗のデモを見る"}
       </Button></div>}

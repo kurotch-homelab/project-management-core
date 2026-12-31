@@ -132,6 +132,9 @@ export function ProjectDirectory() {
   const reloadButton = useRef<ButtonProps.Ref>(null);
   type Origin = Pick<ProjectChange, "scope" | "projectId">;
   const returnFocus = useRef<Origin | "reload" | null>(null);
+  /** The project named by the address, until the first list is shown. */
+  const asked = useRef(new URLSearchParams(location.search).get("project"));
+  const reveal = useRef(false);
 
   useLayoutEffect(() => {
     const origin = returnFocus.current;
@@ -149,6 +152,12 @@ export function ProjectDirectory() {
     const action = origin !== "reload" && data && sameScope(data.scope, origin.scope)
       ? actions.current.get(origin.projectId) : undefined;
     (action ?? reloadButton.current)?.focus();
+    if (action && reveal.current) {
+      const button = document.activeElement;
+      // The cards take their final height one frame after they are shown.
+      requestAnimationFrame(() => requestAnimationFrame(() => button?.scrollIntoView({ block: "center" })));
+    }
+    reveal.current = false;
     // On a failed read the retry button is operable. Retain the origin for its next successful read.
     if (data) returnFocus.current = null;
   }, [loading, data, error, editing, bulk]);
@@ -204,6 +213,13 @@ export function ProjectDirectory() {
         setEditing(project => project && directory.projects.some(p => p.id === project.id) ? project : null);
         setDrafts(items => items.filter(draft => sameScope(directory.scope, draft.scope) &&
           directory.projects.some(project => project.id === draft.projectId)));
+      }
+      if (asked.current !== null) {
+        const projectId = asked.current;
+        asked.current = null;
+        reveal.current = directory.projects.some(project => project.id === projectId);
+        if (reveal.current) returnFocus.current = { scope: directory.scope, projectId };
+        else setMessage("選んだ案件は一覧にありません。");
       }
       identity.current = { scope: directory.scope, tag };
       verified.current = true;
