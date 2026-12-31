@@ -3,29 +3,46 @@ import { promises as fs, renameSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { checkSolidtimeMembership } from "../solidtime/index.ts";
 
+/** A bearer token the host obtains, renews and stores for the configured endpoint. */
+export interface SolidtimeCredential {
+  /** The current token, or null while no account is connected. Called for every operation. */
+  token(): Promise<string | null>;
+  /** solidtime answered 401 to this token. The failed operation is not repeated. */
+  rejected?(token: string): void;
+}
+
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-function configuration(env: NodeJS.ProcessEnv) {
+function configuration(env: NodeJS.ProcessEnv, credential?: SolidtimeCredential) {
   const { SOLIDTIME_API_BASE_URL: apiBaseUrl, SOLIDTIME_TOKEN: token, SOLIDTIME_USER_ID: expectedUserId,
     SOLIDTIME_SELECTION_FILE: file, SOLIDTIME_ORGANIZATION_IDS: ids } = env;
-  if (!apiBaseUrl || !URL.canParse(apiBaseUrl) || !token || !expectedUserId || !uuid.test(expectedUserId) ||
+  if (!apiBaseUrl || !URL.canParse(apiBaseUrl) || Boolean(token) === Boolean(credential) || !expectedUserId || !uuid.test(expectedUserId) ||
       !file || !isAbsolute(file) || !ids) return null;
   const url = new URL(apiBaseUrl);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
   const organizations = [...new Set(ids.split(",").map(id => id.trim().toLowerCase()))];
-  if (!organizations.every(id => uuid.test(id) && !id.includes(token))) return null;
+  if (!organizations.every(id => uuid.test(id) && !(token && id.includes(token)))) return null;
   // An opaque scope key distinguishes trusted endpoints without publishing the API URL.
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   const connectionId = createHash("sha256").update(url.href).digest("hex");
-  return { apiBaseUrl, token, expectedUserId, file, organizations, connectionId };
+  const source: SolidtimeCredential = credential ?? { token: async () => token! };
+  return { apiBaseUrl, source, expectedUserId, file, organizations, connectionId };
 }
 
 export class SelectionConflict extends Error {}
 
-export function connectionSettings(env: NodeJS.ProcessEnv) {
-  const config = configuration(env);
+export function connectionSettings(env: NodeJS.ProcessEnv, credential?: SolidtimeCredential) {
+  const config = configuration(env, credential);
   let issued = 0;
   let committed = 0;
+
+  // Ask for every operation, so that a renewed or withdrawn credential applies without a restart.
+  async function connect(organizationId: string) {
+    if (!config) return null;
+    const { source, ...connection } = config;
+    const token = await source.token();
+    return token ? { ...connection, token, organizationId, rejected: () => source.rejected?.(token) } : null;
+  }
 
   async function readSelection() {
     const organizations = config?.organizations ?? [];
@@ -53,7 +70,11 @@ export function connectionSettings(env: NodeJS.ProcessEnv) {
   async function update(organizationId: string | null, sessionActive: () => boolean) {
     if (!config || (organizationId !== null && !config.organizations.includes(organizationId))) return null;
     const turn = ++issued;
-    if (organizationId !== null) await checkSolidtimeMembership({ ...config, organizationId });
+    if (organizationId !== null) {
+      const connection = await connect(organizationId);
+      if (!connection) throw new Error("Connection unavailable");
+      await checkSolidtimeMembership(connection);
+    }
     const temp = config.file + "." + randomUUID();
     try {
       await fs.writeFile(temp, JSON.stringify(organizationId), { mode: 0o600, flag: "wx" });
@@ -70,7 +91,7 @@ export function connectionSettings(env: NodeJS.ProcessEnv) {
   async function selectedConnection() {
     const { selection: { organizationId } } = await status();
     if (!config || organizationId === null) return null;
-    return { ...config, organizationId };
+    return connect(organizationId);
   }
   return { status, update, selectedConnection, revision: () => committed };
 }
