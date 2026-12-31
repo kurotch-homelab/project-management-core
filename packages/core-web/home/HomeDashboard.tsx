@@ -8,6 +8,7 @@ import Icon from "@cloudscape-design/components/icon";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { useSite } from "../shell/context";
 import { ServiceStatus } from "../src/ServiceStatus";
+import { estimate } from "../src/duration";
 import { EmptyState, Loading } from "../src/states";
 import { CandidateRows, Details, type Selection } from "./Details";
 import { candidatesIn, duration, summary as exampleSummary, type Client } from "./demo";
@@ -18,7 +19,8 @@ import { periods, type HomeSummary, type Period, type PeriodSummary } from "./su
 import { demoWorkSource } from "../work/demo";
 import type { WorkSource } from "../work/contracts";
 import { useMonthlyWork } from "../work/useMonthlyWork";
-import { assessmentLabel, forecastGuidance } from "../work/assessment";
+import { forecastGuidance } from "../work/assessment";
+import { forecastLabel } from "../work/forecastLabel";
 import { UnattributedNotice } from "../work/UnattributedNotice";
 import "./home.css";
 
@@ -82,7 +84,7 @@ function ClientRow({ client, onSelect, buttonRef }: {
         <span className="home-client-title">
           <strong>{client.clientName}</strong>
           <span id={`${infoId}-forecast`} className={forecast.status === "belowMinimum" ? "home-under" : forecast.status === "aboveMaximum" ? "home-over" : undefined}>
-            {assessmentLabel(forecast)}
+            {forecastLabel(forecast)}
           </span>
           <Icon name="angle-right" />
         </span>
@@ -91,7 +93,7 @@ function ClientRow({ client, onSelect, buttonRef }: {
         </span>
         <span id={`${infoId}-values`} className="home-client-values">
           <span>実績 <b>{actual.seconds === null ? "取得できません" : duration(actual.seconds)}</b></span>
-          <span>見込み <b>{forecast.seconds === null ? assessmentLabel(forecast) : duration(forecast.seconds)}</b></span>
+          <span>見込み <b>{forecast.seconds === null ? forecastLabel(forecast) : estimate(forecast.seconds)}</b></span>
           <span>{maximum === null ? "上限なし" : <>上限 <b>{duration(maximum)}</b></>}</span>
         </span>
         <span id={`${infoId}-remaining`} className="home-client-remaining">

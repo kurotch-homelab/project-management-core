@@ -121,7 +121,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await homeRow.press("Enter");
   const detail = page.getByRole("dialog", { name: "取引先サンプル · 2025-12 の内訳" });
   await detail.getByText("直近2週間の曜日ごとの実績から計算（2025-12-10 〜 2025-12-23）").waitFor();
-  await detail.getByText("集計時点の実績 1h5秒 ＋ 月末までの見込み 30分1秒").waitFor();
+  await detail.getByText("集計時点の実績 1h5秒 ＋ 月末までの見込み 約30分").waitFor();
   const edit = detail.getByRole("button", { name: "月別契約を編集" });
   const save = page.getByRole("button", { name: "契約を保存" });
   await edit.press("Enter");
@@ -135,10 +135,10 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   assert.equal(written.status(), 200);
   const receipt = await written.json();
   assert.deepEqual([receipt.clientId, receipt.maximumSeconds, receipt.version], [secondClient, 5400, 1]);
-  await detail.getByText("6秒超過見込み", { exact: true }).waitFor();
+  await detail.getByText("1分未満超過見込み", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.reload();
-  await homeRow.getByText("6秒超過見込み").waitFor();
+  await homeRow.getByText("1分未満超過見込み").waitFor();
   const read = await get(december);
   const { clients } = await read.json();
   assert.deepEqual(clients.map(c => [c.actual.seconds, c.forecast.seconds]), [[3600, 3600], [3605, 5406]]);
@@ -184,7 +184,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   await page.getByText("編集元の版 1").waitFor();
   await page.getByRole("button", { name: "最新版を読み直す" }).press("Enter");
   await page.getByRole("dialog", { name: "取引先サンプル · 2025-12 の契約編集" }).waitFor({ state: "detached" });
-  await detail.getByText("3分26秒超過見込み", { exact: true }).waitFor();
+  await detail.getByText("約3分超過見込み", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await detail.waitFor({ state: "detached" });
   assert.ok(await workRow.evaluate(el => el === document.activeElement));

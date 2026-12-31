@@ -55,7 +55,7 @@ export async function checkMonthRefresh({ page, origin, pool, upstream, projectI
       const actual = await totals.first().innerText();
       assert.match(actual, /28秒/);
       assert.match(actual, /上限まで 1h29分32秒/);
-      assert.equal(await totals.nth(1).innerText(), "4分12秒");
+      assert.equal(await totals.nth(1).innerText(), "約4分");
     }
     await updatedMetrics();
 

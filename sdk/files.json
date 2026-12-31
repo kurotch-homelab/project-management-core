@@ -63,6 +63,7 @@
     "work/assessment.ts",
     "work/contracts.ts",
     "work/demo.ts",
+    "work/forecastLabel.ts",
     "work/index.ts",
     "work/limit.ts",
     "work/useMonthlyWork.ts",

@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import Header from "@cloudscape-design/components/header";
 import FormField from "@cloudscape-design/components/form-field";
 import Select from "@cloudscape-design/components/select";
-import { assessmentLabel } from "../work/assessment";
+import { forecastLabel } from "../work/forecastLabel";
 import type { MonthlyWork } from "../work/contracts";
 import { periods, type HomeSummary } from "../home/summary";
-import { duration } from "../src/duration";
+import { duration, estimate } from "../src/duration";
 import type { McpAllowedClient as AllowedClient } from "@project-management/core-server";
 
 export function McpPreview({ clients, tag }: { clients: AllowedClient[]; tag: string }) {
@@ -56,7 +56,7 @@ export function McpPreview({ clients, tag }: { clients: AllowedClient[]; tag: st
          　未登録候補 {candidates.status === "unattributed" ? "取引先別に集計できません"
             : candidates.status === "unconnected" ? "端末未接続" : "取得できません"}</p>;
       })}
-      {client && <p>{alias}　{values.monthly.month} 月末見込み {client.forecast.seconds === null ? "" : duration(client.forecast.seconds)}　{assessmentLabel(client.forecast)}</p>}
+      {client && <p>{alias}　{values.monthly.month} 月末見込み {client.forecast.seconds === null ? "" : estimate(client.forecast.seconds)}　{forecastLabel(client.forecast)}</p>}
     </>}
   </section>;
 }

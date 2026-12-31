@@ -12,9 +12,10 @@ import { useSite } from "../shell/context";
 import { DetailPanel } from "../src/DetailPanel";
 import { EmptyState } from "../src/states";
 import { UnattributedNotice } from "./UnattributedNotice";
-import { duration } from "../src/duration";
+import { duration, estimate } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
-import { adjustmentFilter, assessmentLabel, forecastGuidance, isUndetermined } from "./assessment";
+import { adjustmentFilter, forecastGuidance, isUndetermined } from "./assessment";
+import { forecastLabel } from "./forecastLabel";
 import { ContractEditor, type EditTarget } from "./ContractEditor";
 import type { ClientWork, Contract, MonthlyWork, WorkSource } from "./contracts";
 import "../home/home.css";
@@ -33,7 +34,7 @@ const indicators = {
 } as const;
 
 function Assessment({ forecast }: Pick<ClientWork, "forecast">) {
-  return <StatusIndicator type={indicators[forecast.status]}>{assessmentLabel(forecast)}</StatusIndicator>;
+  return <StatusIndicator type={indicators[forecast.status]}>{forecastLabel(forecast)}</StatusIndicator>;
 }
 
 function Metrics({ client }: { client: ClientWork }) {
@@ -45,7 +46,7 @@ function Metrics({ client }: { client: ClientWork }) {
         {remainingToMaximumSeconds !== null && <small>上限まで {duration(remainingToMaximumSeconds)}</small>}
       </dd></div>
       {forecast.status !== "pastMonth" && <div><dt>月末見込み</dt><dd>
-        {forecast.seconds === null ? assessmentLabel(forecast) : duration(forecast.seconds)}
+        {forecast.seconds === null ? forecastLabel(forecast) : estimate(forecast.seconds)}
       </dd></div>}
       <div><dt>月別契約</dt><dd>{limits(contract)}</dd></div>
     </dl>
@@ -76,7 +77,7 @@ function ClientReport({ client, source, readFailed, refreshing, onEdit, onRefres
           （{client.forecastSample.from} 〜 {client.forecastSample.through}）</p>}
         {!client.forecastSample && client.projectForecasts && client.forecast.seconds === client.actual.seconds &&
           <p>月末までの配分がないため、見込みは登録済みの実績と同じです。</p>}
-        <p>集計時点の実績 {duration(client.actual.seconds)} ＋ 月末までの見込み {duration(client.forecast.seconds - client.actual.seconds)}</p>
+        <p>集計時点の実績 {duration(client.actual.seconds)} ＋ 月末までの見込み {estimate(client.forecast.seconds - client.actual.seconds)}</p>
       </section>}
       {refreshing && <p role="status">月別契約を再取得中</p>}
       <Button disabled={refreshing || readFailed} onClick={() => onEdit(client)}>月別契約を編集</Button>
