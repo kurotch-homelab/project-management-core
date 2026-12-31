@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { createApp } from "@project-management/core-server";
+import { extensionScopeKey, extensionView } from "@project-management/core-server/extensions/host";
 import { getRequestListener } from "@hono/node-server";
 import { clientId, organization, projectId, ownerFixture } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
@@ -27,8 +28,13 @@ test("a report without its own reader uses completed billable solidtime descript
   const { login, request } = ownerHttp(origin);
   await login();
   assert.equal((await request("/v1/settings", "PUT", { organizationId: organization })).status, 200);
-  await history((await (await request("/v1/projects")).json()).scope);
+  const { scope } = await (await request("/v1/projects")).json();
+  await history(scope);
   const headers = { "Extension-View-Scope": (await request("/v1/extensions?clientId=" + clientId)).headers.get("Extension-View-Scope") };
+  // An extension rechecks a request by rebuilding its view from the settings ETag.
+  const stamp = JSON.parse((await request("/v1/settings")).headers.get("ETag"));
+  const actor = { ...scope, issuer: env.OIDC_ISSUER, subject: env.OIDC_OWNER_SUBJECT };
+  assert.equal(extensionView(extensionScopeKey(actor), clientId, stamp), headers["Extension-View-Scope"]);
   assert.equal((await request("/v1/extensions/" + clientId + "/" + extensionId, "PUT", { enabled: true, version: 0 }, headers)).status, 204);
   const id = crypto.randomUUID();
   assert.equal((await request(target + "/" + day, "POST", { id, settingVersion: 1 }, headers)).status, 202);

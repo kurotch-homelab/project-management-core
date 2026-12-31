@@ -72,10 +72,12 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   app.use("/v1/*", owner.guard);
 
   const sessionTag = (c: Context) => owner.session(c)?.tag;
+  // Extensions rebuild the view of a request from the settings ETag, so both must carry the same stamp.
+  const viewStamp = (tag: string | undefined, revision: number) => `${tag}.${revision}.${settings.entryScope}`;
   function settingsResponse(c: Context, { revision, selection }: Awaited<ReturnType<typeof settings.status>>) {
     const tag = sessionTag(c);
     if (!tag) return c.body(null, 401);
-    c.header("ETag", `"${tag}.${revision}"`);
+    c.header("ETag", `"${viewStamp(tag, revision)}"`);
     return c.json(selection);
   }
   app.get("/v1/settings", async c => {
@@ -120,7 +122,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const revision = settings.revision();
     const tag = sessionTag(c);
     return {
-      stamp: `${tag}.${revision}.${settings.entryScope}`,
+      stamp: viewStamp(tag, revision),
       check() {
         if (!sessionTag(c)) throw new HTTPException(401, { res: c.body(null, 401) });
         if (settings.revision() !== revision) {
