@@ -195,7 +195,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
             <OwnerCandidateRows rows={candidateReport.periods.month.intervals.slice(0, 3)} timeZone={candidateReport.context.timeZone}
               onSelect={id => setOwnerSelection({ id })} />)}
           <CandidateStatus report={candidateReport} retry={retryCandidates} />
-          <PendingRegistrations status={registration} timeZone={summary.context.timeZone} />
+          <PendingRegistrations status={registration} timeZone={summary.context.timeZone} names={source} />
         </Container>}
         {example && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
           <CandidateRows items={monthCandidates.slice(0, 3)}

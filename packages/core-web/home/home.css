@@ -99,6 +99,7 @@
 .home-contract-bar i { position: absolute; inset: -3px auto -3px min(var(--limit), calc(100% - 2px)); border-left: 2px solid var(--ink); }
 .home-client-values, .home-client-remaining { display: flex; flex-wrap: wrap; column-gap: 16px; }
 .home-date { padding-top: 10px; }
+.shown-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block: 12px; }
 .home-detail {
   position: fixed;
   box-sizing: border-box;

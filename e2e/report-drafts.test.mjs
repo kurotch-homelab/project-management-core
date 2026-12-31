@@ -91,8 +91,12 @@ test("the server saves an original after the requesting browser closes", { timeo
   await selectCompany(again, 0);
   await chooseOption(again.getByLabel("報告の種類"), "日報");
   await again.getByRole("textbox", { name: "報告の対象日" }).fill(day);
-  await again.getByText(row.body, { exact: true }).waitFor();
+  // A saved version is one compact row until the owner opens it.
+  await again.getByRole("button", { name: "原本 1 を確認・編集", exact: true }).waitFor();
+  assert.equal(await again.getByText(row.body, { exact: true }).count(), 0);
   await again.getByText(/版 1（採用 1 件、除外 16 件）/).waitFor();
+  await again.getByRole("button", { name: "原本 1 を確認・編集", exact: true }).press("Enter");
+  assert.equal(await again.getByLabel("報告書本文（1 版）").inputValue(), row.body);
   assert.ok(await again.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
@@ -156,7 +160,7 @@ test("a lost report receipt keeps the same daily request after settings reload",
   await assertChosen(kind, "月報");
   await daily();
   await button("下書きを作成").waitFor();
-  assert.equal(await page.getByText("日報の作業", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^原本/ }).count(), 0);
   await selectCompany(page, 0);
   await recovered();
   assert.deepEqual(sent, [first]);
@@ -167,7 +171,8 @@ test("a lost report receipt keeps the same daily request after settings reload",
     return rows;
   }
   const expected = (id, version) => ({ id, client_id: clientId, period: day, state: "completed", version, body: "日報の作業" });
-  await page.getByText("日報の作業", { exact: true }).waitFor();
+  await button("原本 1 を確認・編集").press("Enter");
+  assert.equal(await page.getByLabel("報告書本文（1 版）").inputValue(), "日報の作業");
   assert.deepEqual(await originals(), [expected(first.id, 1)]);
   assert.doesNotMatch(await page.evaluate(() => JSON.stringify([history.state, sessionStorage, localStorage])), /日報の作業|所属未確定/);
   await button("同じ依頼を再試行").press("Enter");
@@ -188,6 +193,13 @@ test("a lost report receipt keeps the same daily request after settings reload",
   await committedDailyJob(pool, next.id);
   assert.deepEqual(await originals(), [expected(first.id, 1), expected(next.id, 2)]);
   assert.equal(inputs.length, 2);
+  // The version that was asked for opens once it is ready. The earlier one stays a closed row.
+  await button("下書きの履歴を更新").press("Enter");
+  const row = version => page.getByRole("listitem").filter({ hasText: `版 ${version}（採用` });
+  await row(2).getByRole("region", { name: "報告書の確認" }).waitFor();
+  assert.equal(await row(2).getByLabel("報告書本文（1 版）").inputValue(), "日報の作業");
+  await row(1).getByRole("button", { name: "原本 1 を確認・編集" }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "報告書の確認" }).count(), 1);
 
   // Leave an unconfirmed UUID that never reached the server. A later setting version cannot reuse it.
   await page.route(endpoint, route => route.request().method() === "POST" ? route.abort("failed") : route.fallback());

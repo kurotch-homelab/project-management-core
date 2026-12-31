@@ -5,7 +5,7 @@ import Header from "@cloudscape-design/components/header";
 import SegmentedControl from "@cloudscape-design/components/segmented-control";
 import { periods, type Period } from "../home/summary";
 import { CandidateList, CandidateStatus, type CandidateReport } from "./Candidates";
-import { PendingRegistrations, useRegistration } from "./Registration";
+import { PendingRegistrations, useRegistration, type Names } from "./Registration";
 import "../home/home.css";
 
 function requestedPeriod(): Period {
@@ -13,8 +13,8 @@ function requestedPeriod(): Period {
   return period !== null && Object.hasOwn(periods, period) ? period as Period : "today";
 }
 
-export function CandidatesPage({ report, timeZone, retry }: {
-  report: CandidateReport | null; timeZone: string; retry: () => void;
+export function CandidatesPage({ report, timeZone, names, retry }: {
+  report: CandidateReport | null; timeZone: string; names: Names; retry: () => void;
 }) {
   const [period, setPeriod] = useState(requestedPeriod);
   const status = useRegistration(report);
@@ -30,8 +30,8 @@ export function CandidatesPage({ report, timeZone, retry }: {
       {report?.status === "available" && <Container header={<Header variant="h2" actions={
         <SegmentedControl label="対象期間" selectedId={period} onChange={({ detail }) => select(detail.selectedId as Period)}
           options={Object.entries(periods).map(([id, text]) => ({ id, text }))} />}>{periods[period]}の未登録候補</Header>}>
+        <PendingRegistrations status={status} timeZone={timeZone} names={names} />
         <CandidateList key={period} period={period} report={report} status={status} retry={retry} />
-        <PendingRegistrations status={status} timeZone={timeZone} />
       </Container>}
       <Container><CandidateStatus report={report} retry={retry} /></Container>
     </div>

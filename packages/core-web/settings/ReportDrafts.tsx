@@ -8,6 +8,7 @@ import FormField from "@cloudscape-design/components/form-field";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import { useShown } from "../src/useShown";
 import type { ReportJob } from "@project-management/core-server";
 import "./settings.css";
 
@@ -16,7 +17,7 @@ const labels = { pending: ["in-progress", "処理中"], completed: ["success", "
   failed: ["error", "作成に失敗しました"], denied: ["stopped", "利用許可が変更されました"] } as const;
 const kinds = [{ value: "month", label: "月報" }, { value: "day", label: "日報" }];
 
-// Only the selected period and unconfirmed UUIDs belong to the navigation entry.
+// Only the selected period and the UUIDs of unconfirmed or awaited requests belong to the navigation entry.
 // The server-issued stamp binds the session, connection, organization and client.
 function remembered(key: string): string | null {
   const value: unknown = history.state?.reportDrafts?.[key];
@@ -42,6 +43,9 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
   const [revision, setRevision] = useState(0);
   const requestKey = JSON.stringify([stamp, version, url]);
   const [pending, setPending] = useState(() => remembered(requestKey));
+  // A requested version opens as soon as a read finds it completed, also after the page was reloaded.
+  const awaitedKey = requestKey + "/awaited";
+  const { shown, list, more } = useShown(jobs?.length ?? 0, 10, (jobs?.findIndex(job => job.id === opened) ?? -1) + 1);
   const submission = useRef<AbortController | null>(null);
   useEffect(() => () => submission.current?.abort(), []);
   useEffect(() => {
@@ -66,6 +70,11 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
               data.jobs.some(job => job.id === draft.jobId && job.original?.version === draft.originalVersion)) setOpened(draft.jobId);
           else edits.delete(extensionId);
         }
+        const awaited = data.jobs.find(job => job.id === remembered(awaitedKey));
+        if (awaited && awaited.state !== "pending") {
+          remember(awaitedKey, null);
+          if (awaited.original && !edits.has(extensionId)) setOpened(awaited.id);
+        }
       } catch {
         if (!controller.signal.aborted) setMessage("下書きの履歴を取得できません。");
       } finally {
@@ -73,7 +82,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
       }
     })();
     return () => controller.abort();
-  }, [url, stamp, version, revision, period, extensionId, edits]);
+  }, [url, stamp, version, revision, period, extensionId, edits, awaitedKey]);
 
   const invalidate = useCallback((status: number) => {
     if (status !== 503) edits.delete(extensionId);
@@ -100,6 +109,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
       if (response.status !== 202) throw new Error();
       if (!controller.signal.aborted) {
         remember(requestKey, null);
+        remember(awaitedKey, id);
         setPending(null);
         setRevision(r => r + 1);
       }
@@ -121,16 +131,22 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
     </SpaceBetween>
     {pending && jobs?.some(job => job.id === pending) && <p role="status">前回の依頼は受付済みです。同じ依頼を再試行しても版は増えません。</p>}
     {message && <Alert type="error">{message}</Alert>}
-    {!!jobs?.length && <ul className="report-jobs">{jobs.map(job => <li key={job.id}>
-      <StatusIndicator type={labels[job.state][0]}>{labels[job.state][1]}</StatusIndicator>
-      {job.original && <><Box color="text-body-secondary" display="inline">　版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）</Box>
-        <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.original.body}</p>
-        <Button disabled={busy} onClick={() => { edits.delete(extensionId); setOpened(opened === job.id ? null : job.id); }}>
-          {opened === job.id ? "本文の確認を閉じる" : `原本 ${job.original.version} を確認・編集`}
-        </Button>
+    {!!jobs?.length && <ul className="report-jobs" ref={list}>{jobs.slice(0, shown).map(job => <li key={job.id}>
+      <div className="report-job">
+        <StatusIndicator type={labels[job.state][0]}>{labels[job.state][1]}</StatusIndicator>
+        {job.original && <>
+          <Box color="text-body-secondary">版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）</Box>
+          <Button ariaExpanded={opened === job.id} disabled={busy}
+            onClick={() => { edits.delete(extensionId); setOpened(opened === job.id ? null : job.id); }}>
+            {opened === job.id ? "本文の確認を閉じる" : `原本 ${job.original.version} を確認・編集`}
+          </Button>
+        </>}
+      </div>
+      {job.original && <>
         {opened === job.id && !busy && <ReportEditor url={url + "/" + job.id} stamp={stamp} version={version}
           edits={edits} extensionId={extensionId} jobId={job.id} invalidate={invalidate} client={client} period={period} originalVersion={job.original.version} />}</>}
     </li>)}</ul>}
+    {more}
   </SpaceBetween>;
 }
 

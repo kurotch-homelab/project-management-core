@@ -20,6 +20,7 @@
     "src/ServiceStatus.tsx",
     "src/duration.ts",
     "src/states.tsx",
+    "src/useShown.tsx",
     "candidates/Candidates.tsx",
     "candidates/CandidatesPage.tsx",
     "candidates/report.ts",

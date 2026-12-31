@@ -4,6 +4,7 @@ import Button from "@cloudscape-design/components/button";
 import Box from "@cloudscape-design/components/box";
 import Container from "@cloudscape-design/components/container";
 import ContentLayout from "@cloudscape-design/components/content-layout";
+import ExpandableSection from "@cloudscape-design/components/expandable-section";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import Select from "@cloudscape-design/components/select";
@@ -45,6 +46,7 @@ export function ClientExtensions() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
   const [signedOut, setSignedOut] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const active = useRef<AbortController | null>(null);
   const ready = useRef(false);
@@ -194,14 +196,17 @@ export function ClientExtensions() {
         {item.enabled && !!item.reportMonths?.length && view!.stamp && <ReportDrafts key={JSON.stringify([view!.stamp, item.version])}
           edits={reportEdits.current} clientId={client.id} clientName={client.name} extensionId={item.id} months={item.reportMonths} stamp={view!.stamp} version={item.version} />}
       </SpaceBetween></div></Container>)}
-      {view!.history.length > 0 && <Table header={<Header variant="h2">利用履歴</Header>} items={view!.history} trackBy="id" wrapLines
+      {view!.history.length > 0 && <ExpandableSection variant="container" headerText="利用履歴" headingTagOverride="h2"
+        headerCounter={`（${view!.history.length}）`} expanded={historyOpen} onChange={({ detail }) => setHistoryOpen(detail.expanded)}>
+        <Table variant="embedded" items={view!.history} trackBy="id" wrapLines
         ariaLabels={{ tableLabel: "利用履歴" }} columnDefinitions={[
           { id: "extension", header: "機能", isRowHeader: true,
             cell: row => view!.extensions.find(item => item.id === row.extensionId)?.name ?? row.extensionId },
           { id: "month", header: "対象月", cell: row => row.month },
           { id: "surface", header: "利用元", cell: row => surfaces[row.surface] },
           { id: "state", header: "状態", cell: row => <StatusIndicator type={states[row.state][0]}>{states[row.state][1]}</StatusIndicator> },
-        ]} />}
+        ]} />
+      </ExpandableSection>}
       </SpaceBetween>}
     </SpaceBetween>
   </ContentLayout></section>;

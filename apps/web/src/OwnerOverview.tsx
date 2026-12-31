@@ -45,10 +45,11 @@ function useOwner(withCandidates: boolean) {
       if (!selected.organization) { setPanel({ kind: "unconnected" }); return; }
       const { data: summary } = await request<Summary>(withCandidates ? "/v1/time-summary?include=candidates" : "/v1/time-summary");
       if (!current()) return;
-      // The summary also works without project storage. IDs identify rows if the catalog is unavailable.
+      // The summary also works without the directory. IDs identify rows if it cannot be read, whatever the
+      // reason. Only a lost session or a changed scope concerns the rest of the page.
       const directory = await request<Directory>("/v1/projects").catch(error => {
-        if (error instanceof HttpError && error.status === 503) return null;
-        throw error;
+        if (error instanceof HttpError && [401, 409].includes(error.status)) throw error;
+        return null;
       });
       if (selected.organization !== summary.context.organizationId ||
           (directory && !sameScope(directory.data.scope, summary.context)) ||
@@ -179,7 +180,7 @@ export function OwnerWork() {
 }
 
 export function OwnerCandidates() {
-  return <OwnerFrame title="未登録時間" withCandidates>{({ summary }, refresh) =>
-    <CandidatesPage report={summary.candidateReport ?? null} timeZone={summary.context.timeZone} retry={refresh} />}
+  return <OwnerFrame title="未登録時間" withCandidates>{({ summary, source }, refresh) =>
+    <CandidatesPage names={source} report={summary.candidateReport ?? null} timeZone={summary.context.timeZone} retry={refresh} />}
   </OwnerFrame>;
 }

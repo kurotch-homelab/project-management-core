@@ -157,7 +157,10 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
           <Button disabled={busy || dirty || !!latest.approvedAt} onClick={() => void act("approve")}>この版を承認</Button>
           <Button disabled={busy || dirty || !latest.approvedAt} onClick={() => void act("export")}>Markdownを出力</Button>
         </div>
-      </> : <p>過去の原本です。最新の原本から修正・承認・出力できます。</p>}
+      </> : <>
+        <p>過去の原本です。最新の原本から修正・承認・出力できます。</p>
+        <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{latest.body}</p>
+      </>}
       <details><summary>本文と承認の履歴</summary>
         <ol>{review.revisions.map(row => <li key={row.revision}>
           本文 {row.revision} 版（{row.revision === 1 ? "生成時の原本" : "保存済みの修正"}）　

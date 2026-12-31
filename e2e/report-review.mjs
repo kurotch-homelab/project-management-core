@@ -73,7 +73,7 @@ for (const [width, scheme, client, period, original] of [
     assert.ok(committed);
     await press("下書きの履歴を更新");
     phase = "原本の取得";
-    await press("原本 1 を確認・編集");
+    // The version that was just created opens without another step.
     const editor = page.getByRole("region", { name: "報告書の確認" });
     await editor.getByRole("heading", { name: new RegExp(client + ".*" + period + ".*原本 1") }).waitFor();
     const field = revision => page.getByLabel(`報告書本文（${revision} 版）`);
@@ -199,6 +199,7 @@ for (const [width, scheme, client, period, original] of [
     await press("Markdownを出力");
     await page.getByText(/報告書を表示できません。設定と利用許可/).waitFor();
     assert.equal(await page.getByText(original, { exact: true }).count(), 0);
+    assert.equal(await button("原本 1 を確認・編集").count(), 0);
     assert.equal(await editor.getByRole("textbox").count(), 0);
     assert.equal(await editor.getByText(edited, { exact: true }).count(), 0);
     assert.deepEqual(external, []);

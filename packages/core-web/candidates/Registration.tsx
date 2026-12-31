@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import { periods, type Period } from "../home/summary";
+import type { WorkSource } from "../work/contracts";
 import type { CandidateInterval, CandidateReport } from "./report";
 
 type Scope = Pick<CandidateReport["context"], "memberId" | "connectionId" | "organizationId"> & { userId: string };
@@ -33,12 +34,15 @@ export function useRegistration(report: CandidateReport | null) {
   return snapshot?.report === report ? snapshot?.data : undefined;
 }
 
-export function PendingRegistrations({ status, timeZone }: { status?: RegistrationStatus | null; timeZone: string }) {
+/** The names of the directory the page has already read. Each falls back to the ID it was asked for. */
+export type Names = Pick<WorkSource, "projectName" | "clientName">;
+
+export function PendingRegistrations({ status, timeZone, names }: { status?: RegistrationStatus | null; timeZone: string; names: Names }) {
   if (!status?.enabled || !status.pending.length) return null;
   const date = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "short", timeStyle: "medium", hour12: false });
   return <section><h3>結果を確認できていない時間登録</h3><ul>
     {status.pending.map(row => <li key={row.start}>{date.format(new Date(row.start))} 〜 {date.format(new Date(row.end))}
-      {" · 案件 "}{row.projectId}（保留・再送停止）</li>)}
+      {" · "}{names.clientName?.(row.clientId) ?? row.clientId} · {names.projectName(row.projectId)}（保留・再送停止）</li>)}
   </ul></section>;
 }
 

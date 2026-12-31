@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import Header from "@cloudscape-design/components/header";
@@ -6,6 +6,7 @@ import { Registration, type RegistrationStatus } from "./Registration";
 import { DetailPanel } from "../src/DetailPanel";
 import { duration } from "../src/duration";
 import { EmptyState } from "../src/states";
+import { useShown } from "../src/useShown";
 import { periods, type Period } from "../home/summary";
 import type { CandidateInterval, CandidateReport } from "./report";
 export type { CandidateReport } from "./report";
@@ -18,12 +19,12 @@ function local(instant: string, timeZone: string) {
 function identity(row: CandidateInterval) { return row.start + "/" + row.end; }
 type OpenCandidate = { period: Period } | { id: string };
 
-export function CandidateRows({ rows, timeZone, onSelect }: {
-  rows: CandidateInterval[]; timeZone: string; onSelect: (id: string) => void;
+export function CandidateRows({ rows, timeZone, onSelect, listRef }: {
+  rows: CandidateInterval[]; timeZone: string; onSelect: (id: string) => void; listRef?: Ref<HTMLUListElement>;
 }) {
   const dates = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "short" });
   const times = new Intl.DateTimeFormat("ja-JP", { timeZone, timeStyle: "medium", hour12: false });
-  return <ul className="home-list">{rows.map((row, index) => {
+  return <ul className="home-list" ref={listRef}>{rows.map((row, index) => {
     const start = new Date(row.start);
     const date = dates.format(start);
     const time = times.format(start);
@@ -83,7 +84,7 @@ export function CandidatePanel({ selection, report, status, retry, onBack }: {
     <label className="work-control">対象期間<select value={period} onChange={e => setPeriod(e.target.value as Period)}>
       {Object.entries(periods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select></label>
-    <CandidateList period={period} report={report} status={status} retry={retry} />
+    <CandidateList key={period} period={period} report={report} status={status} retry={retry} />
     <CandidateStatus report={report} retry={retry} />
   </DetailPanel>;
 }
@@ -93,11 +94,13 @@ export function CandidateList({ period, report, status, retry }: {
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const page = report?.periods[period];
+  const { shown, list, more } = useShown(page?.intervals.length ?? 0, 20);
   return <>
     {report?.status === "available" && page && <>
       <p>{page.startDate} から · {page.intervals.length}件 · 合計 {duration(page.seconds!)}</p>
       {page.intervals.length === 0 ? <EmptyState title="この期間の候補はありません。" /> :
-        <CandidateRows rows={page.intervals} timeZone={report.context.timeZone} onSelect={setSelectedId} />}
+        <CandidateRows rows={page.intervals.slice(0, shown)} timeZone={report.context.timeZone} onSelect={setSelectedId} listRef={list} />}
+      {more}
       {selectedId && <CandidateDetail key={selectedId} row={page.intervals.find(row => identity(row) === selectedId)}
         report={report} status={status} refresh={retry} period={period} onBack={() => setSelectedId(null)} />}
     </>}

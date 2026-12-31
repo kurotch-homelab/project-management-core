@@ -184,6 +184,9 @@ test("a persistent grant outage leaves the owner in control of each client", asy
   assert.equal(await openMonthly.count(), 0);
   assert.equal(await page.getByText("実績 60 秒", { exact: true }).count(), 0);
   assert.doesNotMatch(await page.locator("body").innerText(), /synthetic grant failure detail/);
+  const usage = page.getByRole("button", { name: "利用履歴" });
+  assert.equal(await page.getByRole("table", { name: "利用履歴" }).isVisible(), false);
+  await usage.press("Enter");
   await page.getByRole("row", { name: /月別実績\s*2025-12\s*ジョブ\s*失敗/ }).waitFor();
   assert.deepEqual([reads.length, calls.length], before);
   await report.press("Space");
