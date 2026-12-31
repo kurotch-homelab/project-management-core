@@ -5,8 +5,15 @@ export async function openPage(page, name) {
   const entry = page.getByRole("navigation", { name: "メニュー" }).getByRole("link", { name, exact: true });
   const toggle = page.getByRole("button", { name: "メニューを開く", exact: true });
   await entry.or(toggle).first().waitFor();
-  if (!await entry.isVisible()) await toggle.press("Enter");
-  await entry.press("Enter");
+  // An entry can still be on screen while the menu closes. Look at the menu again if it went away.
+  for (let last = false; ; last = true) {
+    if (await toggle.isVisible()) await toggle.press("Enter");
+    try {
+      return await entry.press("Enter", last ? {} : { timeout: 1000 });
+    } catch (error) {
+      if (last) throw error;
+    }
+  }
 }
 
 /** The heading receives focus once the page that was asked for is shown. */

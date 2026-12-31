@@ -9,14 +9,14 @@ import type { PageProps, WebExtensions } from "@project-management/core-web/shel
 function ExamplePage({ setUnsaved }: PageProps) {
   const [note, setNote] = useState("");
   useEffect(() => setUnsaved(note !== ""), [note, setUnsaved]);
-  // Keeps writing its own query, as a page with a live filter could do.
+  // Keeps writing its own query, as a page with a live filter could do. Browsers drop more than about 200 writes in 30 seconds.
   useEffect(() => {
     let turn = 0;
     const timer = setInterval(() => {
       const url = new URL(location.href);
       url.searchParams.set("turn", String(++turn));
       history.replaceState(history.state, "", url);
-    }, 5);
+    }, 100);
     return () => clearInterval(timer);
   }, []);
   return createElement(ContentLayout, { header: createElement(Header, { variant: "h1" }, "拡張ページの例") },
