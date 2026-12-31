@@ -182,6 +182,11 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     access.check();
     if (!connection) return null;
     if (!historyStore) throw new Error("Project storage unavailable");
+    if (c.req.method === "GET" && c.req.query("include") === "unconfirmedMonths") {
+      const snapshot = await readSolidtime(connection);
+      access.check();
+      return { ...projectSession({ ...snapshot, connectionId: connection.connectionId }), access, entries: snapshot.calculationEntries };
+    }
     const catalog = await readProjectCatalog(connection);
     access.check();
     return { ...projectSession(catalog), access };

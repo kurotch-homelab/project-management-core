@@ -38,6 +38,14 @@
           "neededToMinimumSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]},
           "remainingToMaximumSeconds": {"type": ["integer", "null"]},
           "forecast": {"$ref": "./common.schema.json#/$defs/ForecastAssessment"},
+          "forecastSample": {
+            "type": "object", "additionalProperties": false, "required": ["method", "from", "through"],
+            "properties": {
+              "method": {"type": "string", "enum": ["weekday", "completedDays"]},
+              "from": {"$ref": "./common.schema.json#/$defs/Date"},
+              "through": {"$ref": "./common.schema.json#/$defs/Date"}
+            }
+          },
           "projectForecasts": {
             "description": "当月の傾向から会社合計と同じ計算で按分した案件別の月末予測。当月以外と実績を取得できない場合は省略する。",
             "type": "array",

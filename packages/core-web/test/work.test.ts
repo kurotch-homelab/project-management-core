@@ -5,7 +5,7 @@ import states from "../../../spec/v1/examples/contracts/states.json" with { type
 import update from "../../../spec/v1/examples/contracts/update.json" with { type: "json" };
 import saved from "../../../spec/v1/examples/contracts/saved.json" with { type: "json" };
 import { VersionConflict } from "../work/contracts.ts";
-import { adjustmentFilter } from "../work/assessment.ts";
+import { adjustmentFilter, forecastGuidance } from "../work/assessment.ts";
 import { demoWorkSource } from "../work/demo.ts";
 import { limitInput, parseLimit } from "../work/limit.ts";
 
@@ -19,6 +19,10 @@ function demo(stateExample = false, values = new Map<string, string>()) {
 test("filtering keeps undetermined clients visible alongside confirmed adjustments", async () => {
   const [below, above] = (await demo().readMonth(december.month)).clients;
   const [preparing, unavailable] = (await demo(true).readMonth(december.month)).clients;
+  assert.match(forecastGuidance({ ...preparing, projectForecasts: [] })!, /「案件」で取引先と適用日/);
+  assert.match(forecastGuidance(preparing)!, /日が変わってから再取得/);
+  assert.match(forecastGuidance(unavailable)!, /接続設定を確認して再試行/);
+  assert.equal(forecastGuidance(below), null);
   assert.deepEqual(adjustmentFilter([below, unavailable]), { visible: [below, unavailable], adjustments: 1, undetermined: 1 });
   assert.deepEqual(adjustmentFilter([preparing, above]), { visible: [preparing, above], adjustments: 1, undetermined: 1 });
   assert.deepEqual(adjustmentFilter([preparing, unavailable]), { visible: [preparing, unavailable], adjustments: 0, undetermined: 2 });

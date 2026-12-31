@@ -14,6 +14,8 @@ export interface WorkRow {
 export type ClientWork = ReturnType<typeof evaluateMonthlyContract> & {
   clientName: string;
   editScope?: string;
+  projectForecasts?: readonly { projectId: string; status: "available" | "preparing" | "unavailable"; seconds: number | null }[];
+  forecastSample?: { method: "weekday" | "completedDays"; from: string; through: string };
   contract: Contract;
   actual: { status: "available"; seconds: number; breakdown: WorkRow[] }
     | { status: "unavailable"; seconds: null; breakdown: null };

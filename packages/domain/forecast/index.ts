@@ -41,6 +41,8 @@ interface Project {
   periods: { start: number; end: number }[];
   actual: bigint;
   weight: bigint;
+  observed: bigint[];
+  todayActual: bigint;
   remaining: bigint | null;
 }
 
@@ -111,7 +113,6 @@ export function forecastMonth(input: ForecastInput) {
   const weekdays = today - historyFrom >= 14;
   const sampleStart = weekdays ? today - 14 : Math.max(monthStart, historyFrom);
   const divisor = BigInt(weekdays ? 2 : today - sampleStart);
-  const observed = Array<bigint>(weekdays ? 7 : 1).fill(0n);
   // Epoch-day modulo seven groups equal local weekdays, including before 1970.
   const bucket = (day: number) => weekdays ? (day % 7 + 7) % 7 : 0;
   const absent = new Set(input.absentDates.map(calendarDay));
@@ -122,7 +123,8 @@ export function forecastMonth(input: ForecastInput) {
     const key = JSON.stringify([clientId, projectId]);
     let row = byId.get(key);
     if (!row) {
-      row = { clientId, projectId, periods: [], actual: 0n, weight: 0n, remaining: 0n };
+      row = { clientId, projectId, periods: [], actual: 0n, weight: 0n, remaining: 0n,
+        observed: Array<bigint>(weekdays ? 7 : 1).fill(0n), todayActual: 0n };
       byId.set(key, row);
     }
     return row;
@@ -137,7 +139,13 @@ export function forecastMonth(input: ForecastInput) {
     }
   }
 
-  let todayActual = 0n;
+  // Only a unique current membership can inherit this project's earlier unassigned pace.
+  const current = new Map<string, Project | null>();
+  for (const project of byId.values()) {
+    if (project.projectId !== null && project.periods.some(p => p.start <= today && today < p.end)) {
+      current.set(project.projectId, current.has(project.projectId) ? null : project);
+    }
+  }
   for (const row of input.breakdown ?? []) {
     if (unavailableClients.has(row.clientId)) continue;
     const day = calendarDay(row.date);
@@ -145,11 +153,13 @@ export function forecastMonth(input: ForecastInput) {
     if (day > today) throw new RangeError("Actuals cannot be in the future");
     const amount = BigInt(row.seconds);
     if (day >= monthStart && day < monthEnd) projectFor(row.clientId, row.projectId).actual += amount;
-    if (day === today) todayActual += amount;
-    if (day >= sampleStart && day < today) {
-      observed[bucket(day)] += amount;
-      const project = byId.get(JSON.stringify([row.clientId, row.projectId]));
-      if (project) project.weight += amount;
+    if (row.projectId === null || day < sampleStart) continue;
+    const project = row.clientId === null ? current.get(row.projectId) : byId.get(JSON.stringify([row.clientId, row.projectId]));
+    if (!project || (row.clientId === null && !project.periods.some(p => day < p.start && p.start <= today && today < p.end))) continue;
+    if (day === today) project.todayActual += amount;
+    else {
+      project.observed[bucket(day)] += amount;
+      project.weight += amount;
     }
   }
 
@@ -170,7 +180,8 @@ export function forecastMonth(input: ForecastInput) {
         for (const project of active) project.remaining = null;
         continue;
       }
-      const expected = observed[bucket(day)] - (day === today ? todayActual * divisor : 0n);
+      const expected = active.reduce((sum, p) => sum + p.observed[bucket(day)] -
+        (day === today ? p.todayActual * divisor : 0n), 0n);
       if (expected <= 0n) continue;
       carry += expected;
       const budget = carry / divisor;
@@ -198,6 +209,11 @@ export function forecastMonth(input: ForecastInput) {
   }
   return {
     month: input.month,
+    sample: divisor > 0n && !pastMonth ? {
+      method: weekdays ? "weekday" as const : "completedDays" as const,
+      from: new Date(sampleStart * dayMilliseconds).toISOString().slice(0, 10),
+      through: new Date((today - 1) * dayMilliseconds).toISOString().slice(0, 10),
+    } : null,
     ...balance(projects, complete, pastMonth),
     clients: [...byClient].map(([clientId, rows]) => ({
       clientId, month: input.month, ...clientBalance(clientId, rows),

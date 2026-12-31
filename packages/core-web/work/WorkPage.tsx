@@ -14,7 +14,7 @@ import { EmptyState } from "../src/states";
 import { UnconfirmedNotice } from "./UnconfirmedNotice";
 import { duration } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
-import { adjustmentFilter, assessmentLabel, isUndetermined } from "./assessment";
+import { adjustmentFilter, assessmentLabel, forecastGuidance, isUndetermined } from "./assessment";
 import { ContractEditor, type EditTarget } from "./ContractEditor";
 import type { ClientWork, Contract, MonthlyWork, WorkSource } from "./contracts";
 import "../home/home.css";
@@ -69,6 +69,15 @@ function ClientReport({ client, source, readFailed, refreshing, onEdit, onRefres
         {!readFailed && isUndetermined(client) && <Button onClick={onRefresh}>再試行</Button>}
       </div>
       <Metrics client={client} />
+      {forecastGuidance(client) && <p>{forecastGuidance(client)}</p>}
+      {client.forecast.seconds !== null && client.actual.seconds !== null && <section aria-label="月末見込みの根拠">
+        {client.forecastSample && <p>{client.forecastSample.method === "weekday"
+          ? "直近2週間の曜日ごとの実績から計算" : "今月の完了した日の平均実績から計算"}
+          （{client.forecastSample.from} 〜 {client.forecastSample.through}）</p>}
+        {!client.forecastSample && client.projectForecasts && client.forecast.seconds === client.actual.seconds &&
+          <p>月末までの配分がないため、見込みは登録済みの実績と同じです。</p>}
+        <p>集計時点の実績 {duration(client.actual.seconds)} ＋ 月末までの見込み {duration(client.forecast.seconds - client.actual.seconds)}</p>
+      </section>}
       {refreshing && <p role="status">月別契約を再取得中</p>}
       <Button disabled={refreshing || readFailed} onClick={() => onEdit(client)}>月別契約を編集</Button>
       <h3>案件・日別の請求実績</h3>
@@ -173,6 +182,7 @@ function MonthList({ month, adjustOnly, source }: { month: string; adjustOnly: b
               <Assessment forecast={item.forecast} />
             </div>
             <Metrics client={item} />
+            {forecastGuidance(item) && <p>{forecastGuidance(item)}</p>}
           </li>
         ))}</ul>}
       {(client || (selected !== null && !data && source.owner)) && <ClientDetails key={selected} client={client} source={source} readFailed={failed} refreshing={refreshing} onRefresh={refresh}
