@@ -19,7 +19,7 @@ import { demoWorkSource } from "../work/demo";
 import type { WorkSource } from "../work/contracts";
 import { useMonthlyWork } from "../work/useMonthlyWork";
 import { assessmentLabel, forecastGuidance } from "../work/assessment";
-import { UnconfirmedNotice } from "../work/UnconfirmedNotice";
+import { UnattributedNotice } from "../work/UnattributedNotice";
 import "./home.css";
 
 export type { HomeSummary } from "./summary";
@@ -149,7 +149,6 @@ export function Dashboard({ summary, source, example = false, owner = false, can
   const workUrl = site.href("work", example ? undefined : { month });
   const adjustUrl = example ? null : site.href("work", { month, filter: "adjust" });
   const connectionsUrl = site.href("connections");
-  const unconfirmed = source.unconfirmed?.(month);
   const title = owner ? "" : example ? "ブラウザー内デモ · " : "一時 DB のデモ · ";
   const updatedAt = new Intl.DateTimeFormat("ja-JP", {
     timeZone: summary.context.timeZone, dateStyle: "medium", timeStyle: "short",
@@ -179,7 +178,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
           {failed && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
             月別契約を取得できません。{data && "前回取得した内容を表示しています。"}
           </Alert>}
-          {data && unconfirmed && <UnconfirmedNotice unconfirmed={unconfirmed} month={month} />}
+          {data && <UnattributedNotice time={data.unattributed} />}
           {!data ? (!failed || refreshing) && <Loading>月別契約を読み込み中</Loading>
             : !data.clients.length ? <EmptyState title="取引先がありません">時間記録サービスに取引先を登録すると、ここに並びます。</EmptyState> : (
               <ul className="home-list">

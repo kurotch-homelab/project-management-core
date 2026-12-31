@@ -7,6 +7,33 @@
   "properties": {
     "context": {"$ref": "./common.schema.json#/$defs/Context"},
     "month": {"$ref": "./common.schema.json#/$defs/Month"},
+    "unattributed": {
+      "description": "対象月の請求対象の実働のうち、clients のどの行にも含まれない時間。会社別の実績と同じ行から計算する。取得に失敗した場合は 0 とせず unavailable を返す。clientId で絞った読み取りでは省略する。",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "projects", "projectSeconds", "withoutProjectSeconds"],
+          "properties": {
+            "status": {"const": "available"},
+            "projects": {"type": "integer", "minimum": 0, "description": "projectSeconds に時間がある案件の数"},
+            "projectSeconds": {"$ref": "./common.schema.json#/$defs/Seconds"},
+            "withoutProjectSeconds": {"$ref": "./common.schema.json#/$defs/Seconds"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "projects", "projectSeconds", "withoutProjectSeconds"],
+          "properties": {
+            "status": {"const": "unavailable"},
+            "projects": {"type": "null"},
+            "projectSeconds": {"type": "null"},
+            "withoutProjectSeconds": {"type": "null"}
+          }
+        }
+      ]
+    },
     "clients": {
       "type": "array",
       "items": {

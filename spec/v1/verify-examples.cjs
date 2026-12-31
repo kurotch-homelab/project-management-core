@@ -45,6 +45,10 @@ assert.equal(api.components.schemas.ContractEditScope.example, require("node:cry
   .update(JSON.stringify([connectionId, organizationId, memberId, monthly.month])).digest("hex"));
 assert.equal(api.paths["/v1/monthly-contracts"].put.parameters.find(p => p.name === "Contract-Edit-Scope").required, true);
 const states = example("contracts", "states", "monthly-contracts");
+// A failed read is not zero.
+for (const invalid of [{ ...states.unattributed, projectSeconds: 0 }, { ...monthly.unattributed, projects: null }]) {
+  assert.equal(ajv.validate("monthly-contracts.schema.json", { ...monthly, unattributed: invalid }), false);
+}
 
 const instant = ajv.getSchema("common.schema.json#/$defs/Instant");
 const boundaries = read("examples/summary/instant-boundaries.json");

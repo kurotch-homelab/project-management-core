@@ -35,6 +35,10 @@ export function readForecast(client: Monthly["clients"][number]): number | null 
 export function sampleMethod(client: Monthly["clients"][number]): "weekday" | "completedDays" | undefined {
   return client.forecastSample?.method;
 }
+export function missingFromClients(monthly: Monthly): number | null {
+  const time = monthly.unattributed;
+  return time?.status === "available" ? time.projectSeconds + time.withoutProjectSeconds : null;
+}
 type Directory = operations["getProjectDirectory"]["responses"][200]["content"]["application/json"];
 export function pastBillableDates(dir: Directory): string[] | undefined {
   return dir.unconfirmedMonths?.flatMap(row => row.firstDates);

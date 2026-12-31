@@ -192,6 +192,38 @@ test("unconnected, failed and confirmed empty sources remain distinct", async ()
   assert.deepEqual(noForecast.clients[0].forecast, { status: "unavailable", seconds: null, differenceSeconds: null });
 });
 
+test("each month says how much billable time no client row contains", async () => {
+  const { sources } = await inputs();
+  const { memberId } = sources.context;
+  const entry = (id: string, date: string, projectId: string | null, minutes: number, extra = {}): TimeEntry => ({ id, projectId, memberId,
+    kind: "work", billable: true, start: date + "T01:00:00Z", end: date + "T01:" + String(minutes).padStart(2, "0") + ":00Z", ...extra });
+  const projects = [{ id: "ended", clientId: "a", from: "2025-10-01", untilExclusive: "2025-11-10" },
+    { id: "open", clientId: "a", from: "2025-12-05", untilExclusive: null }, { id: "elsewhere", clientId: "gone", from: "2025-01-01", untilExclusive: null }];
+  const entries = [entry("1", "2025-11-09", "ended", 10), entry("2", "2025-11-10", "ended", 20), entry("3", "2025-11-11", "ended", 1),
+    entry("4", "2025-11-11", "elsewhere", 4), entry("5", "2025-11-12", null, 30), entry("6", "2025-11-12", "ended", 40, { billable: false }),
+    entry("7", "2025-12-04", "open", 3), entry("8", "2025-12-05", "open", 5)];
+  const store = { read: async () => null, save: unavailable };
+  const input = { ...sources, readForecast: undefined, async readRecords() { return { entries, projects }; } };
+  const month = async (value: string, source: SummarySources = input) => monthlyContracts(source, store, value);
+  const minutes = (projects: number, inProjects: number, without: number) =>
+    ({ status: "available", projects, projectSeconds: inProjects * 60, withoutProjectSeconds: without * 60 });
+  assert.deepEqual((await month("2025-11")).unattributed, minutes(2, 25, 30));
+  assert.deepEqual((await month("2025-12")).unattributed, minutes(1, 3, 0));
+  // An ended project without work, a month without records and a month to come have nothing to tell.
+  for (const empty of ["2025-10", "2024-01", "2026-01"]) assert.deepEqual((await month(empty)).unattributed, minutes(0, 0, 0));
+  // Together with the client rows it is the owner's total of the current month.
+  const december = await month("2025-12");
+  const listed = december.clients.reduce((sum, client) => sum + client.actual.seconds!, 0);
+  assert.equal(listed + 180, (await timeSummary(input)).periods.month.actual.seconds);
+
+  const unknown = { status: "unavailable", projects: null, projectSeconds: null, withoutProjectSeconds: null };
+  for (const value of ["2025-11", "2025-12"]) {
+    assert.deepEqual((await month(value, { ...input, readRecords: unavailable })).unattributed, unknown);
+    assert.deepEqual((await month(value, { ...input, async readRecords() { return { entries, projects, unavailableClientIds: ["b"] }; } })).unattributed, unknown);
+    assert.ok(!("unattributed" in await monthlyContracts(input, store, value, new Set(["a"]))));
+  }
+});
+
 test("a selected client receives only confirmed dates, even when global candidates and a different client are available", async () => {
   const { sources } = await inputs();
   const all = await timeSummary(sources);

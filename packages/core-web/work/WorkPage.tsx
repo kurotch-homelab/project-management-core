@@ -11,7 +11,7 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { useSite } from "../shell/context";
 import { DetailPanel } from "../src/DetailPanel";
 import { EmptyState } from "../src/states";
-import { UnconfirmedNotice } from "./UnconfirmedNotice";
+import { UnattributedNotice } from "./UnattributedNotice";
 import { duration } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
 import { adjustmentFilter, assessmentLabel, forecastGuidance, isUndetermined } from "./assessment";
@@ -162,7 +162,6 @@ function MonthList({ month, adjustOnly, source, asked, onAnswered }: {
   const filtered = adjustOnly && data ? adjustmentFilter(data.clients) : null;
   const visible = filtered?.visible ?? data?.clients;
   const client = data?.clients.find((item) => item.contract.clientId === selected);
-  const unconfirmed = source.unconfirmed?.(month);
   return (
     <Container header={<h2 className="work-heading" ref={heading} tabIndex={-1}>クライアント別の稼働</h2>}>
       {notice && <p role="status">{notice}</p>}
@@ -172,7 +171,7 @@ function MonthList({ month, adjustOnly, source, asked, onAnswered }: {
       {filtered && filtered.undetermined > 0 && <p role="status">
         要調整 {filtered.adjustments}社 · 判定不能 {filtered.undetermined}社
       </p>}
-      {data && unconfirmed && <UnconfirmedNotice unconfirmed={unconfirmed} month={month} />}
+      {data && <UnattributedNotice time={data.unattributed} />}
       {asked !== null && data && !client && <Alert type="info">{source.clientName?.(asked) ?? asked}の稼働は {month} の一覧にありません。</Alert>}
       {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
         : !data.clients.length ? <EmptyState title="この月のデータはありません。">別の対象月を選んでください。</EmptyState>

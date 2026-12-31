@@ -37,5 +37,6 @@
       "remainingToMaximumSeconds": null,
       "forecast": {"status": "unavailable", "seconds": null, "differenceSeconds": null}
     }
-  ]
+  ],
+  "unattributed": {"status": "unavailable", "projects": null, "projectSeconds": null, "withoutProjectSeconds": null}
 }

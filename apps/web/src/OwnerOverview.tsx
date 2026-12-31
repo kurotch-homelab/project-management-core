@@ -10,11 +10,11 @@ import { CandidatesPage, type CandidateReport } from "@project-management/core-w
 import { Dashboard, type HomeSummary } from "@project-management/core-web/home";
 import { noteSession, useSite } from "@project-management/core-web/shell";
 import { ConnectionsLink, EmptyState, Loading, SignedOut } from "@project-management/core-web/states";
-import { unconfirmedProjects, unconfirmedRows, WorkPage, type WorkSource } from "@project-management/core-web/work";
+import { WorkPage, type WorkSource } from "@project-management/core-web/work";
 import { httpSource, HttpError, request, type ReportScope } from "./reportApi";
 
 type Summary = HomeSummary & { context: ReportScope; candidateReport?: CandidateReport | null };
-type Directory = { scope: ReportScope; clients: Named[]; projects: (Named & { periods: { from: string; untilExclusive: string | null; clientId: string | null }[] })[] };
+type Directory = { scope: ReportScope; clients: Named[]; projects: Named[] };
 type Named = { id: string; name: string };
 type Ready = { kind: "ready"; key: string; summary: Summary; source: WorkSource };
 type Panel = Ready | { kind: "loading" | "guest" | "unconnected" | "failed" };
@@ -62,11 +62,6 @@ function useOwner(withCandidates: boolean) {
         ...httpSource, owner: true,
         projectName: id => id === null ? "案件未割当" : projects.get(id) ?? id,
         clientName: id => id === null ? "所属履歴不明" : clients.get(id) ?? id,
-        unconfirmed(month) {
-          const { startDate, actual } = summary.periods.month;
-          if (month === startDate.slice(0, 7)) return actual.breakdown && unconfirmedRows(actual.breakdown);
-          return directory && unconfirmedProjects(directory.data.projects, month);
-        },
         async saveContract(change, editScope) {
           if (!current()) throw new HttpError(409);
           try {

@@ -152,6 +152,19 @@ function currentMonthWork(context: TimeContext, records: Records, today: string,
     forecasts: new Map(result.clients.map(row => [row.clientId, row.forecast])), projectForecasts };
 }
 
+/** Billable time of the month that no client row contains. A partial retrieval cannot establish it. */
+function unattributedTime(rows: Breakdown | null, records: Records | null, listed: ReadonlySet<string>) {
+  if (!rows || records?.unavailableClientIds?.length) {
+    return { status: "unavailable", projects: null, projectSeconds: null, withoutProjectSeconds: null } as const;
+  }
+  const left = rows.filter(row => row.seconds > 0 && (row.clientId === null || !listed.has(row.clientId)));
+  const inProjects = left.filter(row => row.projectId !== null);
+  const sum = (part: Breakdown) => part.reduce((total, row) => total + row.seconds, 0);
+  const projectSeconds = sum(inProjects);
+  return { status: "available", projects: new Set(inProjects.map(row => row.projectId)).size,
+    projectSeconds, withoutProjectSeconds: sum(left) - projectSeconds } as const;
+}
+
 export async function monthlyContracts(sources: SummarySources, store: ContractStore, month: string, clientIds?: ReadonlySet<string>) {
   const { context } = sources;
   const today = summaryCalendar(context).today.startDate;
@@ -181,5 +194,7 @@ export async function monthlyContracts(sources: SummarySources, store: ContractS
       ...(trend?.sample && trend.eligibleClients.has(clientId) && forecast.status === "available" && { forecastSample: trend.sample }),
     };
   }));
-  return { context, month, clients };
+  // A read of selected clients does not tell about the others.
+  return { context, month, clients,
+    ...(!clientIds && { unattributed: unattributedTime(rows, records, new Set(sources.clients.map(client => client.id))) }) };
 }

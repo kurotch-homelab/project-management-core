@@ -14,21 +14,29 @@ test("home and work list say when billable time has no confirmed client", { time
   upstream.extraProjects.push(...[1, 2].map(n => ({ id: id(n), name: "案件" + n, client_id: clientId, is_archived: false, is_billable: true })));
   upstream.entries = [1, 2].map(n => ({ id: id(n + 10), project_id: id(n), type: "work", billable: true,
     start: `2025-12-0${n}T01:00:00Z`, end: `2025-12-0${n}T0${n + 1}:00:00Z` }));
+  const november = (n, project_id, end) => ({ ...upstream.entries[0], id: id(n), project_id, start: "2025-11-05T01:00:00Z", end });
+  upstream.entries.push(november(21, id(1), "2025-11-05T06:00:00Z"), november(22, null, "2025-11-05T01:30:00Z"));
   const owner = await fixture.session(375, "dark");
   t.after(() => owner.context.close());
   await owner.select(organization);
   const page = owner.settings;
   const partial = page.getByText("取引先別の時間は一部だけです");
-  const missing = (count, hours) => page.getByText(`所属が未確定の案件が ${count} 件あります（${hours}h 分が取引先別に入っていません）。`);
+  const missing = (count, hours) => page.getByText(`所属が未確定の時間が ${hours}h 分あります（案件 ${count} 件）。`);
 
   await page.goto(origin);
   await missing(2, 3).waitFor();
   await page.getByRole("button", { name: "A社の案件内訳" }).getByText("実績 0h").waitFor();
   await openPage(page, "稼働一覧");
   await missing(2, 3).waitFor();
-  // Another month has no per-project time to add up. The project list still tells that rows can be missing.
+  // Every month counts its own time. A project without a client says nothing where it has no work.
   await page.getByLabel("対象月").fill("2025-11");
-  await page.getByText(/^2025-11に取引先が決まっていない日のある案件が 3 件あります。/).waitFor();
+  await missing(1, 5).waitFor();
+  await page.getByText("案件のない時間記録が 30分 分あります。", { exact: false }).waitFor();
+  await page.getByLabel("対象月").fill("2025-10");
+  await page.getByRole("button", { name: "A社の内訳" }).waitFor();
+  assert.equal(await partial.count(), 0);
+  await page.getByLabel("対象月").fill("2025-11");
+  await missing(1, 5).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.getByRole("link", { name: "案件の所属を確認" }).press("Enter");

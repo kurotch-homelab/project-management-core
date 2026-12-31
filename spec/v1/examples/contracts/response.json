@@ -54,5 +54,6 @@
       "remainingToMaximumSeconds": 14400,
       "forecast": {"status": "aboveMaximum", "seconds": 82800, "differenceSeconds": 10800}
     }
-  ]
+  ],
+  "unattributed": {"status": "available", "projects": 0, "projectSeconds": 0, "withoutProjectSeconds": 0}
 }
