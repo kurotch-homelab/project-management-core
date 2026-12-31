@@ -123,11 +123,10 @@ test("a composition replaces extensions.ts to add pages, connections and banners
         assert.equal(view(), "example-page");
         assert.equal(await note.inputValue(), "架空の入力");
         const unload = page.waitForEvent("dialog");
-        const reload = page.reload().catch(() => {});
+        await page.evaluate(() => { setTimeout(() => location.reload()); });
         const dialog = await unload;
         assert.equal(dialog.type(), "beforeunload");
         await dialog.dismiss();
-        await reload;
         assert.equal(await note.inputValue(), "架空の入力");
         await page.goBack();
         await confirmation.waitFor();

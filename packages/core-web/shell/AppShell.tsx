@@ -71,7 +71,7 @@ function LeaveConfirmation({ onStay, onLeave }: { onStay(): void; onLeave(): voi
 }
 
 function Shell({ extensions, server, loadPage }: Props) {
-  const [visit, setVisit] = useState(() => ({ key: entryKey(), href: location.href, count: 0 }));
+  const [visit, setVisit] = useState(() => ({ key: entryKey(), href: location.href, count: 0, leaving: false }));
   const { site, page } = useMemo(() => resolveRoute(visit.href, server, extensions), [visit.href, server, extensions]);
   const layout = useRef<AppLayoutProps.Ref>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -103,7 +103,7 @@ function Shell({ extensions, server, loadPage }: Props) {
     // The address has already changed. Unmount the previous page now, before it can write to the new one.
     flushSync(() => {
       setNotice("");
-      setVisit(previous => ({ ...entry, count: previous.count + 1 }));
+      setVisit(previous => ({ ...entry, count: previous.count + 1, leaving: false }));
     });
   }, []);
   const leave = useCallback((proceed: () => void) => {
@@ -139,7 +139,11 @@ function Shell({ extensions, server, loadPage }: Props) {
         // The browser has already moved. Put the edited entry back above the destination, then ask.
         const { href, state } = edited.current;
         history.pushState(state, "", href);
-        setLeaving({ proceed: () => history.back() });
+        // A write to the history while the browser goes back would cancel the move, so the page goes first.
+        setLeaving({ proceed() {
+          flushSync(() => setVisit(previous => ({ ...previous, leaving: true })));
+          history.back();
+        } });
       } else show();
     }
     window.addEventListener("popstate", traversed);
@@ -216,7 +220,7 @@ function Shell({ extensions, server, loadPage }: Props) {
         {notice && <Alert type="error" dismissible onDismiss={() => setNotice("")}>{notice}</Alert>}
         {extensions.banners.map(banner => <Loaded key={banner.id} kind="banner" title="お知らせ" load={banner.load} />)}
       </div>}
-      content={<div ref={content}>{page ? <Loaded key={visit.count} kind="page" title={title}
+      content={<div ref={content}>{visit.leaving ? null : page ? <Loaded key={visit.count} kind="page" title={title}
         load={extensionPage?.load ?? (() => loadPage(page.id as CorePageId, site.kind))} />
         : <ContentLayout header={<Header variant="h1">{title}</Header>}>
           <EmptyState title="このアドレスのページはありません" action={<Button href={home}>ホームを開く</Button>}>
