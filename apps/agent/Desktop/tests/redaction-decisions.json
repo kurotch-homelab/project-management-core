@@ -309,7 +309,7 @@
   ],
   [
     "password: Basic, next step",
-    "password: Basic, next step"
+    "password: [伏せ字], next step"
   ],
   [
     "password: *Basic* X7",
@@ -374,5 +374,45 @@
   [
     "*password*（管理者） X7",
     "*password*（管理者） X7"
+  ],
+  [
+    "password: Basic: X7",
+    "password: Basic: [伏せ字]"
+  ],
+  [
+    "Authorization: Bearer **Example42**",
+    "Authorization: Bearer **[伏せ字]**"
+  ],
+  [
+    "token: Basic = X7",
+    "token: Basic = X7"
+  ],
+  [
+    "Authorization: Bearer _Demo42",
+    "Authorization: Bearer _[伏せ字]"
+  ],
+  [
+    "Authorization: Digest -Demo42",
+    "Authorization: Digest -[伏せ字]"
+  ],
+  [
+    "token: Basic \"X\"",
+    "token: Basic \"[伏せ字]\""
+  ],
+  [
+    "Authorization: Basic 、次",
+    "Authorization: Basic 、次"
+  ],
+  [
+    "password: Bearer str=X7",
+    "password: Bearer str=[伏せ字]"
+  ],
+  [
+    "password: str = <b>First42</b> Later42",
+    "password: str = <b>[伏せ字]</b> Later42"
+  ],
+  [
+    "password: str = field <b>Later42</b>",
+    "password: str = [伏せ字] <b>Later42</b>"
   ]
 ]

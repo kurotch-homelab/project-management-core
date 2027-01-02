@@ -75,6 +75,10 @@ export function* reviewCases() {
     const input=before+name+after;
     return {family,input,...referenceExample(input,before.length+name.length)};
   }
+  for(const [name,scheme] of [["password","Basic"],["token","bEaReR"],["Authorization","Bearer"],["Authorization","Digest"]])
+    for(const gap of [" ", "   ", ": ", "= ", ", ", "; ", "、", "* ", " : ", " = ", "、 "])
+      for(const credential of ["Example42","_Example42","-Example42","**Example42**","$Example42","#Example42",'"Example42"',"(Example42)","str=X7","true","123"])
+        yield row("scheme credential",name,"",": "+scheme+gap+credential);
   for(const name of ["password","token","api-key"])
     for(const body of [" ","<b>","<value>","**","<![CDATA["," <b>**"])
       for(const v of ["Demo42","true","1234","str=X7"])
@@ -95,4 +99,49 @@ export function* reviewCases() {
         yield row("key name",stem+space+key,"",after);
   for(const name of ["トークン","tokenCount","token_expires_in","_tokens_","accessToken","XMLTokenCount","password_TOKENIZER","password"])
     for(const v of ["12","1200","120,000","X1200"]) yield row("token count",name,"",": "+v);
+}
+
+export const valueEntries=[
+  ["named","password: ",""],["weak","password は ",""],["option","--api-key=",""],
+  ["attribute",'<field password=',">"],["body","<password>","</password>"],
+  ["typed","password: str = ",""],["sequence","secrets: [","]"],
+  ["scheme","token: Basic ",""],["standalone","Bearer ",""],
+  ["attached","mysql -p",""],["user","curl -u app:",""]
+];
+
+export function* entryCases() {
+  for(const [entry,prefix,suffix] of valueEntries)
+    for(const [left,right] of [["",""],["  ",""],['"','"'],["**","**"],["<b>","</b>"],["<![CDATA[","]]>"],["#",""]]) {
+      const secret="Example42";
+      const input=prefix+left+secret+right+suffix;
+      // A space after -p selects the separate-argument form.
+      const expected=entry==="attached" && left==="  "?input:input.replace(secret,"[伏せ字]");
+      let reference;
+      if(entry==="user" || entry==="attached") reference=referenceArgument(input);
+      else if(entry==="standalone") {
+        // The synthetic credential meets the standalone Basic/Bearer selection rule.
+        reference=prefix+referenceExample("token="+left+secret+right,5).expected.slice(6);
+      } else {
+        const name=input.match(/password|--api-key|secrets|token/)[0];
+        reference=referenceExample(input,input.indexOf(name)+name.length).expected;
+      }
+      assert.equal(reference,expected,input);
+      yield {family:"value entry",rule:entry,input,expected};
+
+    }
+}
+
+export function* typedMarkupCases() {
+  for(const [name,word] of [["password","Basic"],["token","bEaReR"],["Authorization","Bearer"],["Authorization","Digest"]])
+    for(const quote of ["","*",'"'])
+      for(const separator of [": ","= "])
+        for(const [open,close] of [["<![CDATA[","]]>"],["<b>","</b>"]])
+          for(const length of [5,12,22,43]) {
+            const secret="Ex4mPle72".repeat(6).slice(0,length);
+            const input=name+": "+quote+word+quote+separator+open+secret+close;
+            let expected=input.replace(secret,"[伏せ字]");
+            if(!quote && separator==="= ") expected=expected.replace(word+"=","[伏せ字]");
+            assert.equal(referenceExample(input,name.length).expected,expected,input);
+            yield {family:"typed markup",rule:"typed-value",input,expected};
+          }
 }

@@ -61,12 +61,12 @@ internal sealed class DeviceWindow : Window
     bool ready;
     string Preferred => preference.SelectedIndex == 1 ? "codex" : "claude";
     IReadOnlyList<IReportWriter> Writers => ReportCli.Writers(providers, Preferred, model.Text?.Trim() ?? "");
-    static string RedactionLimits() {
+    static string RedactionGuide(string heading) {
         using var stream=typeof(DeviceWindow).Assembly.GetManifestResourceStream("ReportTextGuide")!;
         using var reader=new StreamReader(stream);
         var lines=reader.ReadToEnd().ReplaceLineEndings("\n").Split('\n');
-        return string.Join("\n",lines.SkipWhile(line=>line!="### 自動処理の限界").Skip(1)
-            .TakeWhile(line=>!line.StartsWith("### ",StringComparison.Ordinal))
+        return string.Join("\n",lines.SkipWhile(line=>line!=heading).Skip(1)
+            .TakeWhile(line=>!line.StartsWith("#",StringComparison.Ordinal))
             .Select(line=>line.StartsWith("- ",StringComparison.Ordinal)?"・"+line[2..]:line)).Trim();
     }
     void LayoutSteps(int active)
@@ -154,9 +154,9 @@ internal sealed class DeviceWindow : Window
             await Cycle();
         }));
         Heading("3　送信する作業場所を選択");
-        content.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = "作業場所名は接続先に送られます。ホスト名を含む場合は保存前に変更できます。「時間と報告書の素材」を選ぶと、依頼・報告の文章と自分のコミット件名を接続先に送ります。短い合言葉や、コマンドの引数と空白で区切った短いパスワードは残ることがあります。その場合は「時間だけ」を選んでください。保存済みの素材は Web の作業場所から削除できます。" });
+        content.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = "作業場所名は接続先に送られます。ホスト名を含む場合は保存前に変更できます。「時間と報告書の素材」を選ぶと、依頼・報告の文章と自分のコミット件名を接続先に送ります。" + "\n\n" + RedactionGuide("## 送信前の伏せ字") });
         content.Children.Add(new Expander { Header = "伏せ字の対象と限界", HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            Content = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = RedactionLimits() } });
+            Content = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = RedactionGuide("### 自動処理の限界") } });
         content.Children.Add(search);
         search.TextChanged += async (_, _) => await Act(() => { page = 0; displayedPlaces = ""; Refresh(); return Task.CompletedTask; });
         content.Children.Add(Button("選択を保存して完了", async () =>
