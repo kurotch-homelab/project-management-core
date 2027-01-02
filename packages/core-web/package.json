@@ -11,6 +11,7 @@
     "./work": "./work/index.ts",
     "./extensions": "./settings/ClientExtensions.tsx",
     "./mcp": "./settings/McpSettings.tsx",
+    "./devices": "./settings/DevicesPage.tsx",
     "./mail": "./settings/MailSettings.tsx",
     "./reports": "./reports/ReportDraftsPage.tsx",
     "./settings": "./settings/Settings.tsx",

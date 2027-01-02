@@ -3,3 +3,17 @@
 .report-job > :last-child:not(:first-child) { margin-inline-start: auto; }
 .report-jobs { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .report-jobs > li + li { padding-block-start: 12px; border-block-start: 1px solid #8c8c94; }
+.device-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; overflow-wrap: anywhere; }
+.device-page > [role="status"]:empty { display: none; }
+.device-page p, .device-steps, .device-facts { margin: 0; }
+.device-steps, .device-facts { display: grid; gap: 12px; padding-inline-start: 1.5rem; }
+.device-facts { gap: 6px; padding-inline-start: 1.25rem; }
+.device-name { overflow-wrap: anywhere; }
+.device-note { margin: 0; font-size: 0.875rem; opacity: 0.85; }
+.device-value { display: flex; align-items: center; gap: 4px 8px; margin-block: 4px; overflow-wrap: anywhere; }
+.device-code { font-family: ui-monospace, Consolas, monospace; font-size: 1.0625rem; }
+.device-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.workspace-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.workspace-list > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem) auto; align-items: center; gap: 8px 20px; padding-block: 12px; }
+.workspace-list > li + li { border-block-start: 1px solid #8c8c94; }
+@media (max-width: 800px) { .workspace-list > li { grid-template-columns: minmax(0, 1fr); } }

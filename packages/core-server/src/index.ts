@@ -27,6 +27,8 @@ import { receiveDeviceEvents, receiveDeviceRegistration, receiveDeviceStatus } f
 
 export type { AllowedClient as McpAllowedClient, Change as McpChange, Connection as McpConnection } from "../mcp/store.ts";
 export type { SolidtimeCredential } from "../auth/connection.ts";
+export type { Device } from "../sync/devices.ts";
+export type { Workspace } from "../sync/workspaces.ts";
 export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
 export type { ReportChange, ReportReview } from "../reports/review.ts";
