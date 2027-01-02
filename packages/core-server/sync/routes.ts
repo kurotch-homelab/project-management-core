@@ -1,7 +1,7 @@
 import type { Handler } from "hono";
 import type { Pool } from "pg";
 import { authorizedDevice, jsonContent, lockAuthorizedDevice, readText } from "./auth.ts";
-import { identifier, maxBatchBytes, parseBatch, parseWire, plainText, record, replyVersion } from "./batch.ts";
+import { identifier, maxBatchBytes, maxBodyBytes, parseBatch, parseWire, plainText, record, replyVersion } from "./batch.ts";
 import { registerDevice } from "./pairing.ts";
 import { saveEvents } from "./postgres.ts";
 import { transaction } from "./transaction.ts";
@@ -10,13 +10,14 @@ export function receiveDeviceEvents(pool: Pool | null): Handler {
   return async c => {
     try {
       const device = await authorizedDevice(c, pool);
-      // An unknown sender only gets its version back. A known one may send version 1 batches of any size.
-      const text = await readText(c, device ? Infinity : maxBatchBytes);
+      // An unknown sender only gets its version back, so less of its body is read.
+      const text = await readText(c, device ? maxBodyBytes : maxBatchBytes);
       const value = text === null ? undefined : parseWire(text);
       const protocolVersion = replyVersion(value);
       const expired = () => c.json({ protocolVersion, code: "credentialExpired" }, 401);
       if (!pool || !device) return expired();
-      if (text === null || !jsonContent(c)) return c.json({ protocolVersion, code: "invalidRequest" }, 400);
+      if (text === null) return c.body(null, 413);
+      if (!jsonContent(c)) return c.json({ protocolVersion, code: "invalidRequest" }, 400);
       const batch = parseBatch(value, Buffer.byteLength(text));
       if (batch === "invalidRequest") return c.json({ protocolVersion, code: batch }, 400);
       if (batch === "unsupportedVersion") return c.json({ protocolVersion: 2, code: batch }, 422);

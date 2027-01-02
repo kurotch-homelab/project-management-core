@@ -64,7 +64,7 @@ export const refused = (error: unknown) => error instanceof HTTPException && [40
 
 /** The devices learn it from their next heartbeat. */
 export function discardRuns(db: PoolClient, target: ReportTarget, id: string) {
-  return db.query(`UPDATE public.report_runs SET state='discarded',output=NULL
+  return db.query(`UPDATE public.report_runs SET state='discarded',output=NULL,context=NULL
     WHERE ${settingKey} AND job_id=$4 AND state IN ('running','received')`, [...params(target).slice(0, 3), id]);
 }
 

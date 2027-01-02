@@ -15,6 +15,8 @@ interface Batch {
 }
 
 export const maxBatchBytes = 512 * 1024;
+/** For every version. Version 1 has no limit of its own, so this only protects the memory of the server. */
+export const maxBodyBytes = 4 * 1024 * 1024;
 const daySeconds = 24 * 60 * 60;
 
 export function record(value: unknown): value is Record<string, unknown> {

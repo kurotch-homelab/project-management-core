@@ -66,7 +66,7 @@ export function reportSettingsRoutes(pool: Pool, extensionIds: ReadonlySet<strin
     check();
     const { rowCount } = version === 0
       ? await pool.query("INSERT INTO public.report_automation (scope,client_id,extension_id,enabled,version) VALUES ($1,$2,$3,$4,1) ON CONFLICT DO NOTHING", [...key, enabled])
-      : await pool.query("UPDATE public.report_automation SET enabled=$4,version=version+1 WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND version=$5", [...key, enabled, version]);
+      : await pool.query("UPDATE public.report_automation SET enabled=$4,version=version+1,enabled_at=CASE WHEN $4 AND NOT enabled THEN clock_timestamp() ELSE enabled_at END WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND version=$5", [...key, enabled, version]);
     return c.body(null, rowCount ? 204 : 409);
   });
   app.put("/report-provider", limit, async c => {

@@ -2,6 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { isContractMonth } from "../contracts/index.ts";
 import type { ExtensionScope } from "../extensions/registry.ts";
 import type { BuildReportPrompt } from "./prompts.ts";
+import type { FinishReport } from "./sections.ts";
 import { validDate } from "../projects/history.ts";
 import { clientOnDate, indexMemberships, type ProjectMembership } from "../projects/membership.ts";
 
@@ -22,6 +23,8 @@ export interface ReportConfiguration {
   generate?(input: ReportInput): string | Promise<string>;
   /** The format of reports written by a device. The core adds its rules, the materials and the answer format. */
   prompt?: BuildReportPrompt;
+  /** Builds the saved text from what a device wrote per project. Reports made by `generate` do not pass through it. */
+  finish?: FinishReport;
 }
 
 export function reportMonths(reports: ReportConfiguration, scope: ExtensionScope, clientId: string) {

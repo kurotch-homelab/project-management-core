@@ -9,7 +9,7 @@ import { listProjectHistories } from "../projects/postgres.ts";
 import { connectionSettings, SelectionConflict, type SolidtimeCredential } from "../auth/connection.ts";
 import { ownerSummarySource } from "../summary/owner-source.ts";
 import { mailSettingsRoutes } from "../mail/routes.ts";
-import { startDueReports } from "../reports/automatic.ts";
+import { automaticDailyLimit, startDueReports } from "../reports/automatic.ts";
 import { claimGeneration, extendGeneration, finishGeneration, receiveDeviceMaterials } from "../reports/device-routes.ts";
 import { reportGeneration } from "../reports/generation.ts";
 import { purgeMaterials } from "../reports/material-store.ts";
@@ -41,7 +41,8 @@ export type { ReportGeneration, ReportJob, ReportMethod, ReportProvider } from "
 export type { ReportSources } from "../reports/plan.ts";
 export type { ReportSettings } from "../reports/settings-routes.ts";
 export type { MaterialWorkspace } from "../reports/material-store.ts";
-export type { BuildReportPrompt, ReportPrompt, ReportPromptContext } from "../reports/prompts.ts";
+export type { FinishReport, ReportSection } from "../reports/sections.ts";
+export type { BuildReportPrompt, ReportProject, ReportPrompt, ReportPromptContext } from "../reports/prompts.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 export type { TimeRegistration, MockRegistration } from "../registration/routes.ts";
 export { RegistrationRefused } from "../registration/routes.ts";
@@ -63,7 +64,9 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   const owner = ownerAccess(env);
   // Device-only installations can omit OIDC. An explicit mode must select a valid fixed subject.
   const deviceEnabled = env.OIDC_ACCESS_MODE === undefined || ownerPolicy(env)?.mode === "fixed-subject";
-  const pool = deviceEnabled && env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
+  const pool = deviceEnabled && env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL,
+    // The timers below use the pool now and then. Its idle connections must not keep a finished process alive.
+    allowExitOnIdle: true }) : null;
   const secrets = [env.SOLIDTIME_TOKEN, env.OIDC_CLIENT_SECRET].filter((s): s is string => !!s);
   const configured = secrets.length;
   const settings = connectionSettings(owner.fixedOwner ? env : {}, owner.fixedOwner && solidtime ? {
@@ -214,13 +217,17 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const active = generation = reportGeneration(pool, providers, extensionSession);
     // Everything here is decided by the database, so several servers can do it at once and a restart loses nothing.
     const { now = () => new Date(), tickMs = 30_000, signal } = timing;
+    // REPORT_AUTOMATIC_DAILY_LIMIT=0 leaves every report to the owner.
+    const configured = env.REPORT_AUTOMATIC_DAILY_LIMIT ?? String(automaticDailyLimit);
+    if (!/^[0-9]{1,4}$/.test(configured)) throw new Error("Unsupported REPORT_AUTOMATIC_DAILY_LIMIT");
+    const dailyLimit = Number(configured);
     let ticks = 0, busy = false;
     const timer = setInterval(async () => {
       if (busy) return;
       busy = true;
       const turn = ticks++;
       const steps = [active.lapse, active.finishReceived, active.expire,
-        ...(turn % 10 === 0 ? [() => startDueReports(pool, providers, extensionSession, now())] : [])];
+        ...(turn % 10 === 0 ? [() => startDueReports(pool, providers, extensionSession, now(), dailyLimit)] : [])];
       // One failure, such as an unavailable connection, does not hold up the others. They are tried again.
       for (const step of steps) await step().catch(() => {});
       busy = false;
@@ -293,10 +300,10 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const snapshot = await readSolidtime(connection);
     const project = projectSession({ ...snapshot, connectionId: connection.connectionId });
     const context = { ...project.scope, asOf: project.asOf, timeZone: project.timeZone, weekStartsOn: "monday" as const };
-    const [directory, activity] = await Promise.all([projectDirectory(project),
-      readScopedActivity(pool, { issuer, subject, userId: snapshot.userId }, context)]);
+    const readActivity = (db: Pool | PoolClient | null) => readScopedActivity(db, { issuer, subject, userId: snapshot.userId }, context);
+    const [directory, activity] = await Promise.all([projectDirectory(project), readActivity(pool)]);
     access.check();
-    return { ...access, context, directory, activity, entries: snapshot.calculationEntries, issuer, subject };
+    return { ...access, context, directory, activity, readActivity, entries: snapshot.calculationEntries, issuer, subject };
   }));
   app.route("/v1", deviceSettingsRoutes(pool, {
     async session(c) {

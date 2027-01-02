@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from "pg";
-import { scopeColumns, scopeValues, type OwnerScope } from "./scope.ts";
+import { extensionScopeKey } from "../extensions/registry.ts";
+import { lockCandidates, scopeColumns, scopeKey, scopeValues, type OwnerScope } from "./scope.ts";
+import { transaction } from "./transaction.ts";
 
 export interface WorkspaceAssignment {
   workspace: string;
@@ -25,17 +27,28 @@ export async function readWorkspaceAssignments(db: Pool | PoolClient, scope: Own
     [workspace, { workspace, projectId, excluded, version: Number(version) }]));
 }
 
-/** Workspaces sent by devices which are not revoked, and those the owner has decided about. */
+/**
+ * Workspaces sent by devices which are not revoked, those with report materials, and those the owner has decided about.
+ * The times cover both records. Candidates are calculated from the recorded time alone and do not read this.
+ */
 export async function listWorkspaces(pool: Pool, scope: OwnerScope): Promise<Workspace[]> {
+  // Installations without reports have no table of materials.
+  const { rows: [{ stored }] } = await pool.query<{ stored: boolean }>("SELECT to_regclass('public.report_materials') IS NOT NULL AS stored");
+  const wire = (time: string) => `to_char(${time}(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') COLLATE "C"`;
+  const materials = stored ? `UNION ALL SELECT workspace, ${wire("min")}, ${wire("max")}
+      FROM public.report_materials WHERE scope = $7 AND text IS NOT NULL GROUP BY workspace` : "";
   const { rows } = await pool.query<{ workspace: string; first: string | null; latest: string | null;
     project_id: string | null; excluded: boolean | null; version: string | null }>(`
     SELECT workspace, seen.first, seen.latest, assigned.project_id, assigned.excluded, assigned.version
     FROM (
-      SELECT w.workspace, min(w.first_capture) AS first, max(w.latest_capture) AS latest
-      FROM public.device_workspaces w JOIN public.sync_devices d USING (device_id)
-      WHERE ${owned} AND d.revoked_at IS NULL GROUP BY w.workspace
+      SELECT workspace, min(first) AS first, max(latest) AS latest FROM (
+        SELECT w.workspace, w.first_capture AS first, w.latest_capture AS latest
+        FROM public.device_workspaces w JOIN public.sync_devices d USING (device_id)
+        WHERE ${owned} AND d.revoked_at IS NULL
+        ${materials}
+      ) record GROUP BY workspace
     ) seen FULL JOIN (SELECT * FROM public.workspace_assignments WHERE ${owned}) assigned USING (workspace)
-    ORDER BY workspace`, scopeValues(scope));
+    ORDER BY workspace`, [...scopeValues(scope), ...(stored ? [extensionScopeKey(scope)] : [])]);
   return rows.map(row => ({ workspace: row.workspace, firstCapture: row.first, latestCapture: row.latest,
     projectId: row.project_id, excluded: row.excluded ?? false, version: Number(row.version ?? 0) }));
 }
@@ -43,10 +56,14 @@ export async function listWorkspaces(pool: Pool, scope: OwnerScope): Promise<Wor
 /** Saves a choice made on the given version. Undefined when it has changed since. */
 export async function saveWorkspaceAssignment(pool: Pool, scope: OwnerScope, input: WorkspaceAssignment): Promise<WorkspaceAssignment | undefined> {
   const values = [...scopeValues(scope), input.workspace, input.projectId, input.excluded];
-  const { rowCount } = input.version === 0
-    ? await pool.query(`INSERT INTO public.workspace_assignments (${scopeColumns}, workspace, project_id, excluded, version)
+  return transaction(pool, async db => {
+    // A registration which has checked the candidate is reserved before the choice changes.
+    await lockCandidates(db, scopeKey(scope));
+    const { rowCount } = input.version === 0
+      ? await db.query(`INSERT INTO public.workspace_assignments (${scopeColumns}, workspace, project_id, excluded, version)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1) ON CONFLICT DO NOTHING`, values)
-    : await pool.query(`UPDATE public.workspace_assignments SET project_id = $8, excluded = $9, version = version + 1
+      : await db.query(`UPDATE public.workspace_assignments SET project_id = $8, excluded = $9, version = version + 1
         WHERE ${owned} AND workspace = $7 AND version = $10`, [...values, input.version]);
-  return rowCount ? { ...input, version: input.version + 1 } : undefined;
+    return rowCount ? { ...input, version: input.version + 1 } : undefined;
+  });
 }
