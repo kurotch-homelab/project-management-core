@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
@@ -9,10 +9,10 @@ import { useSite } from "../shell/context";
 import { Loading } from "../src/states";
 import { providerNames, sourceText, unusedReasons } from "./generation";
 
-interface Props { job: ReportJob; url: string; headers: Record<string, string>; busy: boolean; act(action: "cancel" | "bullets"): void }
+interface Props { job: ReportJob; url: string; headers: Record<string, string>; busy: boolean; act(action: "cancel" | "bullets"): void; again(): void }
 
 /** What a draft by a device is made from, what was left out, and what the owner can do meanwhile. */
-export function GenerationDetails({ job, url, headers, busy, act }: Props) {
+export function GenerationDetails({ job, url, headers, busy, act, again }: Props) {
   const site = useSite();
   const [shown, setShown] = useState(false);
   const { generation } = job;
@@ -40,8 +40,9 @@ export function GenerationDetails({ job, url, headers, busy, act }: Props) {
       <Button disabled={busy} onClick={() => act("bullets")}>箇条書きで作る</Button>
       <Button disabled={busy} onClick={() => act("cancel")}>作成を取り消す</Button>
     </SpaceBetween>}
+    {job.state === "failed" && generation.reason === "rewriteLimit" && <div><Button disabled={busy} onClick={again}>今の内容で作り直す</Button></div>}
     {job.state === "completed" && <Button ariaExpanded={shown} onClick={() => setShown(!shown)}>{shown ? "元の素材を閉じる" : "元の素材を見る"}</Button>}
-    {shown && <Evidence url={`${url}/${job.id}/materials`} headers={headers} />}
+    {shown && <Evidence key={String(job.moved)} url={`${url}/${job.id}/materials`} headers={headers} />}
   </SpaceBetween>;
 }
 
@@ -54,24 +55,50 @@ function Evidence({ url, headers }: { url: string; headers: Record<string, strin
   const [hidden, setHidden] = useState(0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
+  const [note, setNote] = useState("");
   const active = useRef<AbortController | null>(null);
+  const version = useRef<string | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  const focus = useRef<number | "notice" | null>(null);
   const request = useRef(headers);
   request.current = headers;
+  async function read(offset: number, signal: AbortSignal) {
+    const response = await fetch(`${url}?offset=${offset}`, { headers: request.current, cache: "no-store", signal });
+    if (!response.ok) throw new Error();
+    return await response.json() as { version: string; total: number; hidden: number; materials: Row[] };
+  }
   async function load(offset: number) {
     active.current?.abort();
     const controller = active.current = new AbortController();
     setBusy(true);
     setMessage("");
+    setNote("");
     try {
-      const response = await fetch(`${url}?offset=${offset}`, { headers: request.current, cache: "no-store", signal: controller.signal });
-      if (!response.ok) throw new Error();
-      const data: { total: number; hidden: number; materials: Row[] } = await response.json();
+      let data = await read(offset, controller.signal);
       if (controller.signal.aborted) return;
+      let start = offset;
+      if (offset && data.version !== version.current) {
+        // The pages shown so far may hold what belongs to another client by now. Nothing of them stays.
+        setRows([]);
+        setTotal(null);
+        start = 0;
+        data = await read(0, controller.signal);
+        if (controller.signal.aborted) return;
+        setNote("割り当てか所属が変わったため、最初から読み直しました。");
+      }
+      focus.current = offset ? start ? offset : "notice" : null;
+      version.current = data.version;
       setTotal(data.total);
       setHidden(data.hidden);
-      setRows(rows => offset ? [...rows, ...data.materials] : data.materials);
+      setRows(rows => start ? [...rows, ...data.materials] : data.materials);
     } catch {
-      if (!controller.signal.aborted) setMessage("元の素材を取得できません。");
+      if (controller.signal.aborted) return;
+      // Without an answer it is unknown whether the earlier pages may still be shown.
+      setRows([]);
+      setTotal(null);
+      setHidden(0);
+      setMessage("元の素材を取得できません。");
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -80,12 +107,20 @@ function Evidence({ url, headers }: { url: string; headers: Record<string, strin
     void load(0);
     return () => active.current?.abort();
   }, [url]);
+  // The button that was pressed can be gone. Go on with the first new row, or with the reason for starting over.
+  useLayoutEffect(() => {
+    const next = focus.current;
+    focus.current = null;
+    if (next === "notice") notice.current?.focus();
+    else if (next !== null) (list.current?.children[next] as HTMLElement | undefined)?.focus();
+  }, [rows]);
   return <section aria-label="元の素材"><SpaceBetween size="s">
-    {message && <Alert type="warning" action={<Button onClick={() => void load(rows.length)}>再試行</Button>}>{message}</Alert>}
+    {message && <Alert type="warning" action={<Button onClick={() => void load(0)}>再試行</Button>}>{message}</Alert>}
+    <div role="status" ref={notice} tabIndex={-1}>{note}</div>
     {hidden > 0 && <p>{hidden} 件は、割り当てが変わったため表示しません。</p>}
     {total === 0 && hidden === 0 && <p>この下書きに使った素材はありません。</p>}
     {/* The text comes from conversations. It is only ever shown as text. */}
-    <ol className="report-evidence">{rows.map(row => <li key={row.id}>
+    <ol className="report-evidence" ref={list}>{rows.map(row => <li key={row.id} tabIndex={-1}>
       <Box color="text-body-secondary">{row.at ? new Date(row.at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", dateStyle: "short", timeStyle: "short" }) : row.day}
         {row.kind && `　${kinds[row.kind]}`}　{row.workspace}</Box>
       {row.text === null ? <p>この素材は消去済みです。</p> : <p>{row.text}</p>}

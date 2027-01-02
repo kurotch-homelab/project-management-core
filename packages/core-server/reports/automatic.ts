@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from "pg";
 import { extensionScopeKey } from "../extensions/registry.ts";
 import { transaction } from "../sync/transaction.ts";
 import { reportMonths, type ReportConfiguration } from "./materials.ts";
-import { periodRange, routedMaterials, usableReports } from "./plan.ts";
+import { periodRange, routedMaterials, routedReports } from "./plan.ts";
 import { lockPeriod, lockSetting, refused, targetParams, type ReportTarget } from "./postgres.ts";
 import type { ReportSession } from "./routes.ts";
 import { lockOwner, readRouting } from "./standing.ts";
@@ -85,7 +85,7 @@ export async function startDueReports(pool: Pool, providers: ReadonlyMap<string,
         if (!on || !months.includes(row.period.slice(0, 7))) return undefined;
         const routing = await readRouting(db, session.scope, new Set(session.projects.map(project => project.id)));
         const { used } = await routedMaterials(db, row.scope, row.client_id, row.period, timeZone, routing);
-        if (!used.length && !(row.period.length === 7 && (await usableReports(db, target, row.period, routing, months)).length)) return undefined;
+        if (!used.length && !(row.period.length === 7 && (await routedReports(db, target, row.period, routing, months)).length)) return undefined;
         // A device that was off all night is still sending. Wait until its materials have settled.
         const latest = Math.max(0, ...used.map(material => material.receivedAt.getTime()));
         const { rows: [{ settled }] } = await db.query<{ settled: boolean }>("SELECT $1::timestamptz <= clock_timestamp() - interval '10 minutes' AS settled", [new Date(latest)]);

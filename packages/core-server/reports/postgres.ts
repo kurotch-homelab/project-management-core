@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { readReview, updateReview, type ReportChange } from "./review.ts";
 import { HTTPException } from "hono/http-exception";
-import type { ReportSources } from "./plan.ts";
-import { basisState, concerns, lockOwner, materialProject, readRouting, type Basis, type Routing } from "./standing.ts";
+import type { KeptSources, ReportSources } from "./plan.ts";
+import { basisState, lockOwner, materialProject, nameable, routingVersion, readRouting, type Basis, type Routing } from "./standing.ts";
 import type { OwnerScope } from "../sync/scope.ts";
 
 export interface ReportTarget { scope: string; clientId: string; extensionId: string; period: string }
@@ -32,7 +32,7 @@ export interface ReportJob {
   /** Present for drafts written by a device. */
   generation?: ReportGeneration;
 }
-type Generated = Omit<Original, "version"> & { basis?: Basis; provider?: ReportProvider; sources?: ReportSources };
+type Generated = Omit<Original, "version"> & { basis?: Basis; provider?: ReportProvider; sources?: KeptSources };
 export const settingKey = "scope=$1 AND client_id=$2 AND extension_id=$3";
 export const periodKey = settingKey + " AND period=$4";
 export const jobKey = periodKey + " AND id=$5";
@@ -72,9 +72,11 @@ export function discardRuns(db: PoolClient, target: ReportTarget, id: string) {
 }
 
 /** The name of a workspace can say as much as its text. Leave out those of other clients, also in earlier drafts. */
-function shownSources(sources: ReportSources | null, clientId: string, routing: Routing) {
-  return sources && { ...sources, workspaces: sources.workspaces.filter(workspace => concerns(workspace, clientId, routing)),
-    unused: sources.unused.filter(row => concerns(row.workspace, clientId, routing)) };
+function shownSources(sources: KeptSources | null, clientId: string, routing: Routing): ReportSources | null {
+  if (!sources?.places) return null;
+  const { places, unused, ...counts } = sources;
+  return { ...counts, workspaces: places.filter(([workspace, days]) => nameable(workspace, days, true, clientId, routing)).map(([workspace]) => workspace),
+    unused: unused.filter(row => nameable(row.workspace, row.days, false, clientId, routing)).map(({ days: _, ...row }) => row) };
 }
 
 /** What a server does for a draft from bullets. Each step checks the session and permissions again. */
@@ -84,9 +86,14 @@ export interface BulletWork<T> {
   /** Chooses the input under the lock of the owner. */
   select(db: PoolClient, setting: number): Promise<T>;
   write(selected: T): Promise<Generated>;
-  /** Under the lock again, in the transaction that saves. False if the input has to be chosen again. */
+  /** Reads the time entries again, before the locks are taken again. */
+  refresh(): Promise<void>;
+  /** With all locks held, in the transaction that saves. False if the input has to be chosen again. */
   holds(db: PoolClient, output: Generated): Promise<boolean>;
 }
+
+/** Time entries could not be read again. The job stays, and the next look at it goes on. */
+export class Postponed extends Error {}
 
 /** How long a server may be silent before another one takes over its job. */
 export const workerLease = "interval '2 minutes'";
@@ -148,7 +155,7 @@ export function reportStore(pool: Pool) {
         if (version !== undefined && version !== current) throw new HTTPException(409);
         const args = params(target);
         if (id) args.push(id);
-        const { rows } = await db.query<ReportJob & { method: ReportMethod; generation: ReportGeneration; basis: unknown }>(`SELECT j.id,j.state,j.method,
+        const { rows } = await db.query<ReportJob & { method: ReportMethod; generation: Omit<ReportGeneration, "sources"> & { sources: KeptSources | null }; basis: unknown }>(`SELECT j.id,j.state,j.method,
           j.basis - 'materials' - 'inherited' - 'records' AS basis,
           CASE WHEN o.job_id IS NOT NULL THEN json_build_object('version',o.version,'included',o.included,
             'excluded',o.excluded,'body',o.body) END AS original,
@@ -191,29 +198,44 @@ export function reportStore(pool: Pool) {
         await lockOwner(db, owner);
         if (await lockSetting(db, target) !== job.setting_version) throw new HTTPException(403);
       };
+      const waitedTooLong = 150;
       const held = async (db: PoolClient) => (await db.query(`SELECT 1 FROM public.report_jobs WHERE ${jobKey} AND state='pending' AND worker=$6 FOR UPDATE`, [...args, worker])).rowCount === 1;
       let state: ReportJob["state"] = "failed";
       let reason: string | null = null;
       try {
-        for (let attempt = 0; attempt < 5; attempt++) {
+        for (let attempt = 0; attempt < 10; attempt++) {
           const owner = await work.open();
           const selected = await transaction(async db => {
             await locked(db, owner);
             return work.select(db, job.setting_version);
           });
           const output = await work.write(selected);
-          const finished = await transaction(async db => {
-            await locked(db, owner);
-            if (!await work.holds(db, output)) return false;
-            if (await held(db)) await completeJob(db, target, id, output);
-            return true;
-          });
-          if (finished) return;
+          for (let look = 0; ; look++) {
+            if (look === 5) throw new Postponed();
+            await work.refresh();
+            const read = performance.now();
+            const finished = await transaction(async db => {
+              await locked(db, owner);
+              if (!await held(db)) return true;
+              await lockPeriod(db, target);
+              // The entries have no lock. Read them again if it took long to get these.
+              if (performance.now() - read > waitedTooLong) return null;
+              if (!await work.holds(db, output)) return false;
+              await completeJob(db, target, id, output);
+              return true;
+            });
+            if (finished) return;
+            if (finished === false) break;
+          }
         }
-        reason = "changed";
+        reason = "rewriteLimit";
       } catch (error) {
         // A lost database says nothing about the job. Its lease ends, and it is taken up again.
         if (!(error instanceof HTTPException) && typeof (error as { code?: unknown }).code === "string") throw error;
+        if (error instanceof Postponed) {
+          await pool.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL WHERE ${jobKey} AND worker=$6`, [...args, worker]);
+          return;
+        }
         state = refused(error) ? "denied" : "failed";
       } finally { clearInterval(renewal); }
       await transaction(async db => {
@@ -268,7 +290,7 @@ export function reportStore(pool: Pool) {
           ) SELECT page.id,page.workspace,page.project_id AS "projectId",page.day,page.at,m.kind,m.text
           FROM page LEFT JOIN public.report_materials m ON m.scope=$1 AND m.id=page.id ORDER BY page.day,page.at NULLS LAST,page.id`,
         [...params(target), id, shown.map(p => p.workspace), shown.map(p => p.day), shown.map(p => p.projectId), limit, offset]);
-        return { total, hidden: places.reduce((sum, place) => sum + place.count, 0) - total,
+        return { version: routingVersion(routing), total, hidden: places.reduce((sum, place) => sum + place.count, 0) - total,
           materials: rows.map(row => ({ ...row, at: row.at?.toISOString() ?? null })) };
       });
     },

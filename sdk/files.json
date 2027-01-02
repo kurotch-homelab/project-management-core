@@ -114,6 +114,7 @@
     "reports/routes",
     "reports/automatic",
     "reports/device-routes",
+    "reports/entries",
     "reports/generation",
     "reports/material-store",
     "reports/plan",

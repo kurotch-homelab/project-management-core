@@ -16,7 +16,7 @@ export interface RoutedMaterial extends MaterialRow { projectId: string; day: st
 
 /** Why a material was left out. Materials of other clients are not reported here. */
 export type UnusedReason = "unassigned" | "excluded" | "unconfirmed";
-export interface Unused { workspace: string; reason: UnusedReason; count: number }
+export interface Unused { workspace: string; reason: UnusedReason; count: number; days: string[] }
 
 export function localDay(at: Date, timeZone: string) {
   return Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
@@ -30,19 +30,20 @@ export function routeMaterials<T extends MaterialRow>(rows: readonly T[], client
   assignments: Assignments, memberships: Memberships) {
   const used: (T & { projectId: string; day: string })[] = [];
   const unused = new Map<string, Unused>();
-  function skip(workspace: string, reason: UnusedReason) {
+  function skip(workspace: string, reason: UnusedReason, at: Date) {
+    const day = localDay(at, timeZone);
     const key = JSON.stringify([workspace, reason]);
     const entry = unused.get(key);
-    if (entry) entry.count++;
-    else unused.set(key, { workspace, reason, count: 1 });
+    if (!entry) unused.set(key, { workspace, reason, count: 1, days: [day] });
+    else { entry.count++; if (!entry.days.includes(day)) entry.days.push(day); }
   }
   for (const row of rows) {
     const assignment = assignments.get(row.workspace);
-    if (assignment?.excluded) { skip(row.workspace, "excluded"); continue; }
-    if (!assignment?.projectId) { skip(row.workspace, "unassigned"); continue; }
+    if (assignment?.excluded) { skip(row.workspace, "excluded", row.at); continue; }
+    if (!assignment?.projectId) { skip(row.workspace, "unassigned", row.at); continue; }
     const day = localDay(row.at, timeZone);
     const client = clientOnDate(memberships.get(assignment.projectId), day);
-    if (client === null) skip(row.workspace, "unconfirmed");
+    if (client === null) skip(row.workspace, "unconfirmed", row.at);
     else if (client === clientId) used.push({ ...row, projectId: assignment.projectId, day });
   }
   return { used, unused: [...unused.values()].sort((a, b) => b.count - a.count || a.workspace.localeCompare(b.workspace)) };

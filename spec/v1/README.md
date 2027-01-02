@@ -158,4 +158,4 @@ sh spec/v1/verify.sh
 
 ## 端末が書く報告書の下書き
 
-下書きの作成で `method` に `ai` を指定すると、本人の端末が文章を作る。省略時は `bullets`（箇条書き）。端末で作る依頼だけ、履歴に `generation` が付く。[形式](report-generation.schema.json)、[履歴の例](examples/reports/generation.json)、[元の素材](examples/reports/evidence.json)、[設定](examples/reports/settings.json)。`reason` は失敗または待ち直しの理由で、知らない値は「作れなかった」として扱う。素材の本文を返すのは、本人セッションの `materials` だけ。
+下書きの作成で `method` に `ai` を指定すると、本人の端末が文章を作る。省略時は `bullets`（箇条書き）。端末で作る依頼だけ、履歴に `generation` が付く。[形式](report-generation.schema.json)、[履歴の例](examples/reports/generation.json)、[元の素材](examples/reports/evidence.json)、[設定](examples/reports/settings.json)。`reason` は失敗または待ち直しの理由で、知らない値は「作れなかった」として扱う。素材の本文を返すのは、本人セッションの `materials` だけ。ページの `version` が前と違えば、割り当てか所属が変わっているので、表示済みの素材を捨てて `offset=0` から読み直す。

@@ -4,6 +4,7 @@ import type { ExtensionScope } from "../extensions/registry.ts";
 import type { BuildReportPrompt } from "./prompts.ts";
 import type { FinishReport } from "./sections.ts";
 import { validDate } from "../projects/history.ts";
+import { describedKey, instant, localDays, sourceRow, type EntryRef } from "./entries.ts";
 import { clientOnDate, indexMemberships, type ProjectMembership } from "../projects/membership.ts";
 
 export interface ReportInput {
@@ -37,19 +38,6 @@ export function validPeriod(value: string) {
   return isContractMonth(value) || validDate(value);
 }
 
-const instantPattern = /^\d{4}-\d\d-\d\dT\d\d:\d\d:[0-5]\d(?:Z|[+-]\d\d:\d\d)$/;
-function instant(value: unknown) {
-  if (typeof value !== "string" || !instantPattern.test(value) || !validDate(value.slice(0, 10))) return null;
-  try { return Temporal.Instant.from(value); } catch { return null; }
-}
-
-function sourceRow(value: unknown, scope: ExtensionScope): value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const row = value as Record<string, unknown>;
-  return row.issuer === scope.issuer && row.subject === scope.subject && row.connectionId === scope.connectionId &&
-    row.organizationId === scope.organizationId && row.userId === scope.userId && row.memberId === scope.memberId;
-}
-
 export function selectMaterials(scope: ExtensionScope, clientId: string, period: string, timeZone: string,
   memberships: readonly ProjectMembership[], rows: readonly unknown[]) {
   if (!validPeriod(period) || !Array.isArray(rows)) throw new Error("Invalid report source");
@@ -60,8 +48,8 @@ export function selectMaterials(scope: ExtensionScope, clientId: string, period:
   const until = limit.toZonedDateTime(timeZone).epochNanoseconds;
   const projects = indexMemberships(memberships);
   const materials: ReportInput["materials"] = [];
-  /** The ID of each material in its source, where it has one. An extension does not get it. */
-  const records: (string | null)[] = [];
+  /** How to find each material again in its source. An extension does not get it. */
+  const records: EntryRef[] = [];
   for (const row of rows) {
     if (!sourceRow(row, scope) || (row.clientId !== undefined && row.clientId !== clientId) ||
         typeof row.projectId !== "string" || typeof row.text !== "string" || !row.text.trim()) continue;
@@ -70,15 +58,10 @@ export function selectMaterials(scope: ExtensionScope, clientId: string, period:
     if (!start || !end || start.epochNanoseconds < from || end.epochNanoseconds > until ||
         start.epochNanoseconds >= end.epochNanoseconds) continue;
     const periods = projects.get(row.projectId);
-    const lastDay = end.subtract({ nanoseconds: 1 }).toZonedDateTimeISO(timeZone).toPlainDate();
-    let day = start.toZonedDateTimeISO(timeZone).toPlainDate();
-    while (Temporal.PlainDate.compare(day, lastDay) <= 0 && clientOnDate(periods, day.toString()) === clientId) {
-      day = day.add({ days: 1 });
-    }
-    if (Temporal.PlainDate.compare(day, lastDay) > 0) {
-      materials.push({ projectId: row.projectId, start: start.toString(), end: end.toString(), text: row.text });
-      records.push(typeof row.id === "string" ? row.id : null);
-    }
+    const days = localDays(start, end, timeZone);
+    if (!days.every(day => clientOnDate(periods, day) === clientId)) continue;
+    materials.push({ projectId: row.projectId, start: start.toString(), end: end.toString(), text: row.text });
+    records.push([describedKey(row), row.projectId, days]);
   }
   return { input: { clientId, period, materials }, records, excluded: rows.length - materials.length };
 }

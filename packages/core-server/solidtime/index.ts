@@ -226,7 +226,7 @@ export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
   });
   const work = rows.filter(row => row.kind === "work" && row.billable === true && row.projectId !== null && row.end !== null && row.start < row.end);
   const materials = work.filter(row => typeof row.description === "string" && row.description.trim() !== "");
-  return { ...identity, work: work.map(({ projectId, start, end }) => ({ projectId: projectId!, start, end: end! })), materials: materials.map(({ id, projectId, start, end, description }) =>
+  return { ...identity, work: work.map(({ id, projectId, start, end }) => ({ id, projectId: projectId!, start, end: end! })), materials: materials.map(({ id, projectId, start, end, description }) =>
     ({ id, projectId: projectId!, start, end: end!, text: description! })) };
 }
 

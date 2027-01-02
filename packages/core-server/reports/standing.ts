@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import type { PoolClient } from "pg";
 import { extensionScopeKey } from "../extensions/registry.ts";
@@ -6,67 +7,51 @@ import { clientOnDate, indexMemberships } from "../projects/membership.ts";
 import { listProjectHistories } from "../projects/postgres.ts";
 import { lockCandidates, scopeKey, type OwnerScope } from "../sync/scope.ts";
 import { readWorkspaceAssignments } from "../sync/workspaces.ts";
+import type { Entries, EntryRef } from "./entries.ts";
 import type { Assignment, Memberships } from "./routing.ts";
 
 /*
  * The one place that decides whether what a text was made from belongs to the client. Every use of a text asks here,
- * in a transaction that holds the lock of the owner: selecting, handing out, finishing, saving and showing.
+ * after all locks are held and before anything is handed on: writing the prompt, handing it out, finishing, saving,
+ * reading a daily report again and showing the materials.
  */
 
-/** Workspace, project and the local days on which a text used it, and the same for time without a workspace. */
-export interface Routes {
-  materials: [string, string, string[]][];
-  work: [string, string[]][];
-}
-
-export interface UsedReport { period: string; version: number; revision: number; use: "material" | "sample" }
 /** Material ID, workspace, project and local day. */
 export type MaterialRef = [string, string, string, string];
 
-/** Everything that can have influenced a text, kept without any of the texts. */
+/** Everything a text was made from, without any of the texts. */
 export interface Basis {
-  format: 2;
+  format: 3;
   owner: OwnerScope;
   materials: MaterialRef[];
   /** Materials that arrived through a daily report. Their text may have expired since. */
   inherited: MaterialRef[];
-  /** ID if the source has one, project and local days of each described time entry. */
-  records: [string | null, string, string[]][];
-  /** What the text was written from directly, with the registered time that was shown. */
-  own: Routes;
-  /** What the daily reports in it and the samples of its style were written from. */
-  reports: Routes;
-  /** What those had learned their style from, and so on. A phrase can travel that way. */
-  lineage: Routes;
-  used: UsedReport[];
+  /** Workspace, project and local days of all these materials. */
+  places: [string, string, string[]][];
+  /** Every time entry that was described or counted, also in the daily reports. */
+  records: EntryRef[];
+  /** Every project that was named, with the local days. */
+  work: [string, string[]][];
+  /** The daily reports that were read. */
+  reports: { period: string; version: number; revision: number }[];
+  /** The granted months that were needed. */
+  months: string[];
   /** The versions of the choices that led here. */
   assignments: Record<string, number>;
   projects: Record<string, number>;
   setting: number;
-  /** The granted months that were needed. */
-  months: string[];
 }
 
-export class RouteSet {
-  readonly #materials = new Map<string, Set<string>>();
-  readonly #work = new Map<string, Set<string>>();
-  static #add(map: Map<string, Set<string>>, key: string, days: readonly string[]) {
-    const known = map.get(key) ?? new Set<string>();
-    map.set(key, known);
+/** Collects days under a key. */
+export class DaySets {
+  readonly #days = new Map<string, Set<string>>();
+  add(key: readonly string[], days: Iterable<string>) {
+    const name = JSON.stringify(key);
+    const known = this.#days.get(name) ?? new Set<string>();
+    this.#days.set(name, known);
     for (const day of days) known.add(day);
   }
-  material(workspace: string, projectId: string, ...days: string[]) { RouteSet.#add(this.#materials, JSON.stringify([workspace, projectId]), days); }
-  work(projectId: string, ...days: string[]) { RouteSet.#add(this.#work, projectId, days); }
-  merge(...sets: Routes[]) {
-    for (const set of sets) {
-      for (const [workspace, projectId, days] of set.materials) this.material(workspace, projectId, ...days);
-      for (const [projectId, days] of set.work) this.work(projectId, ...days);
-    }
-  }
-  routes(): Routes {
-    return { materials: [...this.#materials].map(([key, days]) => [...JSON.parse(key) as [string, string], [...days].sort()]),
-      work: [...this.#work].map(([projectId, days]) => [projectId, [...days].sort()]) };
-  }
+  entries(): [string[], string[]][] { return [...this.#days].map(([name, days]) => [JSON.parse(name) as string[], [...days].sort()]); }
 }
 
 /** The owner's choices as they are now. */
@@ -96,47 +81,38 @@ export async function readRouting(db: PoolClient, owner: OwnerScope, known?: Rea
   return routingOf([...assignments.values()], known ? histories.filter(row => known.has(row.projectId)) : histories);
 }
 
-/** From nothing in common with the client to exactly as it was used. */
-const Standing = { Moved: 0, Client: 1, Projects: 2, Same: 3 } as const;
+const recorded = (basis: unknown): basis is Basis => !!basis && typeof basis === "object" && "format" in basis && basis.format === 3;
+
+/** The project that makes material of this workspace and day the client's now, or null if it is not. */
+export function materialProject(workspace: string, day: string, clientId: string, { assignments, memberships }: Routing) {
+  const now = assignments.get(workspace);
+  return now && !now.excluded && now.projectId && clientOnDate(memberships.get(now.projectId), day) === clientId ? now.projectId : null;
+}
+
+const owns = (projectId: string, days: readonly string[], clientId: string, { memberships }: Routing) =>
+  days.every(day => clientOnDate(memberships.get(projectId), day) === clientId);
 
 /**
- * Same: every workspace still has its project, and the project its client, on each day. Projects: a workspace has
- * another project of the client by now, and the former one is still the client's too. Client: only the present project is.
+ * Whether the owner's choices still give all of it to the client, each material under the project it was shown with.
+ * Without a record of the sources nobody can tell, so the answer is no.
  */
-function standing(routes: Routes, clientId: string, { assignments, memberships }: Routing): number {
-  const owned = (projectId: string, days: readonly string[]) => {
-    const periods = memberships.get(projectId);
-    return days.every(day => clientOnDate(periods, day) === clientId);
-  };
-  let result: number = Standing.Same;
-  for (const [projectId, days] of routes.work) if (!owned(projectId, days)) return Standing.Moved;
-  for (const [workspace, projectId, days] of routes.materials) {
-    const now = assignments.get(workspace);
-    if (!now || now.excluded || !now.projectId || !owned(now.projectId, days)) return Standing.Moved;
-    if (now.projectId !== projectId) result = Math.min(result, owned(projectId, days) ? Standing.Projects : Standing.Client);
-  }
-  return result;
+export function routed(basis: unknown, clientId: string, routing: Routing, months: readonly string[]): basis is Basis {
+  return recorded(basis) && basis.months.every(month => months.includes(month)) &&
+    basis.places.every(([workspace, projectId, days]) => days.every(day => materialProject(workspace, day, clientId, routing) === projectId)) &&
+    basis.work.every(([projectId, days]) => owns(projectId, days, clientId, routing));
 }
 
-const recorded = (basis: unknown): basis is Basis => !!basis && typeof basis === "object" && "format" in basis && basis.format === 2;
-
-/** Whether a saved report may be read for another text. Without a record of its sources nobody can tell. */
-export function reusable(basis: unknown, clientId: string, routing: Routing, period: string, months: readonly string[]): basis is Basis {
-  return recorded(basis) && months.includes(period.slice(0, 7)) &&
-    [basis.own, basis.reports, basis.lineage].every(routes => standing(routes, clientId, routing) >= Standing.Projects);
+/** The same, with every time entry as it is where it is kept. One that was moved, redated or deleted counts as gone. */
+export function holds(basis: unknown, clientId: string, routing: Routing, months: readonly string[], entries: Entries): basis is Basis {
+  return routed(basis, clientId, routing, months) && basis.records.every(([key, projectId, days]) => {
+    const now = entries.get(key);
+    return now?.projectId === projectId && now.days.length === days.length && now.days.every((day, index) => day === days[index]);
+  });
 }
 
-/** Whether a text on its way is still about this client, with its projects as they were given to the writer. */
-export async function stillHolds(db: PoolClient, target: { scope: string; clientId: string }, basis: Basis, routing: Routing, months: readonly string[],
-  rows?: readonly unknown[]) {
-  if (!recorded(basis) || extensionScopeKey(basis.owner) !== target.scope || !basis.months.every(month => months.includes(month)) ||
-      standing(basis.own, target.clientId, routing) < Standing.Same ||
-      [basis.reports, basis.lineage].some(routes => standing(routes, target.clientId, routing) < Standing.Projects)) return false;
-  if (rows) {
-    // A time entry can have been given to another project, or be gone, where it is kept.
-    const current = new Map(rows.flatMap(row => row && typeof row === "object" && "id" in row ? [[row.id, row as Record<string, unknown>] as const] : []));
-    if (!basis.records.every(([id, projectId]) => id === null || current.get(id)?.projectId === projectId)) return false;
-  }
+/** For a text on its way. The materials it shows must not have been deleted either. */
+export async function stillHolds(db: PoolClient, target: { scope: string; clientId: string }, basis: unknown, routing: Routing, months: readonly string[], entries: Entries) {
+  if (!holds(basis, target.clientId, routing, months, entries) || extensionScopeKey(basis.owner) !== target.scope) return false;
   const ids = [...new Set(basis.materials.map(([id]) => id))];
   const { rows: [{ count }] } = await db.query<{ count: number }>(
     "SELECT count(*)::int AS count FROM public.report_materials WHERE scope=$1 AND id=ANY($2) AND text IS NOT NULL", [target.scope, ids]);
@@ -148,7 +124,8 @@ export type BasisState = "current" | "changed" | "unknown";
 /** For a saved draft. It depends on the choices of the owner alone, so materials that expired or were deleted change nothing. */
 export function basisState(basis: unknown, clientId: string, routing: Routing): BasisState {
   if (!recorded(basis)) return "unknown";
-  return [basis.own, basis.reports].every(routes => standing(routes, clientId, routing) >= Standing.Client) ? "current" : "changed";
+  return basis.places.every(([workspace, , days]) => days.every(day => materialProject(workspace, day, clientId, routing))) &&
+    basis.work.every(([projectId, days]) => owns(projectId, days, clientId, routing)) ? "current" : "changed";
 }
 
 /**
@@ -173,15 +150,17 @@ export async function reportBasisState(db: PoolClient, period: readonly string[]
   return basisState(job.basis, clientId, routingOf(job.assignments, job.histories));
 }
 
-/** The project that makes material of this workspace and day the client's, or null if it is not. */
-export function materialProject(workspace: string, day: string, clientId: string, routing: Routing) {
-  const projectId = routing.assignments.get(workspace)?.projectId;
-  return projectId && standing({ materials: [[workspace, projectId, [day]]], work: [] }, clientId, routing) === Standing.Same ? projectId : null;
+/** Identifies the owner's choices, so a reader of several pages notices a change between them. */
+export function routingVersion({ assignments, projectVersions }: Routing) {
+  return createHash("sha256").update(JSON.stringify([[...assignments].map(([workspace, { version }]) => [workspace, version]).sort(), [...projectVersions].sort()])).digest("hex").slice(0, 32);
 }
 
-/** Whether a workspace is the client's business: undecided, left out, or assigned to one of its projects. */
-export function concerns(workspace: string, clientId: string, { assignments, memberships }: Routing) {
-  const projectId = assignments.get(workspace)?.projectId;
-  const periods = projectId ? memberships.get(projectId) : undefined;
-  return !periods?.length || periods.some(period => period.clientId === clientId);
+/**
+ * Whether the name of a workspace may be shown to this client. Used materials must still be the client's on one of
+ * their days. Unused ones may be undecided as well, but not another client's.
+ */
+export function nameable(workspace: string, days: readonly string[], used: boolean, clientId: string, routing: Routing) {
+  if (used) return days.some(day => materialProject(workspace, day, clientId, routing));
+  const projectId = routing.assignments.get(workspace)?.projectId;
+  return !projectId || days.some(day => [null, clientId].includes(clientOnDate(routing.memberships.get(projectId), day)));
 }

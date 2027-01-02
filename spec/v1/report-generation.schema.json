@@ -158,11 +158,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "version",
         "total",
         "materials",
         "hidden"
       ],
       "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "割り当てと所属の版。前のページと違えば、表示済みのページを捨てて最初から読み直す"
+        },
         "total": {
           "type": "integer",
           "minimum": 0
