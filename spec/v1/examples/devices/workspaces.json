@@ -1,0 +1,28 @@
+{
+  "workspaces": [
+    {
+      "workspace": "example.test/demo/site-a",
+      "firstCapture": "2026-02-02T00:02:00Z",
+      "latestCapture": "2026-02-10T02:58:30Z",
+      "projectId": "project-a",
+      "excluded": false,
+      "version": 1
+    },
+    {
+      "workspace": "メモ",
+      "firstCapture": "2026-02-03T05:00:00Z",
+      "latestCapture": "2026-02-03T05:10:00Z",
+      "projectId": null,
+      "excluded": false,
+      "version": 0
+    },
+    {
+      "workspace": "個人用",
+      "firstCapture": null,
+      "latestCapture": null,
+      "projectId": null,
+      "excluded": true,
+      "version": 2
+    }
+  ]
+}

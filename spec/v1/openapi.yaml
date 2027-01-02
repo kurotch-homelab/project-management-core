@@ -235,12 +235,136 @@ paths:
               schema: { $ref: '#/components/schemas/CandidateReport' }
               examples:
                 available: { externalValue: ./examples/candidates/available.json }
+                workspaces: { externalValue: ./examples/candidates/workspaces.json }
                 empty: { externalValue: ./examples/candidates/empty.json }
                 unconnected: { externalValue: ./examples/candidates/unconnected.json }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 読み取り中に接続設定が変わった }
         '503': { description: 所属・登録済み時間・端末情報を確認できない }
+  /v1/devices:
+    get:
+      operationId: getDevices
+      summary: 選択中の接続に登録した端末を読む。取り消した端末も含む
+      responses:
+        '200':
+          description: 番号の順の一覧
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceDirectory' }
+              examples: { example: { externalValue: ./examples/devices/directory.json } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 読み取り中に接続設定が変わった }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
+  /v1/devices/pairings:
+    post:
+      operationId: createDevicePairing
+      summary: 10 分間有効で 1 回だけ使える登録コードを発行する。未使用の古いコードは無効になる
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DevicePairingRequest' }
+            examples: { add: { value: {} }, reconnect: { value: { deviceId: demo-device } } }
+      responses:
+        '201':
+          description: コードはこの応答にだけ含まれる
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevicePairing' }
+              examples: { example: { externalValue: ./examples/devices/pairing.json } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 取り消した端末と未登録の端末は再接続できない }
+        '413': { description: 入力が大きすぎる }
+        '415': { description: JSON 以外のリクエスト }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
+  /v1/devices/{deviceId}:
+    parameters:
+      - { $ref: '#/components/parameters/DeviceId' }
+    patch:
+      operationId: renameDevice
+      summary: 端末の名前を変える
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceRename' }
+            example: { name: 机のPC }
+      responses:
+        '204': { description: 保存済み }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: 選択中の接続に端末がない }
+        '413': { description: 入力が大きすぎる }
+        '415': { description: JSON 以外のリクエスト }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
+  /v1/devices/{deviceId}/revoke:
+    parameters:
+      - { $ref: '#/components/parameters/DeviceId' }
+    post:
+      operationId: revokeDevice
+      summary: 端末を取り消す。受信済みの記録も候補の計算から外れ、元に戻せない
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceRevocation' }
+            example: {}
+      responses:
+        '204': { description: 取り消し済み。繰り返しても最初の時刻を保つ }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: 選択中の接続に端末がない }
+        '413': { description: 入力が大きすぎる }
+        '415': { description: JSON 以外のリクエスト }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
+  /v1/workspaces:
+    get:
+      operationId: getWorkspaces
+      summary: 端末が送った作業場所と本人の設定を読む
+      responses:
+        '200':
+          description: 取り消していない端末の作業場所と、本人が設定を決めた作業場所
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceWorkspaces' }
+              examples: { example: { externalValue: ./examples/devices/workspaces.json } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 読み取り中に接続設定が変わった }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
+    put:
+      operationId: putWorkspace
+      summary: 読み取った版に対して、案件の割り当てと仕事に数えるかを保存する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceWorkspaceChoice' }
+            examples: { assign: { externalValue: ./examples/devices/workspace-update.json } }
+      responses:
+        '200':
+          description: 保存した設定と新しい版
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceWorkspaceChoice' }
+              examples: { example: { externalValue: ./examples/devices/workspace-saved.json } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: 版が変わった。保存せず再読み込みを求める
+          content:
+            application/json:
+              schema: { $ref: './error.schema.json' }
+        '413': { description: 入力が大きすぎる }
+        '415': { description: JSON 以外のリクエスト }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
   /v1/settings/mail:
     get:
       operationId: getMailPreferences
@@ -672,6 +796,7 @@ components:
           - { $ref: './common.schema.json#/$defs/Month' }
           - { $ref: './common.schema.json#/$defs/Date' }
     ReportSettingVersion: { name: Extension-Setting-Version, in: header, required: true, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
+    DeviceId: { name: deviceId, in: path, required: true, schema: { $ref: './devices.schema.json#/$defs/DeviceId' } }
     ExtensionClient: { name: clientId, in: path, required: true, schema: { type: string } }
     ExtensionId: { name: extensionId, in: path, required: true, schema: { type: string } }
     ExtensionView: { name: Extension-View-Scope, in: header, required: true, schema: { type: string } }
@@ -699,6 +824,13 @@ components:
       $ref: './registration-receipt.schema.json'
     CandidateReport:
       $ref: ./candidate-report.schema.json
+    DeviceDirectory: { $ref: './devices.schema.json#/$defs/Directory' }
+    DevicePairingRequest: { $ref: './devices.schema.json#/$defs/PairingRequest' }
+    DevicePairing: { $ref: './devices.schema.json#/$defs/Pairing' }
+    DeviceRename: { $ref: './devices.schema.json#/$defs/Rename' }
+    DeviceRevocation: { type: object, additionalProperties: false }
+    DeviceWorkspaces: { $ref: './devices.schema.json#/$defs/Workspaces' }
+    DeviceWorkspaceChoice: { $ref: './devices.schema.json#/$defs/WorkspaceChoice' }
     MailPreferences: { $ref: ./mail-preferences.schema.json }
     MailUpdate: { $ref: ./mail-update.schema.json }
     ReportRequest: { $ref: './report-request.schema.json' }

@@ -30,14 +30,18 @@ const wire = (instant: Date | null) => instant && instant.toISOString().replace(
  * An interval lasts up to 24 hours, so none that began a day before the last one can end later.
  */
 export function latestCaptureSql(until: string) {
+  // PostgreSQL cannot calculate with years before its AD era, so those few begin at the first event.
   return `(
-    SELECT max(coalesce(e.ended_at, e.captured_at COLLATE "C")) FROM public.device_events e, (
-      SELECT max(l.captured_at COLLATE "C") AS start FROM public.device_events l
-      WHERE l.device_id = d.device_id AND l.position <= d.received_through AND l.captured_at COLLATE "C" <= ${until}
-    ) last
+    SELECT max(coalesce(e.ended_at, e.captured_at COLLATE "C")) FROM public.device_events e
     WHERE e.device_id = d.device_id AND e.position <= d.received_through AND e.captured_at COLLATE "C" <= ${until}
-      AND e.captured_at COLLATE "C" >= CASE WHEN last.start < '0002' THEN '' ELSE
-        to_char(last.start::timestamptz AT TIME ZONE 'UTC' - interval '24 hours', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') END
+      AND e.captured_at COLLATE "C" >= (
+        SELECT CASE WHEN last.start < '0002' THEN '' ELSE
+          to_char(last.start::timestamptz AT TIME ZONE 'UTC' - interval '24 hours', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') END
+        FROM (
+          SELECT max(l.captured_at COLLATE "C") AS start FROM public.device_events l
+          WHERE l.device_id = d.device_id AND l.position <= d.received_through AND l.captured_at COLLATE "C" <= ${until}
+        ) last
+      )
   )`;
 }
 

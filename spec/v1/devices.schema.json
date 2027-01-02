@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Devices and workspaces",
+  "$defs": {
+    "DeviceId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+    "Name": {
+      "description": "1〜60 文字。制御文字は使えず、前後の空白は保存時に取り除く",
+      "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*\\S[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+    },
+    "WorkspaceName": {
+      "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^(?!\\s)[^\\u0000-\\u001f\\u007f-\\u009f]*(?<!\\s)$"
+    },
+    "OptionalInstant": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Instant"}, {"type": "null"}]},
+    "Version": {"description": "まだ何も決めていない作業場所は 0", "type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "Device": {
+      "description": "SQL で用意した登録など、分からない項目は null",
+      "type": "object", "additionalProperties": false,
+      "required": ["deviceId", "number", "name", "platform", "registeredAt", "expiresAt", "revokedAt", "lastSeenAt", "latestCapture", "appVersion", "pending"],
+      "properties": {
+        "deviceId": {"$ref": "#/$defs/DeviceId"},
+        "number": {"type": "integer", "minimum": 1},
+        "name": {"anyOf": [{"$ref": "#/$defs/Name"}, {"type": "null"}]},
+        "platform": {"enum": ["windows", "macos", null]},
+        "registeredAt": {"$ref": "#/$defs/OptionalInstant"},
+        "expiresAt": {"$ref": "#/$defs/OptionalInstant"},
+        "revokedAt": {"$ref": "#/$defs/OptionalInstant"},
+        "lastSeenAt": {"$ref": "#/$defs/OptionalInstant"},
+        "latestCapture": {"$ref": "#/$defs/OptionalInstant"},
+        "appVersion": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 40}, {"type": "null"}]},
+        "pending": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]}
+      }
+    },
+    "Directory": {
+      "type": "object", "additionalProperties": false, "required": ["devices"],
+      "properties": {"devices": {"type": "array", "items": {"$ref": "#/$defs/Device"}}}
+    },
+    "PairingRequest": {
+      "description": "deviceId を付けると、その端末の再接続に使うコードになる",
+      "type": "object", "additionalProperties": false,
+      "properties": {"deviceId": {"$ref": "#/$defs/DeviceId"}}
+    },
+    "Pairing": {
+      "type": "object", "additionalProperties": false, "required": ["code", "expiresAt"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^([0-9A-HJKMNP-TV-Z]{4}-){4}[0-9A-HJKMNP-TV-Z]{4}$"},
+        "expiresAt": {"$ref": "./common.schema.json#/$defs/Instant"}
+      }
+    },
+    "Rename": {
+      "type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"$ref": "#/$defs/Name"}}
+    },
+    "WorkspaceChoice": {
+      "description": "excluded が true の作業場所は、案件があっても候補に入れない",
+      "type": "object", "additionalProperties": false, "required": ["workspace", "projectId", "excluded", "version"],
+      "properties": {
+        "workspace": {"$ref": "#/$defs/WorkspaceName"},
+        "projectId": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Id"}, {"type": "null"}]},
+        "excluded": {"type": "boolean"},
+        "version": {"$ref": "#/$defs/Version"}
+      }
+    },
+    "Workspace": {
+      "type": "object", "additionalProperties": false,
+      "required": ["workspace", "firstCapture", "latestCapture", "projectId", "excluded", "version"],
+      "properties": {
+        "workspace": {"$ref": "#/$defs/WorkspaceName"},
+        "firstCapture": {"$ref": "#/$defs/OptionalInstant"},
+        "latestCapture": {"$ref": "#/$defs/OptionalInstant"},
+        "projectId": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Id"}, {"type": "null"}]},
+        "excluded": {"type": "boolean"},
+        "version": {"$ref": "#/$defs/Version"}
+      }
+    },
+    "Workspaces": {
+      "type": "object", "additionalProperties": false, "required": ["workspaces"],
+      "properties": {"workspaces": {"type": "array", "items": {"$ref": "#/$defs/Workspace"}}}
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "devices": [
+    {
+      "deviceId": "demo-device",
+      "number": 1,
+      "name": "自宅のPC",
+      "platform": "windows",
+      "registeredAt": "2026-02-02T00:01:00Z",
+      "expiresAt": "2027-02-02T00:01:00Z",
+      "revokedAt": null,
+      "lastSeenAt": "2026-02-10T03:00:00Z",
+      "latestCapture": "2026-02-10T02:58:30Z",
+      "appVersion": "0.9.0",
+      "pending": 0
+    },
+    {
+      "deviceId": "demo-revoked",
+      "number": 2,
+      "name": "古いノートPC",
+      "platform": "macos",
+      "registeredAt": "2026-02-03T00:00:00Z",
+      "expiresAt": "2027-02-03T00:00:00Z",
+      "revokedAt": "2026-02-05T00:00:00Z",
+      "lastSeenAt": "2026-02-04T09:00:00Z",
+      "latestCapture": null,
+      "appVersion": "0.9.0",
+      "pending": 12
+    },
+    {
+      "deviceId": "demo-prepared",
+      "number": 3,
+      "name": null,
+      "platform": null,
+      "registeredAt": null,
+      "expiresAt": null,
+      "revokedAt": null,
+      "lastSeenAt": null,
+      "latestCapture": "2026-01-20T01:00:00Z",
+      "appVersion": null,
+      "pending": null
+    }
+  ]
+}

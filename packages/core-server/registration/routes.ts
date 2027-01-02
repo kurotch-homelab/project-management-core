@@ -75,7 +75,9 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
 
   function choices(s: Session, selected: Target) {
     const period = candidateReport(s.context, s.activity, s.entries).periods[selected.period];
-    if (!period.intervals.some(row => row.start === selected.start && row.end === selected.end)) throw new HTTPException(409);
+    const candidate = period.intervals.find(row => row.start === selected.start && row.end === selected.end);
+    // Work going on in an open candidate would change it after it was registered.
+    if (!candidate || candidate.open) throw new HTTPException(409);
     return assignments(s, selected).map(project => {
       const proof = [s.stamp, scopeKey(s), selected.period, period.startDate, period.endDateExclusive, selected.start,
         selected.end, project.clientId, project.clientName, project.id, project.name, project.version];

@@ -7,9 +7,6 @@ ALTER TABLE public.device_events
   ADD CHECK (ended_at > captured_at COLLATE "C"),
   ADD CHECK (char_length(workspace) BETWEEN 1 AND 200);
 
-CREATE INDEX device_interval_time ON public.device_events (device_id, captured_at COLLATE "C")
-  INCLUDE (position, ended_at, workspace) WHERE workspace IS NOT NULL;
-
 ALTER TABLE public.sync_devices
   ADD COLUMN name text CHECK (char_length(name) BETWEEN 1 AND 60),
   ADD COLUMN platform text CHECK (platform IN ('windows', 'macos')),

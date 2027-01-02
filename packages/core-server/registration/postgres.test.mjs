@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { clientId, organization, otherOrganization, projectId } from "../test/owner-fixture.ts";
 import { registrationFixture } from "./fixture.mjs";
@@ -160,4 +160,73 @@ test("an older reservation or a replacement entry cannot establish the original 
   assert.deepEqual([historical.state, historical.options], ["needsReview", []]);
   assert.equal((await f.post(reviewed)).status, 409);
   assert.equal(f.calls.length, 1);
+});
+
+test("intervals with a workspace become candidates which register on the assigned project", { timeout: 45_000 }, async t => {
+  const f = await registrationFixture(t);
+  f.restart(true);
+  await f.login();
+  const body = async (path, method, value, headers) => {
+    const response = await f.request(path, method, value, headers);
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  const credential = randomUUID().replaceAll("-", "") + "-example-01";
+  const { body: { code } } = await body("/v1/devices/pairings", "POST", {});
+  const { status, body: { deviceId, number } } = await body("/v1/device-registrations", "POST", { protocolVersion: 2, code,
+    credentialSha256: createHash("sha256").update(credential).digest("hex"), name: "作業用PC", platform: "macos" }, { Cookie: "", Origin: "" });
+  assert.deepEqual([status, number], [201, 3]);
+  const at = time => `2025-12-24T${time}Z`;
+  const event = (position, start, end, workspace) => ({ eventId: "interval-" + position, position, start: at(start), end: at(end), workspace });
+  const sent = await body("/v1/device-events", "POST", { protocolVersion: 2, deviceId, events: [
+    event(1, "01:02:00", "01:42:00", "site-a"), event(2, "01:10:00", "01:30:00", "site-b"), event(3, "01:50:00", "02:00:00", "site-a"),
+    event(4, "03:00:00", "04:00:00", "private"), event(5, "08:59:50", "09:03:00", "site-a"), event(6, "11:20:00", "13:00:00", "site-a"),
+  ] }, { Cookie: "", Origin: "", Authorization: "Bearer " + credential });
+  assert.equal(sent.status, 200);
+  const today = async () => (await f.get("/v1/candidates")).periods.today;
+  const brief = ({ intervals }) => intervals.map(row => [row.start.slice(11, 19), row.end.slice(11, 19), row.workspaces.join(), row.projectId, row.allocated, row.open]);
+
+  // The samples of the version 1 devices from 09:00:01 stay only where no workspace covers them.
+  const first = await today();
+  assert.deepEqual(brief(first), [
+    ["11:18:00", "12:00:00", "site-a", null, false, true],
+    ["08:57:50", "09:03:00", "site-a", null, false, false],
+    ["02:58:00", "04:00:00", "private", null, false, false],
+    ["01:42:51", "02:00:00", "site-b", null, true, false],
+    ["01:00:00", "01:42:51", "site-a", null, true, false],
+  ]);
+  assert.equal(first.seconds, first.intervals.reduce((sum, row) => sum + row.seconds, 0));
+  assert.equal((await f.get("/v1/time-summary")).periods.today.candidates.seconds, first.seconds);
+  assert.ok(!JSON.stringify(await f.get("/v1/time-summary")).includes("site-a"));
+
+  const save = (workspace, values) => body("/v1/workspaces", "PUT", { workspace, projectId: null, excluded: false, version: 0, ...values });
+  const saved = await Promise.all([save("private", { excluded: true }), save("site-a", { projectId }), save("site-b", { projectId })]);
+  assert.deepEqual(saved.map(r => r.status), [200, 200, 200]);
+  const second = await today();
+  assert.deepEqual(brief(second), [
+    ["11:18:00", "12:00:00", "site-a", projectId, false, true],
+    ["08:57:50", "09:03:00", "site-a", projectId, false, false],
+    ["01:00:00", "02:00:00", "site-a,site-b", projectId, false, false],
+  ]);
+
+  const target = ({ start, end }) => ({ period: "today", start, end });
+  const review = row => body(f.root + "/review?" + new URLSearchParams(target(row)));
+  assert.equal((await review(second.intervals[0])).status, 409); // Still open.
+  const [, , work] = second.intervals;
+  const { confirmation } = (await review(work)).body.options.find(option => option.id === projectId);
+  // A later exclusion withdraws what the owner had reviewed.
+  assert.equal((await save("site-b", { excluded: true, projectId, version: 1 })).status, 200);
+  assert.equal((await save("site-a", { excluded: true, projectId, version: 1 })).status, 200);
+  assert.equal((await f.post({ ...target(work), confirmation })).status, 409);
+  assert.equal(f.calls.length, 0);
+  assert.equal((await save("site-a", { projectId, version: 2 })).status, 200);
+  assert.equal((await save("site-b", { projectId, version: 2 })).status, 200);
+  const done = await f.post({ ...target(work), confirmation });
+  assert.deepEqual([done.status, await done.json()], [200, { state: "confirmed" }]);
+  assert.deepEqual(brief(await today()), brief(second).slice(0, 2));
+
+  // Revoking the device removes its records. The samples of the others return.
+  assert.equal((await body(`/v1/devices/${deviceId}/revoke`, "POST", {})).status, 204);
+  const left = await today();
+  assert.ok(left.intervals.length > 0 && left.intervals.every(row => row.seconds <= 2 && !row.workspaces.length));
 });
