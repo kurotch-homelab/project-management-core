@@ -44,24 +44,47 @@ test("published desktop exchanges time, materials and a draft with the server", 
     const r=await request(path,method,body,headers);assert.equal(r.status,status,method+" "+path);return r;
   }
   await api("/v1/settings","PUT",{organizationId:organization});
-  const dir=await mkdtemp(join(tmpdir(),"agent-server-"));const logs=join(dir,"logs");await mkdir(logs);
+  const dir=await mkdtemp(join(tmpdir(),"agent-server-"));
+  const env={...process.env,CLAUDE_CONFIG_DIR:join(dir,"claude"),CODEX_HOME:join(dir,"codex")};
   async function app(phase,input=""){
-    const child=spawn(binary,["--fixture-v2",dir,String(port),phase],{windowsHide:true,stdio:["pipe","ignore","ignore"]});
+    const child=spawn(binary,["--fixture-v2",dir,String(port),phase],{env,windowsHide:true,stdio:["pipe","ignore","ignore"]});
     const done=once(child,"exit");child.stdin.end(input);assert.equal((await done)[0],0,phase);
   }
   t.after(async()=>{try{await app("server-clean")}finally{await rm(dir,{recursive:true,force:true})}});
   const pair=async(body={})=>(await (await api("/v1/devices/pairings","POST",body,{},201)).json()).code;
   await app("server-register",await pair());
-  const time=new Date(Date.now()-3600000);
+  const time=new Date(Math.floor(Date.now()/3600000)*3600000-3600000);
   const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tokyo"}).format(time);
-  const second=join(dir,"second");await mkdir(second);
-  const log=[0,45,100,150].map((delta,i)=>JSON.stringify({type:"assistant",uuid:"sample-"+i,sessionId:"sample",cwd:i<2?dir:second,timestamp:new Date(+time+delta*1000).toISOString(),
-    message:{role:"assistant",content:i<2?"Example review finished "+i:"Example diagram completed "+i}})).join("\n")+"\n";
-  await writeFile(join(logs,"sample.jsonl"),log);
+  const claude=join(env.CLAUDE_CONFIG_DIR,"projects","example");
+  const codex=join(env.CODEX_HOME,"sessions",day);
+  const first=join(dir,"example-place"),second=join(dir,"example-second");
+  await Promise.all([claude,codex,first,second].map(folder=>mkdir(folder,{recursive:true})));
+  const stamp=seconds=>new Date(+time+seconds*1000).toISOString();
+  const lines=records=>records.map(record=>JSON.stringify(record)).join("\n")+"\n";
+  await writeFile(join(claude,"sample.jsonl"),lines([
+    {type:"user",uuid:"ask",sessionId:"example",cwd:first,timestamp:stamp(0),message:{role:"user",content:"Review the example"}},
+    {type:"assistant",uuid:"reply",sessionId:"example",cwd:first,timestamp:stamp(45),message:{role:"assistant",content:"Example review finished"}}
+  ]));
+  await writeFile(join(codex,"rollout-example.jsonl"),lines([
+    {type:"session_meta",timestamp:stamp(100),payload:{id:"example",cwd:second}},
+    {type:"event_msg",timestamp:stamp(101),payload:{type:"item_completed",item:{type:"UserMessage",id:"ask",content:[{type:"text",text:"Draw the example diagram"}]}}},
+    {type:"event_msg",timestamp:stamp(150),payload:{type:"item_completed",item:{type:"AgentMessage",id:"reply",phase:"final_answer",content:[{type:"Text",text:"Example diagram completed"}]}}}
+  ]));
+  await app("server-discover");
+  assert.equal((await pool.query("SELECT count(*) AS n FROM device_events")).rows[0].n,"0");
+  assert.equal((await pool.query("SELECT count(*) AS n FROM report_materials")).rows[0].n,"0");
   await app("server-lose");await app("server-send");
-  assert.equal((await pool.query("SELECT count(*) AS n FROM report_materials")).rows[0].n,"4");
+  assert.deepEqual((await pool.query("SELECT workspace,kind,text FROM report_materials ORDER BY workspace,kind")).rows,[
+    {workspace:"example-place",kind:"reply",text:"Example review finished"},
+    {workspace:"example-place",kind:"request",text:"Review the example"},
+    {workspace:"example-second",kind:"reply",text:"Example diagram completed"},
+    {workspace:"example-second",kind:"request",text:"Draw the example diagram"}
+  ]);
+  assert.deepEqual((await pool.query(
+    "SELECT workspace, extract(epoch FROM ended_at::timestamptz-captured_at::timestamptz)::int AS seconds FROM device_events ORDER BY workspace"
+  )).rows,[{workspace:"example-place",seconds:46},{workspace:"example-second",seconds:51}]);
   const candidates=await (await api("/v1/candidates")).json();
-  assert.ok(JSON.stringify(candidates).includes("example-place"),"Candidate contains desktop workspace");
+  for(const place of ["example-place","example-second"])assert.ok(JSON.stringify(candidates).includes(place));
   const [device]=(await (await api("/v1/devices")).json()).devices;
   await app("server-register",await pair({deviceId:device.deviceId}));
   assert.equal((await (await api("/v1/devices")).json()).devices[0].number,device.number);

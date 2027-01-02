@@ -22,7 +22,8 @@ internal static class Program
 #if AGENT_FIXTURE
         if(args is ["--draft-fixture"]){
             if(!ReportProcessGroup.StartHost())return 19;
-            if(!Console.In.ReadToEnd().Contains("Example review finished"))return 19;
+            var prompt=Console.In.ReadToEnd();
+            if(!prompt.Contains("Example review finished") || !prompt.Contains("Example diagram completed"))return 19;
             Console.Write("<REPORT>[[P1]]\nExample review finished.\n[[P2]]\nExample diagram completed.\n</REPORT>");return 0;
         }
         if(args is ["--provider-smoke","claude" or "codex"]){

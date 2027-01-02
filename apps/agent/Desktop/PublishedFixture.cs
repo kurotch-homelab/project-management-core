@@ -27,14 +27,27 @@ internal static class PublishedFixture
         if(phase=="server-register"){
             await p.Register(await Console.In.ReadToEndAsync(),"Example device",default);return 0;
         }
-        if(phase is "server-send" or "server-lose"){
-            var collector=new ActivityCollector(p,FileIdentity.FromHandle,cwd=>Path.GetFileName(cwd)=="second"?"example-second":"example-place");
-            var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            p.Set("claude","on");collector.Collect("claude",Path.Combine(directory,"logs"),0,now,default);
-            p.Run("UPDATE places SET enabled=2");collector.Queue(0);await p.Send(default);await p.Status("1.0",default);
+        if(phase is "server-discover" or "server-send" or "server-lose"){
+            var collector=new ActivityCollector(p,FileIdentity.FromHandle);
             var materials=new ReportMaterials(p,collector,FileIdentity.FromHandle);
-            try{await materials.Scan("claude",Path.Combine(directory,"logs"),0,now,default);}
-            catch(HttpRequestException e)when(phase=="server-lose"&&e.Message=="Synthetic lost receipt"){return 0;}
+            var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            string[] sources=["claude","codex"];
+            foreach(var source in sources){
+                var root=ActivityCollector.Root(source);
+                if(root!=Path.Combine(directory,source,source=="claude"?"projects":"sessions"))return 1;
+                p.Set(source,"on");
+                collector.Collect(source,root,0,now,default);
+            }
+            if(phase=="server-discover"){
+                if(!p.Rows("SELECT label FROM places WHERE enabled=0 ORDER BY label")
+                    .Select(row=>row[0]).SequenceEqual(["example-place","example-second"]))return 1;
+            }else if(phase=="server-lose"){
+                p.Run("UPDATE places SET enabled=2 WHERE label IN ('example-place','example-second')");
+            }
+            collector.Queue(0);await p.Send(default);await p.Status("1.0",default);
+            try{
+                foreach(var source in sources)await materials.Scan(source,ActivityCollector.Root(source),0,now,default);
+            }catch(HttpRequestException e)when(phase=="server-lose"&&e.Message=="Synthetic lost receipt"){return 0;}
             return phase=="server-lose"?1:0;
         }
         if(phase is "server-claude" or "server-codex"){
