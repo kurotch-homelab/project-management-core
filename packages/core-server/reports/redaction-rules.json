@@ -1,0 +1,102 @@
+{
+  "secrets": [
+    {
+      "pattern": "-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)",
+      "flags": "",
+      "replacement": "[伏せ字]"
+    },
+    {
+      "pattern": "(?:^[A-Za-z0-9+/=]{8,100}\\n)*-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----",
+      "flags": "m",
+      "replacement": "[伏せ字]"
+    },
+    {
+      "pattern": "(:\\/\\/)[^{space}/@]+@",
+      "flags": "",
+      "replacement": "$1[伏せ字]@"
+    },
+    {
+      "pattern": "\\b((?:proxy-)?authorization|(?:set-)?cookie)([\"']?[{space}]{0,4}[:=])[^\\n]+",
+      "flags": "i",
+      "replacement": "$1$2 [伏せ字]"
+    },
+    {
+      "pattern": "\\b(basic)[{space}]{1,4}(?=[A-Za-z0-9._~+/=-]{20}|[A-Za-z._~+/-]{0,20}[0-9=])[A-Za-z0-9._~+/=-]{8,}",
+      "flags": "i",
+      "replacement": "$1 [伏せ字]"
+    },
+    {
+      "pattern": "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?",
+      "flags": "",
+      "replacement": "[伏せ字]"
+    },
+    {
+      "pattern": "\\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_\\w{20,}|glpat-[\\w-]{16,}|xox[a-z]-[\\w-]{10,}|xapp-[\\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\\w-]{30,}|ya29\\.[\\w-]{20,}|sk-[\\w-]{16,}|[srp]k_(?:live|test)_\\w{10,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{20,}|pypi-[\\w-]{20,}|whsec_[\\w+/=]{16,}|SG\\.[\\w-]{16,}\\.[\\w-]{16,}|do[opr]_v1_[a-f0-9]{40,})",
+      "flags": "",
+      "replacement": "[伏せ字]"
+    },
+    {
+      "pattern": "(hooks\\.slack\\.com\\/(?:services|workflows)\\/)[^{space}\"'<>)]+",
+      "flags": "i",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "(--[a-z-]{0,30}(?:password|passwd|secret|token|api-?key)[ =])[^{space}]+",
+      "flags": "i",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "(?<![\\w.-])(?!(?:[\\w.-]*[_-])?tokenizer(?=(?:\\\\?[\"'])?[ \\t]*(?:=>|=|:)))(?!(?:[\\w.-]*[_-])?(?:tokens|tokenCount)(?:\\\\?[\"'])?[ \\t]*(?:=>|:=|==?|[:：])[ \\t]*[0-9]+(?=$|[{space},;)}\\]]))(?=[\\w.-]*(?:password|passwd|passphrase|pwd|secret|token|credential|(?:api|access|private|account|signing|encryption)[_-]?key|subscription-key|pass(?![\\w.-])))([\\w.-]+(?:\\\\?[\"'])?[ \\t]{0,8}(?:=>|={2,3}|=(?![=>])|:=|：|:[ \\t]*[A-Za-z_][\\w.]*[ \\t]*=|:(?![ \\t]*(?:=|[A-Za-z_][\\w.]*[ \\t]*=))(?=[ \\t]{0,8}(?:\\\\?[\"'])?[!-~]))[ \\t]{0,8})(?!\\[伏せ字\\])(?:\\[(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\]\"'])*\\]|\\\\\"(?:[^\\\\\\n]|\\\\\\\\.|\\\\(?!\"))*(?:\\\\\"|$)|\"(?:\\\\.|[^\"\\\\\\n])*(?:\"|$)|'(?:\\\\.|[^'\\\\\\n])*(?:'|$)|[^{space},;&\"'）)}]+)",
+      "flags": "i",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "(<password>)[\\s\\S]*?(</password>)",
+      "flags": "i",
+      "replacement": "$1[伏せ字]$2"
+    },
+    {
+      "pattern": "((?:パスワード|暗証番号|秘密鍵|トークン|シークレット|APIキー)[{space}]{0,4}(?:は|[:：=＝])[{space}]{0,4})[!-~]{4,}",
+      "flags": "",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "([?&]sig=)(?!\\[伏せ字\\])(?:\"[^\"\\n]*\"|'[^'\\n]*'|[^{space}&;,]+)",
+      "flags": "i",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "(\\b(?:curl\\b[^\\n;&|]*?[ \\t](?:-u[ \\t]+|--user[ =])|mysql\\b[^\\n;&|]*?[ \\t]-p|sshpass[ \\t]+-p[ \\t]+))(?!\\[伏せ字\\])(?:\"[^\"\\n]*\"|'[^'\\n]*'|[^{space};,]+)",
+      "flags": "i",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "(\\bpassword[ \\t]+is[ \\t]+)(?!(?:required|optional)\\b|\\[伏せ字\\])[!-~]+",
+      "flags": "i",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "((?:パスワード|暗証番号)「)[^」\\n]+",
+      "flags": "i",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "((?:パスワード|暗証番号)を[ \\t]*)[!-~]+(?=[ \\t]*に変更)",
+      "flags": "i",
+      "replacement": "$1[伏せ字]"
+    },
+    {
+      "pattern": "\\b(bearer)[{space}]{1,4}(?=[A-Za-z]+-[A-Za-z]+|[A-Za-z0-9._~+/=-]{20}|[A-Za-z._~+/-]{0,20}[0-9=])[A-Za-z0-9._~+/=-]{8,}",
+      "flags": "i",
+      "replacement": "$1 [伏せ字]"
+    }
+  ],
+  "localPaths": [
+    "\\b(?:vscode:\\/\\/file|file:)\\/{1,3}[^{space}\"'<>]+",
+    "(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\{1,2}|\\/)(?![\\\\/])(?:[^\\\\/\\n\"'<>|:*?]{1,100}(?:\\\\{1,2}|\\/)){0,40}[^{space}\\\\/\"'<>|:*?、。）)\\]`]*",
+    "\\\\\\\\[^{space}\\\\\"'<>|]{1,100}\\\\[^{space}\"'<>|、。）)\\]`]+"
+  ],
+  "pathCandidate": "\\b[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^{space}\"',;<>、。）」)]+|(?<![A-Za-z0-9_.~\\/-])(?:(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)[ \\t]+)?(\\/(?!\\/)(?:(?:[a-z]\\/)?(?:Users|home)\\/[^\\/\\r\\n\"'<>、。）,;]{1,100}\\/)?[^{space}\"'<>|,;、。）」)\\]\\x60]*)",
+  "localRoot": "^/(?:[a-z]/)?(?:Users|home|root|mnt|media|var|tmp|private|Volumes|opt|etc|usr|srv|data|Applications|workspaces?)/",
+  "space": "\\t-\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"
+}

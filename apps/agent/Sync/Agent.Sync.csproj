@@ -5,7 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="../Contracts/Agent.Contracts.csproj" />
+    <EmbeddedResource Include="../../../packages/core-server/reports/redaction-rules.json" LogicalName="ReportRedactionRules" />
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 </Project>

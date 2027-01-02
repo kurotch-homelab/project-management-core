@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { duePeriods } from "../reports/automatic.ts";
@@ -122,5 +123,13 @@ test("a report begins and ends once, with nothing around it", () => {
   for (const output of ["<REPORT>first <REPORT>second</REPORT> tail</REPORT>", "<REPORT>a</REPORT><REPORT>b</REPORT>", "前置き<REPORT>a</REPORT>", "<REPORT>a</REPORT>後書き",
     "<REPORT>a</REPORT></REPORT>", "<REPORT>a", "a</REPORT>", "<report>a</report>", "<REPORT>a <report> b</REPORT>", "</REPORT>a<REPORT>", "<REPORT>a < /REPORT > b</REPORT>", "<REPORT> </REPORT>"]) {
     assert.equal(readReport(output, 100), null, output);
+  }
+});
+
+test("shared device and server redaction examples", () => {
+  const examples = JSON.parse(readFileSync(new URL("../../protocol/examples/report-redaction.json", import.meta.url), "utf8"));
+  for (const { input, expected } of examples) {
+    assert.equal(redact(input, "作業場所"), expected, input);
+    assert.equal(redact(expected, "作業場所"), expected, "Repeated redaction of " + input);
   }
 });

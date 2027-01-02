@@ -1,35 +1,25 @@
-// Devices hide secrets before sending. The server repeats it before saving, and again on generated text.
-// Quantifiers are bounded or cannot overlap, because the text is untrusted.
-const mask = "[伏せ字]";
+// The desktop embeds the same patterns. Apply secrets first, then local paths.
+import rules from "./redaction-rules.json" with { type: "json" };
 
-const secrets: readonly (readonly [RegExp, string])[] = [
-  [/-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g, mask],
-  // The end of a key whose beginning was cut off.
-  [/(?:^[A-Za-z0-9+/=]{8,100}\n)*-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/gm, mask],
-  [/(:\/\/)[^\s/@]{1,500}@/g, `$1${mask}@`],
-  [/\b((?:proxy-)?authorization|(?:set-)?cookie)(["']?\s{0,4}[:=])[^\n]+/gi, `$1$2 ${mask}`],
-  [/\b(bearer|basic)\s{1,4}(?=[A-Za-z0-9._~+/=-]{20}|[A-Za-z._~+/-]{0,20}[0-9=])[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${mask}`],
-  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?/g, mask],
-  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[a-z]-[\w-]{10,}|xapp-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{30,}|ya29\.[\w-]{20,}|sk-[\w-]{16,}|[srp]k_(?:live|test)_\w{10,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{20,}|pypi-[\w-]{20,}|whsec_[\w+/=]{16,}|SG\.[\w-]{16,}\.[\w-]{16,}|do[opr]_v1_[a-f0-9]{40,})/g, mask],
-  [/(hooks\.slack\.com\/(?:services|workflows)\/)[^\s"'<>)]+/gi, `$1${mask}`],
-  [/(--[a-z-]{0,30}(?:password|passwd|secret|token|api-?key)[ =])\S+/gi, `$1${mask}`],
-  [/([\w.-]{0,60}(?:password|passwd|passphrase|pwd|secret|token|credential|(?:api|access|private|account|signing|encryption)[_-]?key)[\w-]{0,40}["']?[ \t]{0,8}(?:=>|=|:(?=[ \t]{0,8}["']?[!-~]{4}))[ \t]{0,8})(?!\[伏せ字\])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;"'）)]+)/gi, `$1${mask}`],
-  [/((?:パスワード|暗証番号|秘密鍵|トークン|シークレット|APIキー)\s{0,4}(?:は|[:：=＝])\s{0,4})[!-~]{4,}/g, `$1${mask}`],
-];
+const expand = (pattern: string) => pattern.replaceAll("{space}", () => rules.space);
+const secrets = rules.secrets.map(({ pattern, flags, replacement }) => ({
+  pattern: new RegExp(expand(pattern), flags + "g"), replacement,
+}));
+const localPaths = rules.localPaths.map(pattern => new RegExp(expand(pattern), "gi"));
+const candidate = new RegExp(expand(rules.pathCandidate), "g");
+const localRoot = new RegExp(rules.localRoot, "i");
+const japanese = /[ぁ-ヿ㐀-鿿々]/;
 
-const paths: readonly RegExp[] = [
-  /\bfile:\/{2,3}[^\s"'<>]+/gi,
-  // Folder names may contain spaces. The last name ends at the first one.
-  /(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])(?:[^\\/\n"'<>|:*?]{1,100}[\\/]){0,40}[^\s\\/"'<>|:*?、。）)\]`]*/g,
-  /\\\\[^\s\\"'<>|]{1,100}\\[^\s"'<>|、。）)\]`]+/g,
-  /(?<![\w.\-/:~])(?:\/[a-z])?\/(?:Users|home|root|mnt|media|var|tmp|private|Volumes|opt|etc|usr|srv|workspaces?)\/[^\s"'<>|、。）)\]`]*/g,
-];
-
-/** `place` stands in for absolute paths, such as the name of the workspace. */
 export function redact(text: string, place: string) {
-  for (const [pattern, replacement] of secrets) text = text.replace(pattern, replacement);
-  for (const pattern of paths) text = text.replace(pattern, () => place);
-  return text;
+  for (const { pattern, replacement } of secrets) text = text.replace(pattern, replacement);
+  for (const pattern of localPaths) text = text.replace(pattern, () => place);
+  return text.replace(candidate, (match, method, path: string | undefined, offset: number) => {
+    if (!path) return match; // Remote URL.
+    const prefix = match.slice(0, match.length - path.length);
+    if (localRoot.test(path)) return prefix + place;
+    if (method || /^\/(?:api|v\d+)(?:\/|$)/i.test(path) || japanese.test(text[offset - 1] ?? "")) return match;
+    return path.split("/").length >= 4 || /\.[a-zA-Z0-9_]{1,12}$/.test(path) ? place : match;
+  });
 }
 
 /** Keeps line breaks and tabs. Drops other control characters, text direction overrides and broken characters. */

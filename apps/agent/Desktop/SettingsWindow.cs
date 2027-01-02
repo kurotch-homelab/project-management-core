@@ -37,7 +37,7 @@ internal sealed class SettingsWindow : Window
         this.host = host;
         mode = demo ? LoginMode.Demo : LoginMode.Normal;
         this.openPicker = openPicker ?? (options => StorageProvider.OpenFilePickerAsync(options));
-        Title = demo ? "同期設定（ローカル試験）" : "同期設定";
+        Title = demo ? "案件管理（ローカル試験）" : "案件管理";
         Width = 420;
         Height = 620;
         MinWidth = 250;
