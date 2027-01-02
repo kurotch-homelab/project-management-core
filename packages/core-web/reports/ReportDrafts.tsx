@@ -13,7 +13,7 @@ import { Loading } from "../src/states";
 import { useShown } from "../src/useShown";
 import type { ReportJob, ReportMethod } from "@project-management/core-server";
 import { GenerationDetails } from "./GenerationDetails";
-import { jobLabel } from "./generation";
+import { changing, jobLabel } from "./generation";
 import { ReportAutomation } from "./ReportAutomation";
 import { useReportSettings } from "./useReportSettings";
 import "../settings/settings.css";
@@ -82,7 +82,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
           else edits.refuse(extensionId);
         }
         const awaited = data.jobs.find(job => job.id === remembered(awaitedKey));
-        if (awaited && awaited.state !== "pending") {
+        if (awaited && !changing(awaited)) {
           remember(awaitedKey, null);
           if (awaited.original && !edits.has(extensionId)) setOpened(awaited.id);
         }
@@ -103,14 +103,14 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
       : "報告書を表示できません。設定と利用許可を確認して履歴を更新してください。");
   }, [edits, extensionId, setOpened]);
 
-  const changing = jobs?.some(job => job.state === "pending") ?? false;
+  const waiting = jobs?.some(changing) ?? false;
   useEffect(() => {
-    if (!changing || busy) return;
+    if (!waiting || busy) return;
     const controller = new AbortController();
     // Devices can take minutes. Look again quietly, and leave an open text alone.
     const timer = setInterval(() => void quietly(controller.signal), 5000);
     return () => { clearInterval(timer); controller.abort(); };
-  }, [changing, busy, url, stamp, version, awaitedKey, edits, extensionId, setOpened]);
+  }, [waiting, busy, url, stamp, version, awaitedKey, edits, extensionId, setOpened]);
 
   async function quietly(signal?: AbortSignal) {
     if (document.visibilityState !== "visible" || submission.current) return;
@@ -123,7 +123,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
       if (signal?.aborted || submission.current) return;
       setJobs(data.jobs);
       const awaited = data.jobs.find(job => job.id === remembered(awaitedKey));
-      if (awaited && awaited.state !== "pending") {
+      if (awaited && !changing(awaited)) {
         remember(awaitedKey, null);
         if (awaited.original && !edits.has(extensionId)) setOpened(awaited.id);
       }

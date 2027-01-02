@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import { Temporal } from "@js-temporal/polyfill";
 import { createApp } from "@project-management/core-server";
 import { getRequestListener } from "@hono/node-server";
+import { hang, reached } from "./databases.mjs";
 import { extensionDatabase } from "./extension-database.mjs";
 import { clientId, organization, ownerFixture, projectId } from "./owner-fixture.ts";
 import { ownerHttp } from "./owner-http.mjs";
@@ -29,13 +29,18 @@ export const report = body => `<REPORT>\n${body}\n</REPORT>\n`;
 const migrations = ["projects/001_project_history.sql", "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "sync/003_device_pairing.sql",
   "reports/001_report_drafts.sql", "reports/002_report_revisions.sql", "reports/003_report_generation.sql", "reports/004_report_finishing.sql"];
 
+/** Sets the clock of reports, which goes on from there. It is one function in the database, whatever the servers believe. */
+export const setClock = (pool, now) => pool.query(`CREATE OR REPLACE FUNCTION public.report_clock() RETURNS timestamptz LANGUAGE sql VOLATILE
+  AS $$ SELECT clock_timestamp() + interval '${now ? (now.getTime() - Date.now()) / 1000 : 0} seconds' $$`);
+
 /** Two synthetic companies with a project each, one report extension, and the owner signed in. */
-export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_600_000 }, before, enable = true, serve = app => app, env: extra = {}, database = url => url.href } = {}) {
+export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_600_000 }, before, enable = true, serve = app => app, env: extra = {}, now: moment, database = url => url.href } = {}) {
   const { pool, url } = await extensionDatabase(t);
   for (const migration of migrations) {
     if (migration.endsWith("003_report_generation.sql")) await before?.(pool);
     await pool.query(await readFile(new URL("../" + migration, import.meta.url), "utf8"));
   }
+  if (moment) await setClock(pool, moment);
   const fixture = await ownerFixture(t, [organization]);
   const { env, origin, web, upstream } = fixture;
   upstream.entries = [];
@@ -48,8 +53,21 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
   const address = await database(url);
   const stopped = new AbortController();
   t.after(() => stopped.abort());
-  const start = (overrides = timing) => serve(createApp({ ...env, ...extra, CONTRACT_DATABASE_URL: address }, undefined, config, undefined, undefined, { ...overrides, signal: stopped.signal }));
-  let app = start();
+  const servers = [];
+  const start = (overrides = timing) => {
+    const ended = new AbortController(), counts = [];
+    let busy = 0;
+    servers.push({ counts, stop: () => ended.abort(), busy: () => busy, ticks: overrides.tickMs < 1000 });
+    // The limit for the time record service is a matter of its own test. Elsewhere a slow machine must not reach it.
+    return launch({ readLimitMs: hang, ...overrides, signal: AbortSignal.any([stopped.signal, ended.signal]), watch(step, steps) {
+      counts.length ||= steps;
+      busy++;
+      return () => { busy--; counts[step] = (counts[step] ?? 0) + 1; };
+    } });
+  };
+  const launch = overrides => serve(createApp({ ...env, ...extra, CONTRACT_DATABASE_URL: address }, undefined, config, undefined, undefined, overrides));
+  const first = start();
+  let app = first;
   web.on("request", getRequestListener(request => app.fetch(request)));
   const { login, request } = ownerHttp(origin);
   await login();
@@ -88,14 +106,12 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
   }
   const job = async (client, period, id) => (await jobs(client, period)).find(row => row.id === id);
   /** Waits for what the server does on its own after a response. */
-  async function until(read, accept) {
-    for (let n = 0; n < 250; n++) {
-      const value = await read();
-      if (accept(value)) return value;
-      await delay(20);
-    }
-    assert.fail("The expected state was not reached");
-  }
+  const until = (read, accept = Boolean) => reached(read, accept, async () => {
+    const { rows } = await pool.query("SELECT * FROM report_jobs");
+    const { rows: outages } = await pool.query("SELECT * FROM report_outages");
+    const { rows: runs } = await pool.query("SELECT id,job_id,device_id,state,error FROM report_runs");
+    return JSON.stringify({ jobs: rows.map(({ basis, summary, report_versions, scope, ...row }) => row), outages, runs });
+  });
   const settled = (client, period, id) => until(() => job(client, period, id), row => row.state !== "pending");
   async function act(client, period, id, path_, value) {
     const { headers, version } = await view(client);
@@ -138,5 +154,18 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
     };
   }
   return { ...fixture, url, ca: await readFile(fixture.certFile, "utf8"), pool, offered, request, view, toggle, draft, jobs, job, settled, until, act, assign, membership, device, path, login,
+    clock: date => setClock(pool, date),
+    /** Waits until each server has gone through all of its background work once more from now on. */
+    async worked() {
+      const before = servers.filter(server => server.ticks).map(({ counts }) => [counts, [...counts]]);
+      await reached(() => before.every(([counts, earlier]) => counts.length && Array.from(counts).every((count = 0, step) => count >= (earlier[step] ?? 0) + 2)));
+    },
+    /** Stops the servers that were started later than the first one, and waits until nothing of them is left. */
+    async alone() {
+      const later = servers.splice(1);
+      for (const server of later) { server.stop(); await reached(() => !server.busy()); }
+      app = first;
+      if (later.length) await login();
+    },
     restart(overrides) { app = start(overrides); } };
 }

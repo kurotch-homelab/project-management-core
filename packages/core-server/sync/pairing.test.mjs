@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
-import { disposableDatabase } from "../test/databases.mjs";
+import { blocked, disposableDatabase, reached } from "../test/databases.mjs";
 import { organization, otherOrganization, ownerFixture, projectId } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
 import { registrationBudget } from "./routes.ts";
@@ -145,21 +145,24 @@ test("a code registers one device, and a lost reply is recovered by the same req
   const { pool, call, pair, receiver, logged } = await fixture(t);
   const post = receiver();
   const secret = credential();
+  const asked = Date.now();
   const { code, expiresAt } = await pair();
+  // Whole seconds of the database, somewhere between the request and its answer.
+  const between = (from, until, length) => { const made = Date.parse(until) - length; assert.ok(made > from - 1000 && made <= Date.now(), until); };
   assert.match(code, /^([0-9A-HJKMNP-TV-Z]{4}-){4}[0-9A-HJKMNP-TV-Z]{4}$/);
-  const left = Date.parse(expiresAt) - Date.now();
-  assert.ok(left > 590_000 && left <= 600_000);
+  between(asked, expiresAt, 600_000);
   const plain = code.replaceAll("-", "");
   const { rows: [saved] } = await pool.query("SELECT * FROM device_pairings");
   assert.deepEqual(saved.code_digest, sha(plain));
   assert.ok(!JSON.stringify(saved).includes(plain));
 
   const request = registration(code, secret);
+  const registering = Date.now();
   const created = await post("/v1/device-registrations", request);
   assert.equal(created.status, 201);
   const { deviceId, expiresAt: until, ...rest } = created.body;
   assert.deepEqual(rest, { protocolVersion: 2, number: 1, receivedThrough: 0 });
-  assert.ok(Math.abs(Date.parse(until) - Date.now() - 365 * 86400_000) < 10_000);
+  between(registering, until, 365 * 86400_000);
   const typed = { ...request, code: " " + plain.toLowerCase().replaceAll("0", "o").replaceAll("1", "l") + " " };
   for (const replay of [request, typed]) {
     const again = await post("/v1/device-registrations", replay);
@@ -233,7 +236,7 @@ test("concurrent requests cannot use one code for two devices", async t => {
   await gate.query("BEGIN");
   await gate.query("UPDATE device_pairings SET expires_at = clock_timestamp() WHERE used_digest IS NULL");
   const late = post("/v1/device-registrations", registration(waiting.code, credential()));
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await reached(() => blocked(pool));
   await gate.query("COMMIT");
   gate.release();
   assert.equal((await late).status, 410);
@@ -430,12 +433,7 @@ test("a status answers after the batches which the server has begun to save", as
   const send = (...events) => post("/v1/device-events", { protocolVersion: 2, deviceId, events }, secret);
   const status = () => post("/v1/device-status", { protocolVersion: 2, deviceId, appVersion: "0.9.0", pending: 1 }, secret);
   const waiting = async count => {
-    for (let tries = 0; ; tries++) {
-      const { rows } = await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
-      if (rows.length === count) return;
-      assert.ok(tries < 150, `${rows.length} of ${count} requests wait`);
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
+    await reached(() => blocked(pool), number => number === count);
   };
   assert.equal((await send(interval(1, 1))).status, 200);
   // A gap is not received yet, so the position stays before it.

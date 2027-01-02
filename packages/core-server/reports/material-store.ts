@@ -5,6 +5,7 @@ import { scopeColumns } from "../sync/scope.ts";
 import { transaction } from "../sync/transaction.ts";
 import { extensionScopeKey, type ExtensionScope } from "../extensions/registry.ts";
 import { clip, plain } from "./redact.ts";
+import { rewrite, seize } from "./queue.ts";
 import { lockOwner } from "./standing.ts";
 
 export interface DeviceMaterial {
@@ -66,7 +67,7 @@ export function saveMaterials(pool: Pool, device: AuthorizedDevice, items: reado
       INSERT INTO public.report_materials (scope, id, device_id, workspace, at, kind, session, text)
       SELECT $1, id, $2, workspace, at, kind, session, text
       FROM unnest($3::text[], $4::text[], $5::timestamptz[], $6::text[], $7::text[], $8::text[]) AS item(id, workspace, at, kind, session, text)
-      WHERE at > clock_timestamp() - ${retention}
+      WHERE at > public.report_clock() - ${retention}
       ON CONFLICT DO NOTHING`, [extensionScopeKey(owner), device.deviceId, rows.map(r => r.materialId), rows.map(r => r.workspace),
       rows.map(r => r.at), rows.map(r => r.kind), rows.map(r => r.session), rows.map(r => r.text)]);
     return [...first.keys()];
@@ -91,7 +92,7 @@ export async function deleteMaterials(pool: Pool, owner: ExtensionScope, workspa
       "UPDATE public.report_materials SET text = NULL WHERE scope = $1 AND workspace = $2 AND text IS NOT NULL", [scope, workspace]);
     if (rowCount) {
       await db.query("DELETE FROM public.report_summaries WHERE scope = $1", [scope]);
-      await db.query("UPDATE public.report_runs SET state = 'discarded', output = NULL, context = NULL WHERE scope = $1 AND state IN ('running','received')", [scope]);
+      for (const ticket of await seize(db, "j.scope = $1 AND j.stage IN ('write','save')", [scope])) await rewrite(db, ticket);
     }
     return rowCount ?? 0;
   }) ?? 0;
@@ -99,6 +100,6 @@ export async function deleteMaterials(pool: Pool, owner: ExtensionScope, workspa
 
 /** A record expires 120 days after it was made, or after it arrived if its clock was ahead. */
 export async function purgeMaterials(pool: Pool) {
-  await pool.query(`DELETE FROM public.report_materials WHERE at <= clock_timestamp() - ${retention} OR received_at <= clock_timestamp() - ${retention}`);
-  await pool.query(`DELETE FROM public.report_summaries WHERE created_at <= clock_timestamp() - ${retention}`);
+  await pool.query(`DELETE FROM public.report_materials WHERE at <= public.report_clock() - ${retention} OR received_at <= public.report_clock() - ${retention}`);
+  await pool.query(`DELETE FROM public.report_summaries WHERE created_at <= public.report_clock() - ${retention}`);
 }

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { hang } from "../test/databases.mjs";
 import { at, clientA, day, generationFixture, material, month, projectA, report } from "../test/generation-fixture.mjs";
 import { finish, split } from "../test/parts-fixture.mjs";
 
-test("the owner's texts are put into the saved revision and its marks stay", { timeout: 60_000 }, async t => {
+test("the owner's texts are put into the saved revision and its marks stay", { timeout: hang }, async t => {
   const f = await generationFixture(t, { reports: { finish, split } });
   f.upstream.entries = [{ id: "00000000-0000-4000-8000-000000000901", project_id: projectA, type: "work", billable: true, start: at(day, "10:00"), end: at(day, "11:30"), description: "架空の作業" }];
   const pc = await f.device("机のPC");

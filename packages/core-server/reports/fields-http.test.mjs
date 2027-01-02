@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clientA, day, generationFixture, material, projectA, report } from "../test/generation-fixture.mjs";
+import { hang } from "../test/databases.mjs";
+import { at, clientA, day, generationFixture, material, month, projectA, report } from "../test/generation-fixture.mjs";
 import { finish, split, write } from "../test/fields-fixture.mjs";
 
-test("a text with an error stops its own change and the approval", { timeout: 60_000 }, async t => {
+test("a text with an error stops its own change and the approval", { timeout: hang }, async t => {
   const f = await generationFixture(t, { reports: { finish, split } });
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
@@ -55,4 +56,31 @@ test("a text with an error stops its own change and the approval", { timeout: 60
   assert.equal((await read())[5].parts.length, 1);
   assert.deepEqual(await save([last.body], 6), [204, null]);
   assert.deepEqual((await read())[6].parts, last.parts);
+});
+
+test("a month reads the owner's words of its daily reports without the signs they are saved with", { timeout: hang }, async t => {
+  const contexts = [], finished = [];
+  const f = await generationFixture(t, { reports: { split, write, prompt(context) { contexts.push(context); return context.instructions; },
+    finish(context, ...rest) { finished.push(context); return finish(context, ...rest); } } });
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await pc.materials(material("r1", "一覧を直す"), material("r2", "次の日の作業", { at: at(month + "-16", "10:00") }));
+  const daily = await f.draft(clientA, day);
+  assert.equal(await pc.result(await pc.claim(), { text: report("概要の文\n\n[[P1]]\n一覧を直した") }), 204);
+  await f.settled(clientA, day, daily);
+  const revisions = async () => (await (await f.act(clientA, day, daily, "")).json()).revisions;
+  const words = "# 本人の見出し\n### 場所\n普通の行", texts = (await revisions())[0].parts.filter(part => part.kind === "text").map(part => part.text);
+  assert.equal((await f.act(clientA, day, daily, "", { action: "saveTexts", revision: 1, approved: false, texts: texts.with(3, words) })).status, 204);
+  const saved = (await revisions())[1].body;
+  assert.ok(saved.includes("<!-- line --># 本人の見出し"));
+
+  const id = await f.draft(clientA, month);
+  assert.equal(await pc.result(await pc.claim(), { text: report("次の日の要約") }), 204);
+  const run = await pc.claim();
+  for (const text of [run.prompt, contexts.at(-1).reports[0].body]) assert.ok(text.includes(words) && !text.includes("<!-- line -->"), text);
+  assert.equal(await pc.result(run, { text: report("月の概要\n\n[[P1]]\n月の作業") }), 204);
+  assert.equal((await f.settled(clientA, month, id)).state, "completed");
+  assert.deepEqual(finished.at(-1).reports, contexts.at(-1).reports);
+  // The daily report itself stays as it was saved.
+  assert.equal((await revisions())[1].body, saved);
 });

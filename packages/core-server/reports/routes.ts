@@ -1,15 +1,16 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
+import type { Pool } from "pg";
 import { extensionScopeKey, extensionView, type ExtensionScope } from "../extensions/registry.ts";
 import { currentEntries, readEntries, type Entries, type EntryData, type EntrySource } from "./entries.ts";
 import { localDraft, reportMonths, validPeriod, type ReportConfiguration } from "./materials.ts";
 import { bulletInput, timeNow } from "./plan.ts";
 import { firstError, partsOf, plainBody, replaceTexts, validTextChange } from "./parts.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
-import { ExtensionFailure, extensionCode, lane, Later, refused, type JobRow } from "./queue.ts";
+import { Away, connect, ExtensionFailure, extensionCode, lane, Later, refused, retryMs, targetOf, type Cause, type Ticket, type Versions } from "./queue.ts";
 import { validChange, type ReportChange } from "./review.ts";
-import { readRouting, stillHolds, type Basis, type Routing } from "./standing.ts";
+import { checkedTime, readRouting, recorded, sameTime, stillHolds, type Basis, type Routing } from "./standing.ts";
 import { hoursOf } from "./time.ts";
 
 /** Shown in place of a project the connection no longer lists. */
@@ -34,17 +35,18 @@ function settingVersion(value: string | undefined) {
 export interface ReportProviderEntry { reports: ReportConfiguration; source: EntrySource<ReportSession> }
 
 export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>, store: ReturnType<typeof reportStore>,
-  resolve: () => Promise<ReportSession>, requestAccess: (c: Context) => { stamp: string; check(): void }) {
+  resolve: () => Promise<ReportSession>, requestAccess: (c: Context) => { stamp: string; check(): void }, pool: Pool, versions: Versions, firstRetryMs = retryMs) {
   const app = new Hono();
-  app.onError((error, c) => error instanceof HTTPException ? c.body(null, error.status) : c.body(null, 503));
+  app.onError((error, c) => error instanceof HTTPException ? error.res ?? c.body(null, error.status) : c.body(null, 503));
   const projectNames = (session: ReportSession) => {
     const names = new Map(session.projects.map(project => [project.id, project.name]));
     return (id: string) => names.get(id) ?? unknownProject;
   };
 
   /** Without `checkOwner` the server goes on by itself with what the owner had asked for. */
-  function write(job: JobRow, checkOwner: () => void = () => {}) {
-    const target: ReportTarget = { scope: job.scope, clientId: job.client_id, extensionId: job.extension_id, period: job.period };
+  function write(ticket: Ticket, asking?: () => void) {
+    const checkOwner = asking ?? (() => {});
+    const target = targetOf(ticket), passed = new Set<Cause>();
     const { reports, source } = providers.get(target.extensionId)!;
     let session: ReportSession | undefined, early: readonly string[] = [];
     let data: EntryData = { rows: [], work: [] }, entries: Entries = new Map();
@@ -52,23 +54,27 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
     function authorize() {
       checkOwner();
       if (!session) throw new HTTPException(403);
-      session.check();
+      // Who asked gets no draft after the connection was changed. Otherwise it waits for the connection.
+      try { session.check(); } catch (error) { throw asking ? error : new Later("connectionChanged"); }
       const months = reportMonths(reports, session.scope, target.clientId);
+      passed.add("extension");
       if (extensionScopeKey(session.scope) !== target.scope || !session.clients.some(c => c.id === target.clientId) ||
         !months.includes(target.period.slice(0, 7))) throw new HTTPException(403);
       return months;
     }
-    return store.execute(job, {
+    return store.execute(ticket, {
       async open() {
         checkOwner();
         // A connection that cannot be looked up now says nothing about the permission.
-        session = await resolve().catch(error => { throw refused(error) ? error : new Later("sourceUnavailable"); });
+        // Who asked just now and changed the connection meanwhile does not get it. Later it waits for the connection.
+        session = await connect(pool, versions, target.scope, resolve, owner => extensionScopeKey(owner.scope), firstRetryMs)
+          .catch(error => { throw asking && error instanceof Away && error.reason === "connectionChanged" ? new HTTPException(403) : error; });
         authorize();
         early = await source.prepare(session, target.period).catch(() => { throw new Later("sourceUnavailable"); });
         return session.scope;
       },
       async read() {
-        data = await readEntries(source, reports.read?.bind(reports), session!, target.period, early);
+        data = await readEntries(source, reports.read?.bind(reports), session!, target.period, early, passed);
         entries = currentEntries(data, session!.scope, target.clientId, session!.timeZone);
         authorize();
       },
@@ -89,7 +95,7 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
         return await stillHolds(db, { target, basis, routing, months, entries }) &&
           JSON.stringify(hoursOf(timeNow(target, basis!, session!.timeZone, routing, data, projectNames(session!)).projects)) === JSON.stringify(basis!.hours);
       },
-    });
+    }, passed);
   }
 
   // What the owner asks for is done at once, one after another to spare the DB pool. Everything left over, also by
@@ -102,7 +108,7 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
     }).catch(() => { /* The database is away. The job has its turn later. */ });
   }
   const resume = lane(async () => {
-    const job = await store.takeNext([...providers.keys()]);
+    const job = await store.takeNext();
     if (job) await write(job);
     return !!job;
   });
@@ -117,6 +123,7 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
     const session = await resolve();
     if (!session.clients.some(row => row.id === clientId)) throw new HTTPException(404);
     const scope = extensionScopeKey(session.scope);
+    await store.connected(scope);
     const view = extensionView(scope, clientId, access.stamp);
     if (c.req.header("Extension-View-Scope") !== view) throw new HTTPException(409);
     function authorize() {
@@ -159,7 +166,10 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
     try {
       const data = await readEntries(provider.source, provider.reports.read?.bind(provider.reports), session, target.period, await provider.source.prepare(session, target.period));
       const entries = currentEntries(data, session.scope, target.clientId, session.timeZone);
-      return (routing: Routing) => ({ entries, hours: (basis: Basis) => hoursOf(timeNow(target, basis, session.timeZone, routing, data, projectNames(session)).projects) });
+      return (routing: Routing) => ({ entries, time(basis: Basis) {
+        const { projects, records } = timeNow(target, basis, session.timeZone, routing, data, projectNames(session));
+        return { records, hours: hoursOf(projects) };
+      } });
     } catch { return () => null; }
   }
   app.get(original + "/standing", async c => {
@@ -178,12 +188,27 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
     // An approval is the owner's word for the text. Tell first if its time has changed.
     const timeChanged = operation?.action === "approve" && !operation.moved &&
       (await store.standing(session.target, id, version, session.owner, await present(session))).time === "changed";
+    let aligned: Parameters<typeof store.review>[5];
+    if (operation?.action === "save" && operation.time) {
+      const given = operation.time, { provider, target, owner } = session;
+      const early = await provider.source.prepare(session.session, target.period);
+      aligned = { aligned: { owner, async check(db, basis) {
+        if (!recorded(basis)) throw new HTTPException(409);
+        const data = await readEntries(provider.source, undefined, session.session, target.period, early);
+        session.authorize();
+        const { projects, records } = timeNow(target, basis, session.session.timeZone, await readRouting(db, owner), data, projectNames(session.session));
+        const time = { records, hours: hoursOf(projects) };
+        // The time has changed once more since it was looked up. Look it up again and bring the text in line with that.
+        if (!sameTime(given, checkedTime(time))) throw new HTTPException(409, { res: Response.json({ code: "timeChanged" }, { status: 409 }) });
+        return time;
+      } } };
+    }
     const result = await store.review(session.target, id, version, async () => {
       session.authorize();
       const { owner } = await context(c);
       session.authorize();
       return owner;
-    }, operation, timeChanged);
+    }, operation, aligned ?? { timeChanged });
     session.authorize();
     return result;
   }

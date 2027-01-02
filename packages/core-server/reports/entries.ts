@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import type { ExtensionScope } from "../extensions/registry.ts";
 import { validDate } from "../projects/history.ts";
-import { ExtensionFailure, Later } from "./queue.ts";
+import { ExtensionFailure, Later, type Cause } from "./queue.ts";
 
 /** One time entry a text has shown: how to find it again, its project, and all local days it covers. */
 export type EntryRef = [string, string, string[]];
@@ -41,6 +41,8 @@ export const readLimitMs = 5000;
 
 /** Where the time entries of a connection come from. There is no other way to them, so every draft counts the same time. */
 export interface EntrySource<Session> {
+  /** In place of the usual limit. */
+  limitMs?: number;
   /**
    * Without any lock and limit: when the entries began that reach into the period from long before it. They are rare,
    * and only a look through the whole history finds them.
@@ -52,19 +54,23 @@ export interface EntrySource<Session> {
 
 /** Reads once, with all locks held. An extension may have rows of its own. The registered time never comes from it. */
 export async function readEntries<Session extends { scope: ExtensionScope }>(source: EntrySource<Session>, own: OwnRows | undefined, session: Session, period: string,
-  early: readonly string[]): Promise<EntryData> {
+  early: readonly string[], /** Learns what could be read. */ passed: Set<Cause> = new Set()): Promise<EntryData> {
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined, base: EntryData | undefined;
   const reading = (async () => {
     const rows = own && ownRows(own, session.scope, period, controller.signal);
     rows?.catch(() => {});
     try { base = await source.read(session, period, early, controller.signal); } catch { throw new Later("sourceUnavailable"); }
-    return rows ? { ...base, rows: await rows } : base;
+    passed.add("source");
+    if (!rows) return base;
+    const described = await rows;
+    passed.add("extensionRead");
+    return { ...base, rows: described };
   })();
   reading.catch(() => {});
   try {
     return await Promise.race([reading, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(base ? new ExtensionFailure("extensionReadFailed", false) : new Later("sourceUnavailable")), readLimitMs);
+      timer = setTimeout(() => reject(base ? new ExtensionFailure("extensionReadFailed", false) : new Later("sourceUnavailable")), source.limitMs ?? readLimitMs);
     })]);
   } finally {
     clearTimeout(timer);

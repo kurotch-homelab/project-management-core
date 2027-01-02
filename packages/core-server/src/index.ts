@@ -16,6 +16,7 @@ import { reportGeneration } from "../reports/generation.ts";
 import { purgeMaterials } from "../reports/material-store.ts";
 import type { EntrySource } from "../reports/entries.ts";
 import { periodRange } from "../reports/plan.ts";
+import { extensionVersion } from "../reports/queue.ts";
 import { reportRoutes } from "../reports/routes.ts";
 import { reportSettingsRoutes } from "../reports/settings-routes.ts";
 import { reportStore } from "../reports/postgres.ts";
@@ -43,7 +44,7 @@ export type { ReportField, ReportFixedPart, ReportInputType, ReportPart, ReportT
 export type { ReportChange, ReportReview } from "../reports/review.ts";
 export type { ReportGeneration, ReportJob, ReportMethod, ReportProvider } from "../reports/postgres.ts";
 export type { ReportSources } from "../reports/plan.ts";
-export type { DraftStanding } from "../reports/standing.ts";
+export type { CheckedTime, DraftStanding } from "../reports/standing.ts";
 export type { ReportSettings } from "../reports/settings-routes.ts";
 export type { MaterialWorkspace } from "../reports/material-store.ts";
 export type { FinishReport, ReportSection } from "../reports/sections.ts";
@@ -60,8 +61,11 @@ export function publicApp() {
   return app;
 }
 
-/** Replaces the clock and the pace of automatic reports in tests. */
-export interface ReportTiming { now?(): Date; tickMs?: number; /** The first wait after a failure. */ retryMs?: number; signal?: AbortSignal }
+/** Replaces the pace of reports in tests. The time itself comes from `report_clock` in the database. */
+export interface ReportTiming { tickMs?: number; /** The first wait after a failure. */ retryMs?: number; signal?: AbortSignal;
+  /** How long a report may hold its locks for the time record service. */ readLimitMs?: number;
+  /** Hears of every step of the background work, and calls what it returns when the step has ended. A test waits for work, not for time. */
+  watch?(step: number, steps: number): () => void }
 
 /** `solidtime` supplies a renewable bearer token; leave `SOLIDTIME_TOKEN` unset when passing it. */
 export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration,
@@ -202,6 +206,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   /** Most entries that reach into a period began within a week before it. The others are looked for. */
   const usual = (from: Date) => from.getTime() - 7 * 86400_000;
   const timeSource: EntrySource<ReportOwner> = {
+    limitMs: timing.readLimitMs,
     async prepare({ scope, timeZone }, period) {
       const { from } = periodRange(period, timeZone);
       return findLongEntries(await reportConnection(scope), wire(usual(from)), wire(from.getTime()));
@@ -221,24 +226,26 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   };
   const providers = new Map(extensions?.installed.flatMap(({ extension, reports }) => reports ? [[extension.id, { reports, source: timeSource }] as const] : []));
   if (providers.size && pool) {
-    const { now = () => new Date(), tickMs = 30_000, retryMs = tickMs, signal } = timing;
-    const { app: reportApp, resume } = reportRoutes(providers, reportStore(pool, retryMs), extensionSession, requestScope);
+    const { tickMs = 30_000, retryMs = tickMs, signal, watch } = timing;
+    const versions = new Map([...providers].map(([id, { reports }]) => [id, extensionVersion(reports)]));
+    const { app: reportApp, resume } = reportRoutes(providers, reportStore(pool, versions, retryMs), extensionSession, requestScope, pool, versions, retryMs);
     app.route("/v1/reports", reportApp);
-    app.route("/v1", reportSettingsRoutes(pool, new Set(providers.keys()), extensionSession, requestScope));
-    const active = generation = reportGeneration(pool, providers, extensionSession, retryMs);
+    app.route("/v1", reportSettingsRoutes(pool, versions, extensionSession, requestScope));
+    const active = generation = reportGeneration(pool, providers, versions, extensionSession, retryMs);
     // Everything here is decided by the database, so several servers can do it at once and a restart loses nothing.
     // REPORT_AUTOMATIC_DAILY_LIMIT=0 leaves every report to the owner.
     const configured = env.REPORT_AUTOMATIC_DAILY_LIMIT ?? String(automaticDailyLimit);
     if (!/^[0-9]{1,4}$/.test(configured)) throw new Error("Unsupported REPORT_AUTOMATIC_DAILY_LIMIT");
     const dailyLimit = Number(configured);
     const steps = [active.lapse, active.finishReceived, active.expire, resume,
-      () => startDueReports(pool, providers, extensionSession, now(), { limit: dailyLimit, waitMs: 10 * tickMs, retryMs })];
+      () => startDueReports(pool, providers, versions, extensionSession, { limit: dailyLimit, waitMs: 10 * tickMs, retryMs })];
     // Each of them goes on by itself, so a slow or failing one does not hold up the others. They are tried again.
     const busy = new Set<number>();
     const timer = setInterval(() => steps.forEach((step, index) => {
       if (busy.has(index)) return;
       busy.add(index);
-      void step().catch(() => {}).finally(() => busy.delete(index));
+      const done = watch?.(index, steps.length);
+      void step().catch(() => {}).finally(() => { busy.delete(index); done?.(); });
     }), tickMs).unref();
     signal?.addEventListener("abort", () => clearInterval(timer), { once: true });
   }

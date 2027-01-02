@@ -1,5 +1,22 @@
 -- Adds report materials and generation by the owner's devices. Existing jobs keep their rows and
 -- read as drafts made from bullets. Apply after sync/003_device_pairing.sql to use materials.
+-- The only clock of reports. Everything that depends on the time asks it, also the day and the periods of automatic drafts,
+-- so servers whose own clocks differ still agree. Tests replace this one function.
+CREATE FUNCTION public.report_clock() RETURNS timestamptz LANGUAGE sql VOLATILE AS 'SELECT clock_timestamp()';
+
+-- The finished periods to start by that time. A day is due at 05:00 on the next one, a month at 05:00 on the first.
+-- After an interruption the last seven days are made up for, and a month within its first seven days.
+CREATE FUNCTION public.report_periods(now timestamptz, zone text)
+RETURNS TABLE (period text, first timestamptz, until timestamptz) LANGUAGE sql STABLE AS $$
+  WITH today AS (SELECT ((now AT TIME ZONE zone) - interval '5 hours')::date AS day)
+  SELECT to_char(day - n, 'YYYY-MM-DD'), (day - n)::timestamp AT TIME ZONE zone, (day - n + 1)::timestamp AT TIME ZONE zone
+  FROM today, generate_series(1, 7) AS n
+  UNION ALL
+  SELECT to_char(day - interval '1 month', 'YYYY-MM'), date_trunc('month', day - interval '1 month') AT TIME ZONE zone,
+    date_trunc('month', day::timestamp) AT TIME ZONE zone
+  FROM today WHERE extract(day FROM day) <= 7
+$$;
+
 CREATE TABLE public.report_materials (
   scope text NOT NULL,
   id text COLLATE "C" NOT NULL CHECK (id ~ '^[0-9a-f]{64}$'),
@@ -10,7 +27,7 @@ CREATE TABLE public.report_materials (
   session text NOT NULL,
   -- NULL after the owner deleted it. The ID stays until it expires, so another device cannot bring the text back.
   text text CHECK (char_length(text) BETWEEN 1 AND 4000),
-  received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  received_at timestamptz NOT NULL DEFAULT public.report_clock(),
   PRIMARY KEY (scope, id)
 );
 CREATE INDEX report_materials_time ON public.report_materials (scope, at);
@@ -41,40 +58,56 @@ CREATE TABLE public.report_automation (
   PRIMARY KEY (scope, client_id, extension_id)
 );
 
--- One row per period that is due for an automatic draft. It is started at most once, whatever becomes of it. Until then
--- it waits its turn like a job: what failed or is not ready goes behind the others.
-CREATE TABLE public.report_automatic_periods (
-  scope text NOT NULL,
-  client_id text NOT NULL,
-  extension_id text NOT NULL,
-  period text NOT NULL,
-  started_at timestamptz,
-  next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-  reason text,
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  PRIMARY KEY (scope, client_id, extension_id, period)
+-- The connection of an owner that could not be used. Until it is due again, no server asks for it on behalf of its jobs.
+CREATE TABLE public.report_outages (
+  scope text PRIMARY KEY,
+  reason text NOT NULL,
+  next_attempt_at timestamptz NOT NULL,
+  attempts integer NOT NULL CHECK (attempts > 0),
+  worker uuid,
+  worker_until timestamptz
 );
-CREATE INDEX report_automatic_periods_turn ON public.report_automatic_periods (next_attempt_at) WHERE started_at IS NULL;
 
+-- An automatic draft is planned for its period first, and becomes an ordinary pending job when it starts. It is skipped
+-- when its time has passed.
+ALTER TABLE public.report_jobs DROP CONSTRAINT report_jobs_state_check;
+ALTER TABLE public.report_jobs ADD CONSTRAINT report_jobs_state_check
+  CHECK (state IN ('planned','pending','completed','denied','failed','skipped'));
 ALTER TABLE public.report_jobs
   ADD COLUMN method text NOT NULL DEFAULT 'bullets' CHECK (method IN ('bullets','ai')),
   ADD COLUMN origin text NOT NULL DEFAULT 'owner' CHECK (origin IN ('owner','auto')),
   ADD COLUMN reason text,
   ADD COLUMN provider text CHECK (provider IN ('claude','codex')),
-  -- One server at a time works on a job, without holding its row in the meantime.
+  -- What a pending job needs next: a server that prepares it, the text of a device, or a server that saves it.
+  ADD COLUMN stage text NOT NULL DEFAULT 'prepare' CHECK (stage IN ('prepare','write','save')),
+  -- The ticket of whoever works on the job now, a server or the run of a device. Each time it is taken gets a new one.
+  -- Only its holder can change the job, and only until it ends.
   ADD COLUMN worker uuid,
   ADD COLUMN worker_until timestamptz,
-  -- The turn of a pending job. Whoever works on jobs takes the one that has been due longest. A failure moves it back,
+  -- Since when it waits to be started, written or saved. It is given up after a week.
+  ADD COLUMN waiting_since timestamptz NOT NULL DEFAULT public.report_clock(),
+  -- The turn of a waiting job. Whoever works on jobs takes the one that has been due longest. A failure moves it back,
   -- further each time, so that no job can stand in the way of the others.
-  ADD COLUMN next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  ADD COLUMN next_attempt_at timestamptz NOT NULL DEFAULT public.report_clock(),
   ADD COLUMN attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  -- Failures in a row for each cause, and the versions of the extension that are known to be broken for this job.
+  ADD COLUMN faults jsonb NOT NULL DEFAULT '{}',
+  ADD COLUMN halted text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN planned_at timestamptz,
+  ADD COLUMN started_at timestamptz,
   -- What the draft was made from: IDs, workspaces, projects and days. Never the text.
   ADD COLUMN basis jsonb,
   ADD COLUMN summary jsonb;
-CREATE INDEX report_jobs_turn ON public.report_jobs (next_attempt_at, created_at) WHERE state = 'pending';
+CREATE INDEX report_jobs_turn ON public.report_jobs (next_attempt_at, created_at) WHERE state IN ('planned','pending');
+CREATE INDEX report_jobs_started ON public.report_jobs (scope, started_at) WHERE started_at IS NOT NULL;
+-- Whatever becomes of it, a period gets one automatic draft.
+CREATE UNIQUE INDEX report_jobs_planned ON public.report_jobs (scope, client_id, extension_id, period) WHERE planned_at IS NOT NULL;
+ALTER TABLE public.report_jobs ALTER COLUMN created_at SET DEFAULT public.report_clock();
 
--- One attempt of one device at one text. Its ID is the job ID the device sees.
+-- The registered time a revision was checked against, if that was done after the original was made.
+ALTER TABLE public.report_revisions ADD COLUMN time jsonb;
+
+-- One attempt of one device at one text. Its ID is the job ID the device sees, and the ticket of the job while it is running.
 CREATE TABLE public.report_runs (
   id uuid PRIMARY KEY,
   scope text NOT NULL,
@@ -90,14 +123,13 @@ CREATE TABLE public.report_runs (
   basis jsonb NOT NULL,
   summary jsonb NOT NULL,
   lease_digest bytea NOT NULL CHECK (octet_length(lease_digest) = 32),
-  lease_until timestamptz NOT NULL,
   deadline timestamptz NOT NULL,
   state text NOT NULL DEFAULT 'running'
     CHECK (state IN ('running','received','completed','refused','failed','lapsed','discarded')),
   error text,
   result_digest bytea,
   output text,
-  started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  started_at timestamptz NOT NULL DEFAULT public.report_clock(),
   FOREIGN KEY (scope, client_id, extension_id, job_id) REFERENCES public.report_jobs (scope, client_id, extension_id, id)
 );
 CREATE UNIQUE INDEX report_runs_job ON public.report_runs (scope, client_id, extension_id, job_id) WHERE state IN ('running','received');
@@ -111,6 +143,6 @@ CREATE TABLE public.report_summaries (
   extension_id text NOT NULL,
   prompt_digest text NOT NULL,
   body text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  created_at timestamptz NOT NULL DEFAULT public.report_clock(),
   PRIMARY KEY (scope, client_id, extension_id, prompt_digest)
 );

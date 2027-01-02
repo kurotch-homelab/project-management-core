@@ -8,7 +8,7 @@ import { registrationStore } from "../registration/store.ts";
 import { scopeKey } from "../sync/scope.ts";
 import { databaseRelay } from "../test/database-relay.mjs";
 import { at, clientA, day, generationFixture, hash, material, month, projectA, report } from "../test/generation-fixture.mjs";
-import { disposableDatabase } from "../test/databases.mjs";
+import { disposableDatabase, earlierEnded, hang, reached } from "../test/databases.mjs";
 import { createPool, transaction } from "./index.ts";
 
 const moments = ["while idle", "in the transaction", "waiting for a lock", "before the commit arrives", "before the commit is answered"];
@@ -27,7 +27,12 @@ async function server(t, options = {}) {
   const count = async (sql, values) => (await f.pool.query(sql, values)).rowCount;
   /** Breaks one connection at that moment of the work that contains the statement. */
   async function interrupted(moment, statement, act) {
-    if (moment === "while idle") { relay.cut(); await delay(20); return act(); }
+    if (moment === "while idle") {
+      // The server knows of each broken connection once it has said so.
+      const before = lines.length, broken = relay.cut();
+      await f.until(() => lines.length - before, count => count >= broken);
+      return act();
+    }
     if (moment !== "waiting for a lock") {
       const broken = relay.breakAt(moment === "before the commit is answered" ? "after" : "before", moment === "in the transaction" ? has(statement) : commitOf(statement));
       const [result] = await Promise.all([act(), broken]);
@@ -44,16 +49,16 @@ async function server(t, options = {}) {
       return await acting;
     } finally { gate.release(); }
   }
-  /** Nothing is held any more, and no job belongs to a server. */
+  /** Whatever was open or held when the work was broken comes to an end. New work of the server may go on meanwhile. */
   async function free() {
-    await f.until(() => count(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype='advisory' AND a.datname=current_database()`), held => held === 0);
-    await f.until(() => count("SELECT 1 FROM report_jobs WHERE worker IS NOT NULL"), held => held === 0);
-    assert.equal(await count("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='idle in transaction'"), 0);
+    const { rows: tickets } = await f.pool.query("SELECT worker FROM report_jobs WHERE worker IS NOT NULL AND stage<>'write'");
+    await earlierEnded(f.pool);
+    await f.until(() => count("SELECT 1 FROM report_jobs WHERE worker=ANY($1)", [tickets.map(row => row.worker)]), held => held === 0);
   }
   return { f, relay, lines, count, interrupted, free };
 }
 
-test("device requests broken anywhere are refused, and done once when they are repeated", { timeout: 90_000 }, async t => {
+test("device requests broken anywhere are refused, and done once when they are repeated", { timeout: hang }, async t => {
   const { f, count, interrupted, free, lines } = await server(t);
   const pc = await f.device("机のPC");
   let position = 2;
@@ -91,9 +96,9 @@ test("device requests broken anywhere are refused, and done once when they are r
   assert.ok(lines.length >= 15 && lines.every(text => line.test(text)), lines.find(text => !line.test(text)));
 });
 
-test("what the server does by itself goes on after a break, and is done once", { timeout: 90_000 }, async t => {
+test("what the server does by itself goes on after a break, and is done once", { timeout: hang }, async t => {
   const now = new Date(at(month + "-16", "06:00"));
-  const { f, count, interrupted, free, lines } = await server(t, { timing: { tickMs: 20, retryMs: 20, now: () => now } });
+  const { f, count, interrupted, free, lines } = await server(t, { now, timing: { tickMs: 20, retryMs: 20 } });
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
   const saved = "INSERT INTO public.report_originals";
@@ -111,7 +116,7 @@ test("what the server does by itself goes on after a break, and is done once", {
       // The answer to the device waits for the same lock, so let it through first.
       f.upstream.fail = true;
       assert.equal(await pc.result(run, { text: report("本文") }), 204);
-      await f.until(async () => (await f.pool.query("SELECT reason FROM report_jobs WHERE id=$1", [id])).rows[0].reason, Boolean);
+      await f.until(async () => (await f.pool.query("SELECT 1 FROM report_outages")).rowCount, Boolean);
       await interrupted(moment, saved, async () => { f.upstream.fail = false; });
     } else assert.equal(await interrupted(moment, saved, () => pc.result(run, { text: report("本文") })), 204);
     await original(id);
@@ -120,18 +125,62 @@ test("what the server does by itself goes on after a break, and is done once", {
   await f.pool.query("UPDATE report_generators SET first_at='2020-01-01'");
   for (const [index, moment] of moments.entries()) await t.test("an automatic start, " + moment, async () => {
     const period = `${month}-${11 + index}`;
-    const started = () => count("SELECT 1 FROM report_jobs WHERE origin='auto' AND period=$1", [period]);
+    const started = () => count("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL AND period=$1", [period]);
     await pc.materials(material("auto" + index, "作業", { at: at(period, "10:00") }));
-    await interrupted(moment, "INSERT INTO public.report_jobs", () => f.pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'"));
+    await interrupted(moment, "started_at=$", () => f.pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'"));
     await f.until(started, Boolean);
-    await delay(300);
+    await f.worked();
     assert.equal(await started(), 1);
     await free();
   });
   assert.ok(lines.length >= 15 && lines.every(text => line.test(text)), lines.find(text => !line.test(text)));
 });
 
-test("a reservation of time is made once, whatever becomes of the answer", { timeout: 60_000 }, async t => {
+test("a job whose taking is not answered is free again at once", { timeout: hang }, async t => {
+  const now = new Date(at(month + "-16", "06:00"));
+  const { f, relay, free } = await server(t, { now, timing: { tickMs: 20, retryMs: 20 } });
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await pc.claim();
+  // The database has given the ticket, and nobody heard of it. Its two minutes do not pass in this test.
+  const lost = (...parts) => relay.breakAt("after", sql => ["FOR UPDATE OF j SKIP LOCKED", ...parts].every(part => sql.includes(part)));
+  const state = async id => (await f.pool.query("SELECT state FROM report_jobs WHERE id=$1", [id])).rows[0].state;
+  await t.test("bullets", async () => {
+    const [id] = await Promise.all([f.draft(clientA, month + "-05", "bullets"), lost("j.method='bullets'", "j.id)=")]);
+    await f.pool.query("UPDATE report_jobs SET next_attempt_at=report_clock() WHERE id=$1", [id]);
+    await f.until(() => state(id), value => value === "completed");
+  });
+  await pc.materials(material("r0", "以前の作業", { at: at(month + "-05", "10:00") }));
+  await t.test("a job for a device, its end and its text", async () => {
+    const id = await f.draft(clientA, month + "-05");
+    const [refused] = await Promise.all([pc.send("/v1/device-generation/claim", { ...pc.base, providers: ["claude"] }), lost("j.stage='prepare'")]);
+    assert.equal(refused.status, 503);
+    const silent = await f.until(() => pc.claim(), Boolean);
+    const lapsed = lost("j.stage='write' AND NOT");
+    await f.pool.query("UPDATE report_jobs SET worker_until=report_clock() WHERE id=$1", [id]);
+    await lapsed;
+    const run = await f.until(() => pc.claim(), Boolean);
+    assert.equal(await pc.heartbeat(silent), 409);
+    const saved = lost("j.stage='save'");
+    f.upstream.fail = true;
+    assert.equal(await pc.result(run, { text: report("本文") }), 204);
+    f.upstream.fail = false;
+    await saved;
+    await f.until(() => state(id), value => value === "completed");
+  });
+  await t.test("a period", async () => {
+    await f.pool.query("UPDATE client_extensions SET enabled_at='2020-01-01'");
+    await f.pool.query("UPDATE report_generators SET first_at='2020-01-01'");
+    await pc.materials(material("auto", "作業", { at: at(month + "-15", "10:00") }));
+    const taken = lost("j.state='planned'", "report_materials");
+    await f.pool.query("UPDATE report_materials SET received_at=report_clock()-interval '11 minutes'");
+    await taken;
+    await f.until(async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL")).rowCount, count => count === 1);
+  });
+  await free();
+});
+
+test("a reservation of time is made once, whatever becomes of the answer", { timeout: hang }, async t => {
   const { pool: direct, url } = await disposableDatabase(t, ["projects/001_project_history.sql", "registration/001_candidate_registrations.sql", "registration/002_confirmation_evidence.sql"]);
   const relay = await databaseRelay(t, url);
   const pool = createPool({ connectionString: relay.href }, () => {});
@@ -154,7 +203,7 @@ test("a reservation of time is made once, whatever becomes of the answer", { tim
   assert.equal(await confirm("01"), false);
 });
 
-test("contracts and memberships saved over a broken connection are saved once", { timeout: 60_000 }, async t => {
+test("contracts and memberships saved over a broken connection are saved once", { timeout: hang }, async t => {
   const { pool: direct, url } = await disposableDatabase(t, ["projects/001_project_history.sql", "contracts/001_monthly_contracts.sql"]);
   const relay = await databaseRelay(t, url);
   const pool = createPool({ connectionString: relay.href, max: 1 }, () => {});
@@ -178,10 +227,10 @@ test("contracts and memberships saved over a broken connection are saved once", 
     await save(1);
     assert.equal(await version(), 2);
   });
-  assert.equal((await direct.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state LIKE 'idle in transaction%'")).rowCount, 0);
+  await earlierEnded(direct);
 });
 
-test("while the database is away the process goes on, and everything comes back with it", { timeout: 120_000 }, async t => {
+test("while the database is away the process goes on, and everything comes back with it", { timeout: hang }, async t => {
   const { f, relay, count, free } = await server(t);
   const stray = [];
   const note = error => stray.push(error);
@@ -214,7 +263,26 @@ test("while the database is away the process goes on, and everything comes back 
   assert.deepEqual(stray, []);
 });
 
-test("a broken connection is given up, and the first error is the one that is told", { timeout: 30_000 }, async t => {
+test("the wait for earlier transactions sees one that was left open, and no later one", { timeout: hang }, async t => {
+  const { pool } = await disposableDatabase(t, []);
+  const left = await pool.connect(), later = await pool.connect();
+  await left.query("BEGIN");
+  let over = false;
+  const waiting = earlierEnded(pool).then(() => { over = true; });
+  // It has asked at least twice by then, once it has asked at all.
+  const asked = async () => Number((await pool.query("SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%xact_start <%' AND pid<>pg_backend_pid()")).rows[0].count);
+  while (!await asked()) await delay(5);
+  await later.query("BEGIN");
+  await delay(50);
+  assert.equal(over, false);
+  await left.query("ROLLBACK");
+  await waiting;
+  await later.query("ROLLBACK");
+  left.release();
+  later.release();
+});
+
+test("a broken connection is given up, and the first error is the one that is told", { timeout: hang }, async t => {
   const { url } = await disposableDatabase(t, []);
   const lines = [];
   const pool = createPool({ connectionString: url.href, max: 1 }, text => lines.push(text));
@@ -230,6 +298,6 @@ test("a broken connection is given up, and the first error is the one that is to
   const other = createPool({ connectionString: url.href }, () => {});
   await other.query("SELECT pg_terminate_backend($1)", [await pid(pool)]);
   await other.end();
-  for (let n = 0; n < 100 && lines.length < 2; n++) await delay(20);
+  await reached(() => lines.length > 1);
   assert.deepEqual(lines, ["database connection lost (closed)", "database connection lost (57P01)"]);
 });

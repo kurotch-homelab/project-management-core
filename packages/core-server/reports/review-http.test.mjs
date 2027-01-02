@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
 import { clientId, organization, otherOrganization, ownerFixture } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
+import { hang, reached } from "../test/databases.mjs";
 import { month, secondClient } from "../test/extension-fixture.mjs";
 import { day, extensionId, other, reportFixture, target } from "../test/report-fixture.mjs";
 
-test("reviewing, approving and exporting requires the current scope, original and revision", { timeout: 60_000 }, async t => {
-  const { url, reports, clients, config, history, upgrade } = await reportFixture(t, { migrateReview: false });
+test("reviewing, approving and exporting requires the current scope, original and revision", { timeout: hang }, async t => {
+  const { url, reports, clients, config, history } = await reportFixture(t);
   const { env, web, origin, upstream } = await ownerFixture(t, [organization, otherOrganization]);
   clients(upstream);
-  web.on("request", getRequestListener(createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, config).fetch));
+  web.on("request", getRequestListener(createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, config, undefined, undefined, { readLimitMs: hang }).fetch));
   const { request, login } = ownerHttp(origin);
   await login();
   const select = id => request("/v1/settings", "PUT", { organizationId: id });
@@ -31,15 +31,10 @@ test("reviewing, approving and exporting requires the current scope, original an
   async function generate() {
     const id = crypto.randomUUID();
     assert.equal((await request(base, "POST", { id, settingVersion: 1 }, a)).status, 202);
-    for (let i = 0; i < 100; i++) {
-      const [job] = (await (await request(base + "?id=" + id, "GET", undefined, a)).json()).jobs;
-      if (job.state === "completed") return id;
-      await delay(20);
-    }
-    assert.fail("Original was not committed");
+    await reached(async () => (await (await request(base + "?id=" + id, "GET", undefined, a)).json()).jobs[0].state, state => state === "completed");
+    return id;
   }
   const id = await generate();
-  await upgrade();
   const path = base + "/" + id;
   const get = (p = path, h = a) => request(p, "GET", undefined, h);
   const post = (change, p = path, h = a) => request(p, "POST", change, h);

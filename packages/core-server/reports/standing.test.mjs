@@ -3,6 +3,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { reportBasisState } from "@project-management/core-server/extensions/host";
 import { createPool } from "../database/index.ts";
+import { blocked, earlierEnded, hang, reached } from "../test/databases.mjs";
+import { readLimitMs } from "./entries.ts";
 import { lockCandidates, scopeKey } from "../sync/scope.ts";
 import { at, clientA, clientB, day, extensionId, generationFixture, hash, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
@@ -33,14 +35,14 @@ async function world(t, options = {}, reports = {}) {
 
 async function write(f, pc, client, period) {
   const id = await f.draft(client, period);
-  for (let n = 0; n < 12; n++) {
+  // The device asks as long as there is something to write. What it returned is saved in the background meanwhile.
+  return reached(async () => {
     const job = await f.job(client, period, id);
     if (job.state !== "pending") return job;
     const run = await pc.claim();
     if (run) assert.equal(await pc.result(run, { text: echo(run.prompt) }), 204);
-    else await delay(10);
-  }
-  return f.settled(client, period, id);
+    return job;
+  }, job => job.state !== "pending");
 }
 
 const words = { id: "00000000-0000-4000-8000-000000000901", project_id: moving, type: "work", billable: true, description: mark + " の説明" };
@@ -91,7 +93,7 @@ const changes = {
 const moments = ["before the claim", "while the claim resolves the session", "before the claim reads the entries", "after the claim read the entries", "while the prompt is written",
   "after the claim", "after the result arrived", "while saving waits for the period", "before saving reads the entries", "after saving read the entries", "while the text is finished", "after the draft was saved"];
 const [beforeClaim, whileResolving, claimReads, claimRead, whilePrompting, afterClaim, afterResult, whileWaiting, saveReads, saveRead, whileFinishing, afterSaving] = moments;
-const tables = ["report_materials", "report_summaries", "report_runs", "report_revisions", "report_originals", "report_automatic_periods", "report_generators", "workspace_assignments", "project_history", "report_jobs"];
+const tables = ["report_materials", "report_summaries", "report_runs", "report_revisions", "report_originals", "report_outages", "report_generators", "workspace_assignments", "project_history", "report_jobs"];
 const waiting = async f => (await f.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%pg_advisory_xact_lock%'")).rowCount > 0;
 
 /** A connection of its own that holds what the test asks for. */
@@ -103,7 +105,7 @@ async function holder(t, f) {
 }
 
 for (const [scenario, { period, steps, entries = [], changes: applicable, seed }] of Object.entries(scenarios)) {
-  test(`no moment lets the other company in: ${scenario}`, { timeout: 120_000 }, async t => {
+  test(`no moment lets the other company in: ${scenario}`, { timeout: hang }, async t => {
     const w = await world(t);
     const { f, seen, hooks, first, second } = w;
     f.upstream.entries = entries;
@@ -118,10 +120,10 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       f.offered.months = months;
       f.upstream.entries = entries;
       f.upstream.entriesRead = undefined;
-      // Servers of earlier cases still look for work.
-      for (let n = 0; ; n++) {
-        try { await f.pool.query(`TRUNCATE ${tables.join(",")} CASCADE`); break; } catch (error) { if (error.code !== "40P01" || n > 5) throw error; }
-      }
+      // Nothing of an earlier case may still be at work, or it would belong to this one.
+      await f.alone();
+      await earlierEnded(f.pool);
+      for (const table of tables) await f.pool.query(`DELETE FROM ${table}`);
       for (const table of tables.toReversed()) await f.pool.query(`INSERT INTO ${table} SELECT * FROM kept_${table}`);
       await f.pool.query("UPDATE sync_devices SET revoked_at=NULL");
     }
@@ -134,6 +136,7 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       const id = await f.draft(clientA, period);
       for (let n = 0; n < steps; n++) {
         const run = await first.claim();
+        assert.ok(run);
         assert.equal(await first.result(run, { text: report(`要約 ${run.prompt.includes(mark) ? mark : ""}`) }), 204);
       }
       await when(beforeClaim);
@@ -144,9 +147,10 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       /** The change is made now. One that the owner makes here has to wait until the decision is committed. */
       const during = async () => {
         let done = false;
-        void apply().then(() => { done = true; });
-        await delay(60);
-        assert.equal(done, !change.locked, "waits for the decision that is being made");
+        const applying = apply().then(() => { done = true; });
+        if (!change.locked) return applying;
+        await f.until(async () => done || await blocked(f.pool) > 0, Boolean);
+        assert.equal(done, false, "waits for the decision that is being made");
       };
       const atRead = when => { f.upstream.entriesRead = async now => { if (now === when) { f.upstream.entriesRead = undefined; await during(); } }; };
       if (moment === claimReads) atRead("before");
@@ -177,8 +181,9 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
         } else if (moment === whileWaiting) {
           await f.until(() => waiting(f), Boolean);
           // However short the wait is. Nothing is decided from what was read before it.
-          void apply();
-          await delay(20);
+          let done = false;
+          void apply().then(() => { done = true; });
+          await f.until(async () => done || await blocked(f.pool) > 1, Boolean);
           await db.query("COMMIT");
           await changing;
         }
@@ -189,7 +194,7 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       // From here on everything happens after the change.
       const before = { prompts: seen.prompts.length, finished: seen.finished.length };
       const later = [], responses = [];
-      for (let n = 0; n < 300 && (await row()).state === "pending"; n++) {
+      while ((await row()).state === "pending") {
         const pc = change?.revokes ? second : first;
         const next = await pc.claim();
         if (!next) { await delay(10); continue; }
@@ -252,7 +257,7 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
   });
 }
 
-test("no moment lets a moved entry into bullets", { timeout: 60_000 }, async t => {
+test("no moment lets a moved entry into bullets", { timeout: hang }, async t => {
   const given = [];
   const hooks = {};
   const { f, seen } = await world(t, {}, { async generate(input) { given.push(JSON.stringify(input)); await hooks.generate?.(); return input.materials.map(row => row.text).join("\n") || "なし"; } });
@@ -276,8 +281,9 @@ test("no moment lets a moved entry into bullets", { timeout: 60_000 }, async t =
       if (changing || reads !== read[0] || when !== read[1]) return;
       let done = false;
       changing = change.apply({ f }).then(() => { done = true; });
-      await delay(60);
-      assert.equal(done, !change.locked);
+      if (!change.locked) return changing;
+      await f.until(async () => done || await blocked(f.pool) > 0, Boolean);
+      assert.equal(done, false);
     });
     if (moment === "while waiting") {
       await db.query("BEGIN");
@@ -287,8 +293,9 @@ test("no moment lets a moved entry into bullets", { timeout: 60_000 }, async t =
     const id = await f.draft(clientA, day, "bullets");
     if (moment === "while waiting") {
       await f.until(() => waiting(f), Boolean);
-      changing = change.apply({ f });
-      await delay(20);
+      let done = false;
+      changing = change.apply({ f }).then(() => { done = true; });
+      await f.until(async () => done || await blocked(f.pool) > 1, Boolean);
       given.length = 0;
       await db.query("COMMIT");
       await changing;
@@ -304,7 +311,7 @@ test("no moment lets a moved entry into bullets", { timeout: 60_000 }, async t =
 
 });
 
-test("postponed bullets go on by themselves, also on another server", { timeout: 60_000 }, async t => {
+test("postponed bullets go on by themselves, also on another server", { timeout: hang }, async t => {
   const hooks = {};
   let generated = 0;
   const { f } = await world(t, {}, { async generate(input) { generated++; hooks.generate?.(); return input.materials.map(row => row.text).join("\n") || "なし"; } });
@@ -318,7 +325,7 @@ test("postponed bullets go on by themselves, also on another server", { timeout:
     hooks.generate = () => { delete hooks.generate; f.upstream.fail = true; };
     const id = await f.draft(clientA, day, "bullets");
     await f.until(() => row(id), value => value.reason === "sourceUnavailable" && value.worker === null);
-    await delay(150);
+    await f.worked();
     assert.equal((await row(id)).state, "pending");
     if (restarted) f.restart({ tickMs: 20 });
     f.upstream.fail = false;
@@ -341,7 +348,7 @@ function partOutage(f, healed) {
   return reads;
 }
 
-test("bullets that keep failing do not hide one that can be read again", { timeout: 60_000 }, async t => {
+test("bullets that keep failing do not hide one that can be read again", { timeout: hang }, async t => {
   const healed = new Set(), retryMs = 200;
   const { f } = await world(t, { timing: { tickMs: 3_600_000, retryMs } });
   const reads = partOutage(f, healed);
@@ -366,7 +373,7 @@ test("bullets that keep failing do not hide one that can be read again", { timeo
   assert.ok(waits.every(({ attempts, wait }) => wait <= retryMs * 2 ** (attempts - 1)));
 });
 
-test("jobs a claim cannot prepare do not keep a device from the others", { timeout: 60_000 }, async t => {
+test("jobs a claim cannot prepare do not keep a device from the others", { timeout: hang }, async t => {
   const healed = new Set();
   // The failed ones are due again at once, so only the order decides.
   const { f, first } = await world(t, { timing: { tickMs: 3_600_000, retryMs: 1 } });
@@ -395,7 +402,7 @@ test("jobs a claim cannot prepare do not keep a device from the others", { timeo
   assert.equal((await f.pool.query("SELECT job_id FROM report_runs WHERE state='running'")).rows[0].job_id, again);
 });
 
-test("received texts that cannot be checked do not keep another from becoming a draft", { timeout: 60_000 }, async t => {
+test("received texts that cannot be checked do not keep another from becoming a draft", { timeout: hang }, async t => {
   const days = [10, 11, 12].map(date), healed = new Set(days);
   const { f, first } = await world(t, { timing: { tickMs: 3_600_000, retryMs: 100 } });
   partOutage(f, healed);
@@ -416,22 +423,44 @@ test("received texts that cannot be checked do not keep another from becoming a 
   assert.deepEqual([await state(ids[0]), await state(ids[1])], ["pending", "pending"]);
 });
 
-test("an extension that always fails ends the draft with that reason, one that recovers does not", { timeout: 60_000 }, async t => {
+test("an extension that always fails ends the draft with that reason, one that recovers does not", { timeout: hang }, async t => {
   let read = async () => [], generate = () => "本文";
   const { f, first } = await world(t, { timing: { tickMs: 10, retryMs: 10 } }, { read: (...args) => read(...args), generate: input => generate(input) });
   await first.materials(more("a", at(day, "10:00")));
-  const end = async () => { const row = await f.settled(clientA, day, await f.draft(clientA, day, "bullets")); return [row.state, row.reason ?? null]; };
+  const end = async () => {
+    const id = await f.draft(clientA, day, "bullets");
+    const row = await f.until(() => f.job(clientA, day, id), job => job.state !== "pending" || job.halted);
+    return [row.state, row.halted ?? null];
+  };
   const mistakes = [() => { throw new TypeError("架空の書き間違い"); }, () => "配列ではない"];
-  for (const mistake of mistakes) { read = async () => mistake(); assert.deepEqual(await end(), ["failed", "extensionReadFailed"]); }
+  for (const mistake of mistakes) { read = async () => mistake(); assert.deepEqual(await end(), ["pending", "extensionReadFailed"]); }
   // What looks like an outage is tried six times before it counts as broken.
   let calls = 0;
   read = async () => { calls++; throw new Error("架空の障害"); };
-  assert.deepEqual(await end(), ["failed", "extensionReadFailed"]);
+  assert.deepEqual(await end(), ["pending", "extensionReadFailed"]);
+  // However often its turn comes.
+  const turn = async () => { await f.pool.query("UPDATE report_jobs SET next_attempt_at=(SELECT report_clock()) WHERE state='pending'"); await f.worked(); };
+  await turn();
   assert.equal(calls, 6);
   calls = 0;
   read = async () => { if (++calls < 4) throw new TypeError("fetch failed", { cause: new Error("架空の切断") }); return []; };
   assert.deepEqual(await end(), ["completed", null]);
-  for (const broken of [() => { throw new Error("架空の不具合"); }, () => 1]) { generate = broken; assert.deepEqual(await end(), ["failed", "extensionFailed"]); }
+  let made = 0;
+  for (const broken of [() => { made++; throw new Error("架空の不具合"); }, () => { made++; return 1; }]) { generate = broken; assert.deepEqual(await end(), ["pending", "extensionFailed"]); }
+  await turn();
+  assert.equal(made, 2);
+  // A new request takes the place of one that is halted. The last one goes on by itself with the next version.
+  const states = async () => (await f.jobs(clientA, day)).map(job => job.state + (job.halted ? "!" : ""));
+  assert.deepEqual(await states(), ["pending!", "failed", "completed", "failed", "failed", "failed"]);
+  generate = () => "直した本文";
+  f.restart({ tickMs: 10, retryMs: 10 });
+  await f.login();
+  await turn();
+  assert.equal((await states())[0], "pending!");
+  f.offered.version = "2";
+  f.restart({ tickMs: 10, retryMs: 10 });
+  await f.login();
+  await f.until(states, all => all[0] === "completed");
   // The service itself may be away for as long as it likes.
   f.upstream.entriesRead = () => { throw new Error("架空の障害"); };
   const id = await f.draft(clientA, day, "bullets");
@@ -440,7 +469,19 @@ test("an extension that always fails ends the draft with that reason, one that r
   assert.equal((await waits()).state, "pending");
 });
 
-test("every way of writing counts the same time, also of entries without a description and of very long ones", { timeout: 60_000 }, async t => {
+test("outages of the time record service are not held against the extension", { timeout: hang }, async t => {
+  let calls = 0, breaks = 0;
+  const { f } = await world(t, { timing: { tickMs: 10, retryMs: 10 } }, { async read() { calls++; if (breaks-- > 0) throw new Error("架空の障害"); return []; } });
+  const row = async id => (await f.pool.query("SELECT state,attempts,faults FROM report_jobs WHERE id=$1", [id])).rows[0];
+  f.upstream.entriesRead = () => { throw new Error("架空の停止"); };
+  const id = await f.draft(clientA, day, "bullets");
+  await f.until(() => row(id), job => job.attempts >= 5);
+  breaks = 1;
+  f.upstream.entriesRead = undefined;
+  assert.equal((await f.settled(clientA, day, id)).state, "completed");
+});
+
+test("every way of writing counts the same time, also of entries without a description and of very long ones", { timeout: hang }, async t => {
   const inputs = [], prompts = [], finished = [];
   const { f, first } = await world(t, {}, {
     generate(input) { inputs.push(input); return "本文"; },
@@ -468,18 +509,18 @@ test("every way of writing counts the same time, also of entries without a descr
   assert.equal(days.find(row => row.date === date("06")).seconds, 2 * 86400);
 
   // A correction of the long one changes what an open draft says about the day.
-  const standing = async () => (await (await f.act(clientA, day, bullets, "/standing")).json());
+  const standing = async () => { const { registered, ...rest } = await (await f.act(clientA, day, bullets, "/standing")).json(); return rest; };
   assert.deepEqual(await standing(), { routing: "current", time: "current", deleted: 0 });
   f.upstream.entries[2].end = at(day, "02:00");
   assert.deepEqual(await standing(), { routing: "current", time: "changed", deleted: 0 });
 });
 
-test("a saved draft tells what has become of its time and materials", { timeout: 60_000 }, async t => {
+test("a saved draft tells what has become of its time and materials", { timeout: hang }, async t => {
   const { f, first } = await world(t);
   f.upstream.entries = [entryOn(10)];
   await first.materials(more("a", at(date(10), "10:00")), more("b", at(date(10), "11:00")));
   const { id } = await write(f, first, clientA, date(10));
-  const standing = async () => (await (await f.act(clientA, date(10), id, "/standing")).json());
+  const standing = async () => { const { registered, ...rest } = await (await f.act(clientA, date(10), id, "/standing")).json(); return rest; };
   const approve = async moved => (await f.act(clientA, date(10), id, "", { action: "approve", revision: 1, ...(moved && { moved }) })).status;
   const clean = { routing: "current", time: "current", deleted: 0 };
   assert.deepEqual(await standing(), clean);
@@ -508,20 +549,63 @@ test("a saved draft tells what has become of its time and materials", { timeout:
   assert.equal(await sources(), 1);
 });
 
-test("a source that does not answer holds the locks for five seconds at most", { timeout: 60_000 }, async t => {
+test("a revision is compared with the time it was brought in line with", { timeout: hang }, async t => {
   const { f, first } = await world(t);
+  const entry = (n, project, start, end) => ({ id: "00000000-0000-4000-8000-00000000096" + n, project_id: project, type: "work", billable: true, start: at(date(10), start), end: at(date(10), end), description: n === 1 ? "説明" : null });
+  f.upstream.entries = [entry(1, projectA, "09:00", "10:00")];
+  await first.materials(more("a", at(date(10), "10:00")));
+  const { id } = await write(f, first, clientA, date(10));
+  const get = async () => (await f.act(clientA, date(10), id, "/standing")).json();
+  const save = async (revision, body, time, approved = false) => { const response = await f.act(clientA, date(10), id, "", { action: "save", revision, approved, body, ...(time && { time }) }); return response.status === 409 ? [409, await response.text()] : [response.status]; };
+  const approve = async revision => (await f.act(clientA, date(10), id, "", { action: "approve", revision })).status;
+  const changed = JSON.stringify({ code: "timeChanged" });
+  // One is longer now, one is new.
+  f.upstream.entries = [entry(1, projectA, "09:00", "11:00"), entry(2, projectA, "13:00", "14:00")];
+  const { time, registered } = await get();
+  assert.equal(time, "changed");
+  assert.deepEqual(registered, { hours: [{ projectId: projectA, date: date(10), seconds: 3 * 3600 }], entries: f.upstream.entries.map(row => row.id) });
+  for (const wrong of [{ ...registered, hours: [{ ...registered.hours[0], seconds: 1 }] }, { ...registered, hours: [] }, { ...registered, entries: [f.upstream.entries[0].id] }]) assert.deepEqual(await save(1, "合わせた本文", wrong), [409, changed]);
+  for (const malformed of [{}, { ...registered, more: 1 }, { ...registered, entries: [1] }, { ...registered, hours: [{ ...registered.hours[0], seconds: 0 }] }]) assert.equal((await save(1, "合わせた本文", malformed))[0], 400);
+  assert.equal((await f.act(clientA, date(10), id, "")).status, 200);
+  assert.deepEqual(await save(1, "合わせた本文", registered), [204]);
+  assert.equal((await get()).time, "current");
+  // Words alone do not change what it was compared with.
+  assert.deepEqual(await save(2, "言い回しを直した本文"), [204]);
+  assert.equal((await get()).time, "current");
+  assert.equal(await approve(3), 204);
+  // The month reads it, and it is as strict about the next change as about the first one.
+  assert.equal((await write(f, first, clientA, month)).generation.sources.reports, 1);
+  f.upstream.entries = [entry(1, projectA, "09:00", "11:00"), entry(2, projectA, "13:00", "15:00")];
+  assert.equal((await get()).time, "changed");
+  assert.deepEqual(await save(3, "言い回しを直した本文", registered, true), [409, changed]);
+  // The same words can be brought in line too. That is a revision of its own to approve.
+  assert.deepEqual(await save(3, "言い回しを直した本文", (await get()).registered, true), [204]);
+  assert.equal(await approve(4), 204);
+  // What had been described went to another company. No time makes that right.
+  f.upstream.entries = [entry(1, projectB, "09:00", "11:00"), entry(2, projectA, "13:00", "15:00")];
+  assert.deepEqual(await save(4, "B社へ移った後の本文", (await get()).registered, true), [204]);
+  assert.equal((await get()).time, "changed");
+  assert.equal(await approve(5), 409);
+  // Gone is not another company.
+  f.upstream.entries = [entry(2, projectA, "13:00", "15:00")];
+  assert.equal((await get()).time, "current");
+  f.upstream.entriesRead = () => { throw new Error("架空の障害"); };
+  assert.deepEqual(await save(5, "読めない間の本文", registered), [503]);
+});
+
+test("a source that does not answer holds the locks up to the limit and no longer", { timeout: hang }, async t => {
+  assert.equal(readLimitMs, 5000);
+  const { f, first } = await world(t, { timing: { tickMs: 3_600_000, readLimitMs: 100 } });
   await first.materials(more("a", at(day, "10:00")));
   const id = await f.draft(clientA, day);
   const silent = Promise.withResolvers();
   t.after(() => silent.resolve());
-  const reached = new Promise(resolve => { f.upstream.entriesRead = async () => { resolve(); await silent.promise; }; });
-  const started = performance.now();
+  const asked = new Promise(resolve => { f.upstream.entriesRead = async () => { resolve(); await silent.promise; }; });
   const claiming = first.claim();
-  await reached;
-  const assigning = f.assign("mover", projectB).then(() => performance.now() - started);
+  await asked;
+  // The source stays silent to the end, so only the limit can let the two of them go on.
+  await f.assign("mover", projectB);
   assert.equal(await claiming, null);
-  assert.ok(performance.now() - started < 6500);
-  assert.ok(await assigning < 6500);
   const { rows: [job] } = await f.pool.query("SELECT state,reason FROM report_jobs WHERE id=$1", [id]);
   assert.deepEqual(job, { state: "pending", reason: "sourceUnavailable" });
   assert.equal((await f.pool.query("SELECT 1 FROM report_runs")).rowCount, 0);
@@ -530,7 +614,7 @@ test("a source that does not answer holds the locks for five seconds at most", {
   assert.ok(await first.claim());
 });
 
-test("the prompt of the extension never sees a daily report whose entry has moved", { timeout: 60_000 }, async t => {
+test("the prompt of the extension never sees a daily report whose entry has moved", { timeout: hang }, async t => {
   const { f, first, seen } = await world(t);
   f.upstream.entries = [entryOn(10)];
   await first.materials(more("a", at(day, "10:00")));
@@ -551,7 +635,7 @@ test("the prompt of the extension never sees a daily report whose entry has move
   assert.ok(seen.prompts.every(text => !text.includes(mark)));
 });
 
-test("the list names a workspace only while one of its days is the client's", { timeout: 60_000 }, async t => {
+test("the list names a workspace only while one of its days is the client's", { timeout: hang }, async t => {
   const { f, first } = await world(t);
   await first.materials(more("a", at(day, "10:00")), material("m", "移る作業", { workspace: "mover", at: at(day, "11:00") }), material("u", "未定", { workspace: "someday", at: at(day, "12:00") }));
   const { id } = await write(f, first, clientA, day);
@@ -565,7 +649,7 @@ test("the list names a workspace only while one of its days is the client's", { 
   assert.deepEqual([evidence.hidden, evidence.materials.map(row => row.workspace)], [1, ["app-a"]]);
 });
 
-test("an extension can ask whether a draft is still about its client", { timeout: 60_000 }, async t => {
+test("an extension can ask whether a draft is still about its client", { timeout: hang }, async t => {
   const { f, first } = await world(t);
   const key = async (period, id) => [(await f.pool.query("SELECT scope FROM report_jobs WHERE id=$1", [id])).rows[0].scope, clientA, extensionId, period];
   async function state(period, id) {
@@ -593,9 +677,9 @@ test("an extension can ask whether a draft is still about its client", { timeout
   await assert.rejects(state(date(10), crypto.randomUUID()));
 });
 
-test("asking while holding the period neither waits nor blocks saving, starting and assigning", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date(at(date(16), "06:00")) };
-  const { f, first } = await world(t, { timing: { now: () => clock.now, tickMs: 10 } });
+test("asking while holding the period neither waits nor blocks saving, starting and assigning", { timeout: hang }, async t => {
+  const now = new Date(at(date(16), "06:00"));
+  const { f, first } = await world(t, { now, timing: { tickMs: 10 } });
   await first.materials(material("a", "A社の作業"), material("m", "移る作業", { workspace: "mover", at: at(date(10), "11:00") }));
   const draft = await write(f, first, clientA, date(10));
   const { rows: [{ scope }] } = await f.pool.query("SELECT scope FROM report_jobs WHERE id=$1", [draft.id]);
@@ -610,9 +694,9 @@ test("asking while holding the period neither waits nor blocks saving, starting 
       for (let n = 0; n < 40; n++) {
         await db.query("BEGIN");
         await hold(db, n % 2 ? date(10) : day);
-        const started = performance.now();
+        // It would fail instead of waiting for anyone.
+        await db.query("SET LOCAL lock_timeout='1ms'");
         assert.match(await reportBasisState(db, key(date(10)), draft.id), /^(current|changed)$/);
-        assert.ok(performance.now() - started < 1000);
         const { rows } = await db.query("SELECT mode FROM pg_locks WHERE pid=pg_backend_pid() AND (locktype='advisory' OR locktype='tuple' OR mode LIKE 'Row%')");
         assert.equal(rows.length, 1, "only the lock of the caller");
         await delay(5);
@@ -623,16 +707,20 @@ test("asking while holding the period neither waits nor blocks saving, starting 
   const moved = async () => { for (let n = 0; n < 15; n++) await f.assign("mover", n % 2 ? moving : projectB); };
   const saved = async () => { for (let n = 0; n < 4; n++) assert.match((await write(f, first, clientA, date(n % 2 ? 10 : 15))).state, /^(completed|failed)$/); };
   const started = async () => { for (let n = 0; n < 10; n++) {
-    await f.pool.query("DELETE FROM report_automatic_periods");
-    await f.pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'");
+    await f.pool.query("UPDATE report_jobs SET planned_at=NULL WHERE state NOT IN ('planned','skipped')");
+    await f.pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'");
     await delay(30);
   } };
   await Promise.all([asked(), asked(), moved(), saved(), started()]);
+  // A connection adds what it has counted when it ends.
+  const others = "FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()";
+  const { rows: pids } = await f.pool.query(`SELECT pid,pg_terminate_backend(pid) ${others}`);
+  await f.until(async () => (await f.pool.query(`SELECT 1 ${others} AND pid=ANY($1)`, [pids.map(row => row.pid)])).rowCount, count => count === 0);
   const { rows: [{ deadlocks }] } = await f.pool.query("SELECT deadlocks::int FROM pg_stat_database WHERE datname=current_database()");
   assert.equal(deadlocks, 0);
 });
 
-test("reports without a record of their sources stay readable but teach nothing", { timeout: 60_000 }, async t => {
+test("reports without a record of their sources stay readable but teach nothing", { timeout: hang }, async t => {
   const { f, first } = await world(t);
   await first.materials(material("a", "A社の作業", { at: at(date(10), "10:00") }));
   const old = await write(f, first, clientA, date(10));
@@ -648,7 +736,7 @@ test("reports without a record of their sources stay readable but teach nothing"
   assert.ok(!final.prompt.includes(mark) && final.prompt.includes("要約"));
 });
 
-test("a day with nothing but a described time entry is summarized before the month", { timeout: 60_000 }, async t => {
+test("a day with nothing but a described time entry is summarized before the month", { timeout: hang }, async t => {
   const { f, first } = await world(t);
   const entry = { id: "00000000-0000-4000-8000-000000000901", project_id: moving, type: "work", billable: true, start: at(day, "10:00"), end: at(day, "11:00"), description: mark + " の説明" };
   f.upstream.entries = [entry];
@@ -668,7 +756,7 @@ test("a day with nothing but a described time entry is summarized before the mon
   assert.equal((await f.job(clientA, month, id)).generation.reason, "noMaterials");
 });
 
-test("the evidence is read by the page and counts what moved", { timeout: 60_000 }, async t => {
+test("the evidence is read by the page and counts what moved", { timeout: hang }, async t => {
   const { f, first } = await world(t);
   const minute = n => `${10 + Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
   for (const part of [0, 1]) await first.materials(...Array.from({ length: 60 }, (_, i) => i + part * 60).map(n =>
@@ -704,26 +792,27 @@ test("the evidence is read by the page and counts what moved", { timeout: 60_000
   assert.deepEqual((await f.job(clientA, day, id)).generation.sources.workspaces, ["app-a"]);
 });
 
-test("automatic drafts turned off while one is about to start do not start", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date(at(month + "-16", "06:00")) };
-  const { f, first } = await world(t, { timing: { now: () => clock.now, tickMs: 15 } });
+test("automatic drafts turned off while one is about to start do not start", { timeout: hang }, async t => {
+  const now = new Date(at(month + "-16", "06:00"));
+  const { f, first } = await world(t, { now, timing: { tickMs: 15 } });
   const { scope } = await (await f.request("/v1/projects")).json();
   const owner = { ...scope, issuer: f.env.OIDC_ISSUER, subject: f.env.OIDC_OWNER_SUBJECT };
-  const count = async () => (await f.pool.query("SELECT 1 FROM report_jobs")).rowCount;
+  const count = async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL")).rowCount;
   const waits = async () => (await f.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%pg_advisory_xact_lock%'")).rowCount;
+  const turn = async () => { await f.pool.query("UPDATE report_jobs SET next_attempt_at=(SELECT report_clock()) WHERE state='planned'"); await f.worked(); };
   await first.claim();
   await first.materials(material("a", "A社の作業"));
   const db = await holder(t, f);
   await db.query("BEGIN");
   await lockCandidates(db, scopeKey(owner));
-  await f.pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'");
+  await f.pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'");
   await f.pool.query("UPDATE client_extensions SET enabled_at='2020-01-01'");
   await f.pool.query("UPDATE report_generators SET first_at='2020-01-01'");
   // The server has chosen the day and waits for the owner's lock, which the change holds.
   await f.until(waits, n => n > 0);
   await db.query(`INSERT INTO report_automation (scope,client_id,extension_id,enabled,version) SELECT scope,client_id,extension_id,false,1 FROM client_extensions WHERE enabled`);
   await db.query("COMMIT");
-  await delay(400);
+  await turn();
   assert.equal(await count(), 0);
 
   // The other way round, the change waits for the draft that is being started, and nothing starts after its answer.
@@ -734,11 +823,11 @@ test("automatic drafts turned off while one is about to start do not start", { t
   await f.until(waits, n => n > 0);
   let answered = false;
   const off = f.request(`/v1/report-settings/${clientA}/${extensionId}/automatic`, "PUT", { enabled: false, version: 1 }).then(response => { answered = true; return response.status; });
-  await delay(150);
+  await f.until(async () => answered || await waits() > 1, Boolean);
   assert.equal(answered, false);
   await db.query("COMMIT");
   assert.equal(await off, 204);
   const settled = await count();
-  await delay(300);
+  await turn();
   assert.equal(await count(), settled);
 });

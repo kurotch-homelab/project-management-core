@@ -11,9 +11,9 @@
     },
     {
       "id": "10000000-0000-4000-8000-000000000005",
-      "state": "failed",
+      "state": "pending",
       "original": null,
-      "reason": "extensionFailed"
+      "halted": "extensionFailed"
     },
     {
       "id": "10000000-0000-4000-8000-000000000004",

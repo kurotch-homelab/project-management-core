@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { setTimeout } from "node:timers/promises";
 import { createPool } from "../database/index.ts";
+import { reached } from "../test/databases.mjs";
 import { createMonthlyContractStore, ContractStoreError } from "./index.ts";
 import ids from "../../../spec/v1/examples/contracts/id-boundaries.json" with { type: "json" };
 import update from "../../../spec/v1/examples/contracts/update.json" with { type: "json" };
@@ -22,15 +22,8 @@ async function race(pool, stores, requests) {
     await gate.query("BEGIN");
     await gate.query("LOCK TABLE public.monthly_contracts IN SHARE MODE");
     const results = Promise.allSettled(stores.map((store, i) => store.save(scope, requests[i])));
-    const deadline = Date.now() + 10000;
-    while (true) {
-      const { rows } = await gate.query(
-        "SELECT count(*)::integer AS waiting FROM pg_locks WHERE relation = 'public.monthly_contracts'::regclass AND mode = 'RowExclusiveLock' AND NOT granted",
-      );
-      if (rows[0].waiting === 2) break;
-      assert.ok(Date.now() < deadline, "both writers must reach the write lock");
-      await setTimeout(10);
-    }
+    await reached(async () => (await gate.query(
+      "SELECT count(*)::integer AS waiting FROM pg_locks WHERE relation = 'public.monthly_contracts'::regclass AND mode = 'RowExclusiveLock' AND NOT granted")).rows[0].waiting, waiting => waiting === 2);
     await gate.query("COMMIT");
     const outcomes = await results;
     const winners = outcomes.filter(result => result.status === "fulfilled");

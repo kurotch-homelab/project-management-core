@@ -17,7 +17,7 @@ const entry = { id: "00000000-0000-4000-8000-000000000901", project_id: projectA
 
 /** The owner with two saved versions of the day, the later one open. */
 async function owner(t, width, colorScheme) {
-  const f = await generationFixture(t, { serve });
+  const f = await generationFixture(t, { serve, reports: { version: "v1" } });
   f.upstream.entries = [{ ...entry }];
   const ids = [];
   for (let n = 0; n < 2; n++) { ids.push(await f.draft(clientA, day, "bullets")); await f.settled(clientA, day, ids[n]); }
@@ -180,19 +180,19 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
     await shot("report-deleted-materials");
 
     // Waiting, broken and too often interrupted drafts give their reasons, and the last one a way on.
-    await f.pool.query(`INSERT INTO report_jobs (scope,client_id,extension_id,period,id,setting_version,method,state,reason,attempts,next_attempt_at)
-      SELECT scope,client_id,extension_id,$1,gen.id::uuid,setting_version,gen.method,gen.state,gen.reason,gen.attempts,clock_timestamp()+interval '1 hour' FROM report_jobs,
-      (VALUES ($3,'bullets','pending','extensionReadFailed',2),($4,'bullets','failed','extensionFailed',0),($5,'ai','failed','rewriteLimit',0)) AS gen(id,method,state,reason,attempts) WHERE report_jobs.id=$2`,
+    await f.pool.query(`INSERT INTO report_jobs (scope,client_id,extension_id,period,id,setting_version,method,state,reason,attempts,halted,next_attempt_at)
+      SELECT scope,client_id,extension_id,$1,gen.id::uuid,setting_version,gen.method,gen.state,gen.reason,gen.attempts,gen.halted::text[],clock_timestamp()+interval '1 hour' FROM report_jobs,
+      (VALUES ($3,'bullets','pending','extensionReadFailed',2,'{}'),($4,'bullets','pending','extensionFailed',1,'{v1}'),($5,'ai','failed','rewriteLimit',0,'{}')) AS gen(id,method,state,reason,attempts,halted) WHERE report_jobs.id=$2`,
     [month + "-20", ids[0], ...Array.from({ length: 3 }, () => crypto.randomUUID())]);
     await open(month + "-20");
     await page.getByText(/^待っています：報告書の拡張機能が素材を読み取れません。\d+:\d+ごろに再試行します$/).waitFor();
-    await page.getByText("作成に失敗しました：報告書の拡張機能が正しく動きません。", { exact: false }).waitFor();
+    await page.getByText(/^止まっています：報告書の拡張機能が正しく動きません。.*拡張機能を更新すると再開します$/).waitFor();
     await page.getByText("10回で止めました", { exact: false }).waitFor();
     await shot("report-reasons");
     await button("今の内容で作り直す").press("Enter");
     await f.until(async () => (await f.jobs(clientA, month + "-20")).filter(job => job.generation?.progress === "waiting").length, count => count === 1);
     await page.getByText("端末を待っています").waitFor();
-    await f.pool.query(`INSERT INTO report_automatic_periods (scope,client_id,extension_id,period,attempts,reason) SELECT scope,client_id,extension_id,$1,1,'serverUnavailable' FROM report_jobs WHERE id=$2`, [month + "-21", ids[0]]);
+    await f.pool.query(`INSERT INTO report_jobs (scope,client_id,extension_id,period,id,setting_version,state,planned_at,attempts,reason) SELECT scope,client_id,extension_id,$1,gen_random_uuid(),setting_version,'planned',now(),1,'serverUnavailable' FROM report_jobs WHERE id=$2`, [month + "-21", ids[0]]);
     await open(month + "-20");
     await button("自動作成と文章を作る端末").press("Enter");
     await page.getByText("自動作成を始められない期間があります：サーバーの処理が途中で止まりました", { exact: false }).waitFor();

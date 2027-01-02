@@ -749,6 +749,7 @@ paths:
             examples:
               saveTexts: { externalValue: ./examples/reports/save-texts.json }
               save: { externalValue: ./examples/reports/save.json }
+              saveTime: { externalValue: ./examples/reports/save-time.json }
               approve: { externalValue: ./examples/reports/approve.json }
       responses:
         '204': { description: 保存または承認が完了。履歴を再取得する。 }
