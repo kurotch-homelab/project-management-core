@@ -127,8 +127,12 @@ paths:
             schema:
               $ref: './sync-v2.schema.json#/$defs/Status'
       responses:
-        '204':
-          description: 保存した
+        '200':
+          description: 保存した。応答は、保存中のイベントがあればその完了後の連続受領位置
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/StatusReceipt'
         '400':
           description: 形式の不正
           content:

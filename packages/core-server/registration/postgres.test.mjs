@@ -301,3 +301,115 @@ test("a confirmation ends when the workspace, its project or the sharing of the 
   assert.equal((await confirm(alone)).status, 409);
   assert.equal(f.calls.length, 0);
 });
+
+test("nothing that makes up a candidate changes between its last check and its reservation", { timeout: 60_000 }, async t => {
+  const f = await registrationFixture(t);
+  f.restart(true);
+  await f.login();
+  const json = async (...request) => (await f.request(...request)).json();
+  const sha = text => createHash("sha256").update(text).digest("hex");
+  const secret = () => randomUUID().replaceAll("-", "") + "-example-03";
+  const pair = async deviceId => (await json("/v1/devices/pairings", "POST", deviceId ? { deviceId } : {})).code;
+  const register = (code, credential) => f.request("/v1/device-registrations", "POST",
+    { protocolVersion: 2, code, credentialSha256: sha(credential), name: "作業用PC", platform: "windows" });
+  const at = time => `2025-12-24T${time}Z`;
+  async function add() {
+    const device = { credential: secret(), position: 0 };
+    device.id = (await (await register(await pair(), device.credential)).json()).deviceId;
+    device.send = (workspace, start, end) => f.request("/v1/device-events", "POST", { protocolVersion: 2, deviceId: device.id,
+      events: [{ eventId: "interval-" + ++device.position, position: device.position, workspace, start: at(start), end: at(end) }] },
+      { Authorization: "Bearer " + device.credential });
+    return device;
+  }
+  const [main, second, third] = [await add(), await add(), await add()];
+  for (const [device, ...event] of [[main, "site-a", "01:02:00", "02:00:00"], [main, "site-a", "05:02:00", "06:00:00"],
+    [second, "site-b", "01:20:00", "01:40:00"], [second, "site-b", "05:20:00", "05:40:00"], [third, "site-c", "08:00:00", "08:10:00"]]) {
+    assert.equal((await device.send(...event)).status, 200);
+  }
+  const choose = (workspace, project, version) => f.request("/v1/workspaces", "PUT", { workspace, projectId: project, excluded: false, version });
+  assert.equal((await choose("site-a", projectId, 0)).status, 200);
+  const expire = () => f.pool.query("UPDATE sync_devices SET expires_at = now() WHERE device_id = $1", [second.id]);
+  await expire();
+  const active = async () => (await f.pool.query("SELECT expires_at > now() AS active FROM sync_devices WHERE device_id = $1", [second.id])).rows[0].active;
+  const hour = (start, end) => ({ period: "today", start: at(start), end: at(end) });
+  const confirm = async target => {
+    const { options } = await json(f.root + "/review?" + new URLSearchParams(target));
+    return () => f.post({ ...target, confirmation: options.find(option => option.id === projectId).confirmation });
+  };
+  const waiting = async (kind, count) => {
+    for (let tries = 0; ; tries++) {
+      const { rows } = await f.pool.query(`SELECT 1 FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = $1`, [kind]);
+      if (rows.length === count) return;
+      assert.ok(tries < 150, `${rows.length} of ${count} requests wait for ${kind}`);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+  const gate = await f.pool.connect();
+  // A failed step must not leave the lock to the end of the test.
+  const held = async (lock, steps) => {
+    await gate.query("BEGIN");
+    try {
+      await gate.query(...lock);
+      await steps();
+    } finally {
+      await gate.query("COMMIT");
+    }
+  };
+  let requests;
+
+  // The confirmation has passed its last check and waits to write the reservation. Every change queues behind it.
+  const first = await confirm(hour("01:00:00", "02:00:00"));
+  const code = await pair(second.id);
+  second.credential = secret();
+  let confirmed, late;
+  try {
+    await held(["LOCK TABLE candidate_registrations IN SHARE MODE"], async () => {
+      confirmed = first();
+      await waiting("relation", 1);
+      requests = [register(code, second.credential), choose("site-a", null, 1), main.send("site-d", "01:10:00", "01:50:00"),
+        f.request(`/v1/devices/${third.id}/revoke`, "POST", {})];
+      await waiting("advisory", requests.length);
+      assert.equal(await active(), false);
+      assert.equal(f.calls.length, 0);
+    });
+    assert.equal((await confirmed).status, 200);
+    assert.deepEqual((await Promise.all(requests)).map(response => response.status), [201, 200, 200, 204]);
+    assert.deepEqual(f.calls.map(({ start, end, projectId }) => [start, end, projectId]), [[at("01:00:00"), at("02:00:00"), projectId]]);
+
+    // The other way round, a reconnection which holds the lock is seen by the confirmation behind it.
+    assert.equal((await choose("site-a", projectId, 2)).status, 200);
+    await expire();
+    late = await confirm(hour("05:00:00", "06:00:00"));
+    const again = await pair(second.id);
+    second.credential = secret();
+    await held(["SELECT 1 FROM sync_devices WHERE device_id = $1 FOR UPDATE", [second.id]], async () => {
+      requests = [register(again, second.credential)];
+      await waiting("transactionid", 1);
+      requests.push(late());
+      await waiting("advisory", 1);
+    });
+    assert.deepEqual([...(await Promise.all(requests)).map(response => response.status), f.calls.length], [201, 409, 1]);
+  } finally {
+    gate.release();
+  }
+
+  // All of them at once, in many orders. A deadlock would end one of them with 503.
+  let version = 3;
+  const reconnect = async () => {
+    for (let i = 0; i < 6; i++) {
+      second.credential = secret();
+      const response = await register(await pair(second.id), second.credential);
+      assert.equal(response.status, 201);
+    }
+  };
+  const repeat = async (times, action) => {
+    for (let i = 0; i < times; i++) {
+      const response = await action(i);
+      assert.ok(response.status < 500, `${action} answered ${response.status}`);
+    }
+  };
+  await Promise.all([reconnect(), repeat(25, i => main.send("site-e", "03:00:00", `03:${10 + i}:00`)), repeat(12, () => choose("site-a", projectId, version++)),
+    repeat(12, () => f.request(`/v1/devices/${third.id}/revoke`, "POST", {})), repeat(8, async () => (await confirm(hour("03:00:00", "03:10:00")).catch(() => late))()),
+    repeat(8, () => late())]);
+});

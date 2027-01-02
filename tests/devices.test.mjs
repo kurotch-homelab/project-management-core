@@ -21,7 +21,7 @@ async function devicesFixture(t, width, scheme) {
   const post = async (path, data, token) => {
     const response = await fetch(origin + path, { method: "POST", body: JSON.stringify(data),
       headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) } });
-    return { status: response.status, body: response.status === 204 ? null : await response.json() };
+    return { status: response.status, body: await response.json() };
   };
   async function register(code, name, platform = "windows", credential = randomBytes(32).toString("base64url")) {
     const { status, body } = await post("/v1/device-registrations", { protocolVersion: 2, code, credentialSha256: sha(credential), name, platform });
@@ -78,7 +78,7 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
     await page.getByText("自宅のPCを登録しました。").waitFor();
     await adding.waitFor({ state: "detached" });
     assert.ok(await focused(add));
-    assert.equal((await device.status("0.9.0", 1234)).status, 204);
+    assert.deepEqual(await device.status("0.9.0", 1234), { status: 200, body: { protocolVersion: 2, receivedThrough: 0 } });
     await page.reload();
     const card = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /を再接続$/ }) });
     for (const text of ["自宅のPC", "通信中", "1,234件", "0.9.0", "Windows（端末 1）"]) await card.getByText(text, { exact: true }).waitFor();
@@ -117,7 +117,7 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
     await revoking.getByText("受け取った記録も、未登録時間の計算から外れます。登録済みの時間は変わりません。").waitFor();
     await revoking.getByRole("button", { name: "やめる" }).press("Enter");
     await revoking.waitFor({ state: "detached" });
-    assert.equal((await again.status("0.9.0", 0)).status, 204);
+    assert.equal((await again.status("0.9.0", 0)).status, 200);
     await revoke.press("Enter");
     await revoking.getByRole("button", { name: "取り消す", exact: true }).press("Enter");
     await page.getByText("机のPCを取り消しました。").waitFor();

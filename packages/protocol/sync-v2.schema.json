@@ -105,6 +105,16 @@
         "pending": {"$ref": "./sync.schema.json#/$defs/Position"}
       }
     },
+    "StatusReceipt": {
+      "description": "この端末で先頭から連続して保存した位置",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "receivedThrough"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "receivedThrough": {"$ref": "./sync.schema.json#/$defs/Position"}
+      }
+    },
     "InvalidRequest": {
       "type": "object",
       "additionalProperties": false,
