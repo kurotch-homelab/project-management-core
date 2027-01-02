@@ -828,7 +828,7 @@ paths:
         - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 9999999, default: 0 } }
       responses:
         '200':
-          description: 日付順の素材。消去済みの素材は text が null。
+          description: 今もこの取引先に属する素材を日付順に返す。消去済みは text が null。外れた素材は hidden の件数だけ。
           content:
             application/json:
               schema: { $ref: './report-generation.schema.json#/$defs/Evidence' }

@@ -123,6 +123,7 @@
     "reports/sections",
     "reports/selection",
     "reports/settings-routes",
+    "reports/standing",
     "solidtime/index",
     "src/index",
     "summary/demo",
