@@ -96,7 +96,7 @@ test("a text in parts reaches the extension per project, or not at all", async (
     (given: { projects: readonly { seconds: number }[] }) => { (given.projects[0] as { seconds: number }).seconds = 9; return "書き換え"; }]) assert.equal(finish(run), null);
   const label = "<!-- project-id 2026-01-01=120 -->";
   assert.equal(extractReport("<REPORT>前 " + label + " 後</REPORT>", 100), "前 ＜!-- project-id 2026-01-01=120 --> 後");
-  assert.equal(extractReport("<REPORT>\x60" + label + "\x60</REPORT>", 100), "\x60" + label.replace("<","＜") + "\x60");
+  assert.equal(extractReport("<REPORT>\x60" + label + "\x60</REPORT>", 100), "\x60＜!-- project-id 2026-01-01=120 -->\x60");
 });
 
 test("a report begins and ends once, with nothing around it", () => {
