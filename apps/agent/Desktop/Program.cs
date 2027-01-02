@@ -16,9 +16,10 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (OperatingSystem.IsWindows()) Velopack.VelopackApp.Build().Run();
+        if (args is [OwnedProcess.HostArgument]) return OwnedProcess.Serve(ReportCli.ProbeCommand).GetAwaiter().GetResult();
         if (args is ["--report-host", "claude" or "codex", var model])
             return ReportCommand.Host(args[1], model).GetAwaiter().GetResult();
+        if (OperatingSystem.IsWindows()) ConfigureInstaller(UserDataRemoval.Uninstall).Run();
 #if AGENT_FIXTURE
         if(args is ["--draft-fixture"]){
             if(!ReportProcessGroup.StartHost())return 19;
@@ -41,11 +42,11 @@ internal static class Program
             Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
     }
 
-    internal static FileStream AcquireLease(string folder)
-    {
-        Directory.CreateDirectory(folder);
-        return new FileStream(Path.Combine(folder, "resident.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-    }
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static Velopack.VelopackApp ConfigureInstaller(Action uninstall) =>
+        Velopack.VelopackApp.Build().OnBeforeUninstallFastCallback(_ => uninstall());
+
+    internal static FileStream AcquireLease(string folder) => AgentStorage.Lock(folder);
 
     internal static HttpClient LocalClient(Uri endpoint) => new(new HttpClientHandler
     {

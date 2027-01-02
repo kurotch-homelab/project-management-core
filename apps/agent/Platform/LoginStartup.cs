@@ -22,8 +22,8 @@ internal interface IStartupEntries
 
 public sealed class LoginStartup : ILoginModeStartup
 {
-    private const string Primary = "org.projectmanagement.agent";
-    private const string LegacyDemo = Primary + ".demo";
+    private const string Primary = AgentStorage.LoginId;
+    private const string LegacyDemo = AgentStorage.DemoLoginId;
     private readonly string executable;
     private readonly bool demo, windows;
     private readonly IStartupEntries entries;
@@ -31,9 +31,30 @@ public sealed class LoginStartup : ILoginModeStartup
     internal LoginStartup(string executable, bool demo, bool windows, IStartupEntries entries) =>
         (this.executable, this.demo, this.windows, this.entries) = (executable, demo, windows, entries);
 
-    public static LoginStartup Create(string executable, bool demo) => OperatingSystem.IsWindows()
-        ? new(executable, demo, true, new RunEntries()) : OperatingSystem.IsMacOS()
-        ? new(executable, demo, false, new LaunchAgents()) : throw new PlatformNotSupportedException();
+    public static ILoginModeStartup Create(string executable, bool demo)
+    {
+        if (OperatingSystem.IsWindows()) return new LoginStartup(executable, demo, true, new RunEntries());
+        if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
+        var legacy = new LaunchAgents();
+        if (OperatingSystem.IsMacOSVersionAtLeast(13))
+            return new MacLogin(demo, new MainAppService(), legacy, AgentStorage.Root);
+        return new LoginStartup(executable, demo, false, legacy);
+    }
+
+    public static bool IsLoginLaunch => OperatingSystem.IsMacOSVersionAtLeast(13) && MainAppService.LoginLaunch();
+
+    public static void RemoveAll()
+    {
+        IStartupEntries entries = OperatingSystem.IsWindows() ? new RunEntries() : new LaunchAgents();
+        try { if (OperatingSystem.IsMacOSVersionAtLeast(13)) new MainAppService().Set(false); }
+        finally { RemoveEntries(entries); }
+    }
+
+    internal static void RemoveEntries(IStartupEntries entries)
+    {
+        try { entries.Delete(Primary); }
+        finally { entries.Delete(LegacyDemo); }
+    }
 
     public ValueTask<LoginMode> GetModeAsync(CancellationToken token)
     {
@@ -100,31 +121,31 @@ public sealed class LoginStartup : ILoginModeStartup
     }
 
     [SupportedOSPlatform("windows")]
-    private sealed class RunEntries : IStartupEntries
+    internal sealed class RunEntries(string prefix = "") : IStartupEntries
     {
         private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public string? Read(string name)
         {
             using var key = Registry.CurrentUser.OpenSubKey(Run);
-            return key?.GetValue(name) switch { null => null, string value => value, _ => "" };
+            return key?.GetValue(prefix + name) switch { null => null, string value => value, _ => "" };
         }
         public void Write(string name, string value)
         {
             using var key = Registry.CurrentUser.CreateSubKey(Run);
-            key.SetValue(name, value, RegistryValueKind.String);
+            key.SetValue(prefix + name, value, RegistryValueKind.String);
         }
         public void Delete(string name)
         {
             using var key = Registry.CurrentUser.OpenSubKey(Run, writable: true);
-            key?.DeleteValue(name, throwOnMissingValue: false);
+            key?.DeleteValue(prefix + name, throwOnMissingValue: false);
         }
     }
 
-    private sealed class LaunchAgents : IStartupEntries
+    internal sealed class LaunchAgents(string prefix = "") : IStartupEntries
     {
         private readonly string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             "Library", "LaunchAgents");
-        private string FileName(string name) => Path.Combine(directory, name + ".plist");
+        private string FileName(string name) => Path.Combine(directory, prefix + name + ".plist");
         public string? Read(string name)
         {
             try { return File.ReadAllText(FileName(name)); }
@@ -139,6 +160,6 @@ public sealed class LoginStartup : ILoginModeStartup
             try { File.WriteAllText(temp, value); File.Move(temp, target, overwrite: true); }
             finally { File.Delete(temp); }
         }
-        public void Delete(string name) => File.Delete(FileName(name));
+        public void Delete(string name) { if (Directory.Exists(directory)) { File.Delete(FileName(name)); File.Delete(FileName(name) + ".new"); } }
     }
 }

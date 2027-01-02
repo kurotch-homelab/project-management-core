@@ -68,7 +68,7 @@ internal sealed class DeviceWindow : Window
     readonly ComboBox preference = new() { ItemsSource = new[] { Label("claude"), Label("codex") }, SelectedIndex = 0 };
     IReadOnlyList<CliState> providers = [];
     int stage, page;
-    bool ready;
+    bool ready, missingCredential;
     string Preferred => preference.SelectedIndex == 1 ? "codex" : "claude";
     IReadOnlyList<IReportWriter> Writers => ReportCli.Writers(providers, Preferred, model.Text?.Trim() ?? "");
     static string RedactionGuide(string heading) {
@@ -82,7 +82,7 @@ internal sealed class DeviceWindow : Window
     void LayoutSteps(int active)
     {
         stage = active; if (!ready) return;
-        bool registered = profile?.Get("device") is { Length: > 0 };
+        bool registered = !missingCredential && profile?.Get("device") is { Length: > 0 };
         string[] titles = ["端末を登録", "読むログ", Label("workspaces"), "文章生成・同期"];
         string[] done = ["登録済み・"+(profile?.Get("name") is {Length:>0} n?n:"作業端末"),
             string.Join("・",new[]{(Label("claude"),claude.IsChecked),(Label("codex"),codex.IsChecked)}.Where(x=>x.Item2==true).Select(x=>x.Item1)),
@@ -102,7 +102,7 @@ internal sealed class DeviceWindow : Window
     public static string Metadata(string key) => typeof(DeviceWindow).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .FirstOrDefault(a => a.Key == key)?.Value ?? "";
     static string Version => DeviceProfile.Version;
-    public DeviceWindow(string folder, ILoginModeStartup? loginStartup = null, Func<CancellationToken, Task<CliState[]>>? providerProbe = null, HttpMessageHandler? transport = null, ProjectManagement.Agent.Contracts.IDeviceCredentialStore? credentials = null, TimeProvider? clock = null, Func<string, string>? sourceRoot = null)
+    public DeviceWindow(string folder, ILoginModeStartup? loginStartup = null, Func<CancellationToken, Task<CliState[]>>? providerProbe = null, HttpMessageHandler? transport = null, ProjectManagement.Agent.Contracts.IDeviceCredentialStore? credentials = null, TimeProvider? clock = null, Func<string, string>? sourceRoot = null, Func<Task>? removeLocal = null)
     {
         probe = providerProbe ?? ReportCli.Probe; time = clock ?? TimeProvider.System; logRoot = sourceRoot ?? ActivityCollector.Root;
         http = new HttpClient(transport ?? new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
@@ -160,6 +160,7 @@ internal sealed class DeviceWindow : Window
             catch(Exception e) when(e is HttpRequestException or OperationCanceledException) {
                 Explain(originError,"登録できませんでした。接続先と通信状態を確認し、もう一度「登録・再接続」を押してください。");return;
             }
+            missingCredential = false;
             lastSuccess=profile!.Get("lastSync");timeState=profile.Get("timeState");edits.Clear();displayedPlaces="";
             code.Text = ""; File.WriteAllText(saved, selected.AbsoluteUri); heartbeat = retry = default;
             profile!.Set("name", name.Text?.Trim() ?? "作業端末"); SetStatus("登録済み"); LayoutSteps(1); await Cycle();
@@ -248,8 +249,9 @@ internal sealed class DeviceWindow : Window
         content.Children.Add(login); content.Children.Add(new TextBlock { Text = Label("version") + " " + Version });
         if (updates != null) {content.Children.Add(Button("更新を確認・適用", async () => {await updates.Apply(stop.Token);Explain(updateResult,updates.Label); }));content.Children.Add(updateResult);}
         ready = true; LayoutSteps(profile?.Get("device") is not { Length: > 0 } ? 0 : profile.Get("since") == "" ? 1 : profile.Get("placesReviewed") == "" ? 2 : 3);
+        if (removeLocal != null) outer.Children.Add(new RemovalPrompt(removeLocal));
         Content = new ScrollViewer { Content = outer };
-        if (stage == 3) Opened += async (_, _) => await Act(ShowProviders);
+        Opened += async (_, _) => { if (stage == 3) await Act(ShowProviders); };
         Closing += (_, e) => { if (!closing) { e.Cancel = true; Hide(); } };
         KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Escape) { e.Handled = true; Hide(); } };
         timer.Tick += async (_, _) => await Tick(); timer.Start();
@@ -260,6 +262,23 @@ internal sealed class DeviceWindow : Window
         Refresh();
         if (profile?.Get("device") is { Length: > 0 }) SetStatus(profile.Get("expired") == "1" ? CredentialMessage(profile.Get("credentialReason")) : timeState.Length>0?timeState:"サーバーとの接続は未確認です。");
     }
+    internal async Task CheckStoredRegistration()
+    {
+        if (profile == null || profile.Get("device") == "") return;
+        var account = profile.Get("vault");
+        try { if (account.Length > 0 && await vault.ReadAsync(account, stop.Token) != null) return; }
+        catch (IOException)
+        {
+            missingCredential = true;
+            SetStatus("資格情報を読み取れません。OS の保管先のロックを解除して再起動するか、登録し直してください。");
+            LayoutSteps(0); return;
+        }
+        missingCredential = true;
+        profile.Set("expired", "1"); profile.Set("credentialReason", "");
+        SetStatus("このPCに資格情報がありません。Web の「端末」でコードを発行し、登録し直してください。");
+        LayoutSteps(0);
+    }
+
     internal Task GenerationTick() => Act(async () =>
         {
             if (!currentJob.IsCompleted || profile == null || profile.Get("device") == "" || profile.Get("expired") == "1" || profile.Get("generation") != "on") return;
@@ -349,6 +368,7 @@ internal sealed class DeviceWindow : Window
             try { await updates.Check(token); } catch (HttpRequestException) { }
         }
         if (profile == null || profile.Get("device") == "") { SetStatus("未登録"); return; }
+        if (missingCredential) return;
         SetStatus("同期中"); var now = time.GetUtcNow();
         if (now - lastTick > TimeSpan.FromSeconds(75) && retry != DateTimeOffset.MaxValue && profile.Get("reconcile") == "") retry = default; lastTick = now;
         long from = new DateTimeOffset(DateTime.ParseExact(profile.Get("since") is { Length: > 0 } s ? s : DateTime.Today.ToString("yyyy-MM-01", System.Globalization.CultureInfo.InvariantCulture),

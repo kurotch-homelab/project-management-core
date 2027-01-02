@@ -230,7 +230,7 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
                             if (S(e, "type") is "session_meta" or "turn_context") cwd = S(p, "cwd");
                         }
                         if (sid != "") session = DeviceProfile.Hash(sid);
-                        if (cwd != "") place = collector.Place(cwd);
+                        if (cwd != "") place = collector.Place(cwd, token);
                         if (session is "" or "subagent" || !labels.TryGetValue(place, out var label) || !DateTimeOffset.TryParse(S(e, "timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at)
                             || at.ToUnixTimeSeconds() < from || at.ToUnixTimeSeconds() > now) continue;
                         var item = Extract(source, e);
@@ -302,17 +302,9 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
         for (var dir = new DirectoryInfo(cwd); dir != null; dir = dir.Parent) if (Path.Exists(Path.Combine(dir.FullName, ".git"))) return true;
         return false;
     }
-    static async Task<string> Git(string cwd, string[] args, CancellationToken token)
+    internal static async Task<string> Git(string cwd, string[] args, CancellationToken token)
     {
-        var start = new ProcessStartInfo("git") { WorkingDirectory = cwd, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in args) start.ArgumentList.Add(a);
-        using var p = Process.Start(start) ?? throw new IOException();
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token); limit.CancelAfter(TimeSpan.FromSeconds(20));
-        try
-        {
-            var output = p.StandardOutput.ReadToEndAsync(limit.Token); var errors = p.StandardError.ReadToEndAsync(limit.Token);
-            await p.WaitForExitAsync(limit.Token); await errors; return p.ExitCode == 0 ? await output : "";
-        }
-        finally { if (!p.HasExited) p.Kill(true); }
+        var result = await OwnedProcess.RunTool("git", args, cwd, 20, 4_000_000, token);
+        return result.Exit == 0 ? result.Output : "";
     }
 }

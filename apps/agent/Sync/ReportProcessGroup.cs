@@ -10,7 +10,8 @@ public sealed class ReportProcessGroup : IDisposable
 {
     readonly Process host;
     SafeFileHandle? job;
-    bool disposed;
+    int disposed;
+    public static bool InHost { get; private set; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern SafeFileHandle CreateJobObjectW(nint attributes, nint name);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(SafeFileHandle job, int type, ref ExtendedLimits info, uint length);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
@@ -53,11 +54,11 @@ public sealed class ReportProcessGroup : IDisposable
             if (owner <= 1 || setpgid(0, 0) != 0) return false;
             _ = Task.Run(async () => { while (getppid() == owner) await Task.Delay(100); kill(-Environment.ProcessId, 9); });
         }
-        return Console.OpenStandardInput(1).ReadByte() == 1;
+        return InHost = Console.OpenStandardInput(1).ReadByte() == 1;
     }
     public void Dispose()
     {
-        if (disposed) return; disposed = true;
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         job?.Dispose();
         if (OperatingSystem.IsMacOS()) kill(-host.Id, 9);
         if (!host.HasExited) host.Kill(entireProcessTree: true);

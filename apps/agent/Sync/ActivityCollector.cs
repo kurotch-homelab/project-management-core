@@ -79,7 +79,7 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
                     {
                         caughtUp = false; break;
                     }
-                    try { Parse(source, doc.RootElement, ref place, from, now); }
+                    try { Parse(source, doc.RootElement, ref place, from, now, token); }
                     catch (WorkspaceUnavailable) { unresolved = true; caughtUp = false; place = ""; }
                 }
             }
@@ -120,12 +120,12 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
     public string DeferredMessage => resolved.ContainsValue(null) ? "Git で作業場所を確認できず、一部の記録を保留しています。Git をインストールし、所有者を確認したリポジトリだけを safe.directory に追加してください。" : "";
     internal void RetryWorkspaces() => checkedFolders.Clear();
     internal sealed class WorkspaceUnavailable : IOException { }
-    internal string Place(string cwd)
+    internal string Place(string cwd, CancellationToken token = default)
     {
         if (!Path.IsPathFullyQualified(cwd)) return "";
         if (!checkedFolders.Add(cwd) && resolved.TryGetValue(cwd, out var hit)) return hit ?? throw new WorkspaceUnavailable();
         var lookup = "folder-" + DeviceProfile.Hash(cwd);
-        var label = resolveForTest != null ? resolveForTest(cwd) : Directory.Exists(cwd) ? WorkspaceName(cwd) : null;
+        var label = resolveForTest != null ? resolveForTest(cwd) : Directory.Exists(cwd) ? WorkspaceName(cwd, token: token) : null;
         if (label == null) { if (!Directory.Exists(cwd)) return resolved[cwd] = profile.Get(lookup); resolved[cwd] = null; throw new WorkspaceUnavailable(); }
         label = SafeLabel(label);
         var k = DeviceProfile.Hash(label.Contains('/') ? "repo:" + label : "folder:" + FolderRoot(cwd));
@@ -160,22 +160,18 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
         catch (UnauthorizedAccessException) { }
         return alias;
     }
-    public static string? WorkspaceName(string cwd, string? sshConfig = null)
+    public static string? WorkspaceName(string cwd, string? sshConfig = null, CancellationToken token = default)
     {
         var dir = new DirectoryInfo(cwd);
         for (; dir != null; dir = dir.Parent)
         {
             if (!Path.Exists(Path.Combine(dir.FullName, ".git"))) continue;
-            var start = new ProcessStartInfo("git") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = dir.FullName };
-            foreach (var arg in new[] { "config", "--local", "--get", "remote.origin.url" }) start.ArgumentList.Add(arg);
             try
             {
-                using var p = Process.Start(start); if (p == null) return null;
-                var output = p.StandardOutput.ReadToEndAsync();
-                if (!p.WaitForExit(3000)) { p.Kill(true); return null; }
-                var remote = output.GetAwaiter().GetResult().Trim();
-                if (p.ExitCode == 1 && remote == "") return dir.Name;
-                if (p.ExitCode != 0) return null;
+                var result = OwnedProcess.RunTool("git", ["config", "--local", "--get", "remote.origin.url"], dir.FullName, 3, 32_000, token).GetAwaiter().GetResult();
+                var remote = result.Output.Trim();
+                if (result.Exit == 1 && remote == "") return dir.Name;
+                if (result.Exit != 0) return null;
                 if (!remote.Contains("://") && ScpOrigin.Match(remote) is { Success: true } scp && scp.Groups[1].Length > 1)
                     remote = "ssh://" + scp.Groups[1].Value + "/" + scp.Groups[2].Value;
                 if (!Uri.TryCreate(remote, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http" or "ssh") || uri.Host.Length == 0) return dir.Name;
@@ -186,7 +182,7 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
                 if (name.EndsWith(".git")) name = name[..^4];
                 return Valid(name) ? name : dir.Name;
             }
-            catch (System.ComponentModel.Win32Exception) { return null; }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException || e is OperationCanceledException && !token.IsCancellationRequested) { return null; }
         }
         var label = new DirectoryInfo(cwd).Name;
         return Valid(label) ? label : null;
@@ -198,13 +194,13 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
     }
     public static bool Valid(string s) => s.Length is > 0 and <= 200 && s.Trim() == s && !s.Any(char.IsControl)
         && !s.StartsWith('/') && !s.Contains('\\') && !s.Contains("://") && !(s.Length >= 2 && s[1] == ':');
-    void Parse(string source, JsonElement e, ref string place, long from, long now)
+    void Parse(string source, JsonElement e, ref string place, long from, long now, CancellationToken token)
     {
         if (e.ValueKind != JsonValueKind.Object) return;
         var kind = S(e, "type"); var cwd = S(e, "cwd");
         e.TryGetProperty("payload", out var payload);
         if (cwd == "" && kind is "session_meta" or "turn_context") cwd = S(payload, "cwd");
-        if (cwd != "") place = Place(cwd);
+        if (cwd != "") place = Place(cwd, token);
         if (place == "" || !DateTimeOffset.TryParse(S(e, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)) return;
         long t = at.ToUnixTimeSeconds(); if (t < from || t >= now) return;
         var uuid = S(e, "uuid");

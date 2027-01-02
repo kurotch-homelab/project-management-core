@@ -338,6 +338,40 @@ internal static partial class Program
             Check(events==handler.EventRequests && handler.AppVersion==DeviceProfile.Version,"No send after replacement until consent; real version sent");
         } finally {await window.Finish();dir.Delete(true);}
     }
+    static async Task ReinstallWalk()
+    {
+        foreach (bool hasProfile in new[] { false, true })
+        {
+            var root = Directory.CreateTempSubdirectory("agent-reinstall-");
+            var os = new FakePlatform(); var server = new SetupTransport(); int removals = 0;
+            var origin = new Uri("https://example.test");
+            if (hasProfile)
+            {
+                File.WriteAllText(Path.Combine(root.FullName, "origin"), origin.AbsoluteUri);
+                using var client = new HttpClient();
+                using var old = new DeviceProfile(root.FullName, origin, client, os);
+                old.Set("device", "missing-key"); old.Set("vault", "missing-account"); old.Set("placesReviewed", "1");
+            }
+            else await os.SaveAsync("orphan", "example", default);
+            var window = new DeviceWindow(root.FullName, os, _ => Task.FromResult(Array.Empty<CliState>()),
+                server, os, removeLocal: () => { removals++; return Task.CompletedTask; });
+            try
+            {
+                await window.CheckStoredRegistration(); window.Show();
+                IEnumerable<T> Visible<T>() where T : Control => window.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
+                void Click(string label) => Visible<Button>().Single(b => Equals(b.Content, label)).RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+                Visible<TextBox>().Single(t => t.Watermark == "https://…").Text = origin.AbsoluteUri;
+                Visible<TextBox>().Single(t => t.Watermark == "登録コード").Text = "123456789ABCDEFGHJKM";
+                Click("登録・再接続"); await Until(() => server.Registrations == 1 && Visible<CheckBox>().Any());
+                Click("この端末の登録と記録を消す"); Click("キャンセル");
+                Check(removals == 0, "Cancel keeps the registration");
+                Click("この端末の登録と記録を消す");
+                Check(Visible<TextBlock>().Any(t => t.Text?.Contains("Web の「端末」") == true), "Local erase explains server revocation");
+                Click("消して終了"); Check(removals == 1, "Explicit confirmation removes the local registration");
+            }
+            finally { await window.Finish(); root.Delete(true); }
+        }
+    }
     static async Task ReviewSetup()
     {
         var temp = Directory.CreateTempSubdirectory("agent-settings-review-");

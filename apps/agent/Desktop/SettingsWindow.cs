@@ -32,7 +32,7 @@ internal sealed class SettingsWindow : Window
     }
 
     internal SettingsWindow(Resident host, bool demo, Func<Task> quit,
-        Func<FilePickerOpenOptions, Task<IReadOnlyList<IStorageFile>>>? openPicker = null)
+        Func<FilePickerOpenOptions, Task<IReadOnlyList<IStorageFile>>>? openPicker = null, Func<Task>? removeLocal = null)
     {
         this.host = host;
         mode = demo ? LoginMode.Demo : LoginMode.Normal;
@@ -66,6 +66,7 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(login);
         panel.Children.Add(ActionButton("設定を閉じる", () => { Close(); return Task.CompletedTask; }));
         panel.Children.Add(ActionButton("終了", quit));
+        if (removeLocal != null) panel.Children.Add(new RemovalPrompt(removeLocal));
         Content = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Closing += (_, args) =>
         {
