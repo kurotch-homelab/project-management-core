@@ -1,0 +1,160 @@
+// Independent oracle for the text after an already recognized credential name.
+// Offsets are UTF-16 indices into a single normalized line.
+const pairs = new Map(Array.from("\"'\x60「『“‘（([{【〈《［｛〔«‹", (c, i) =>
+  [c, Array.from("\"'\x60」』”’）)]}】〉》］｝〕»›")[i]]));
+import {protectedText} from "./redaction-unicode.mjs";
+const japanese = {test: text => protectedText(text).length > 0};
+const assign = /^(?:!=|:=|=>|==|[=:：])/u;
+const alpha = /^[a-z]+$/i;
+const cut = /^[。．、，・]|^[.,;](?=\s)/u;
+const nameClose = /^["'\x60」』”）)\]}>*_~]*/u;
+const literal = /^(?:\d+(?:,\d{3})*(?:\.\d+)?|true|false|null|none)$/i;
+const mask = "[伏せ字]";
+
+function enclosure(line, at) {
+  const close = pairs.get(line[at]);
+  if (!close || !line[at + 1] || /\s/u.test(line[at + 1]) || japanese.test(String.fromCodePoint(line.codePointAt(at+1)))) return undefined;
+  return close;
+}
+
+function value(line, start, close) {
+  const closing = close && line.indexOf(close, start);
+  let text;
+  if (closing !== undefined && closing >= start && !japanese.test(line.slice(start, closing))) {
+    text = line.slice(start, closing);
+  } else {
+    text = (line.slice(start).match(/^[\x21-\x7e]+/u)?.[0] ?? "")
+      .split(/[<>"'\x60]/u)[0].replace(/[)\]}.,!?:;|*_~]+$/u, "");
+  }
+  return /[a-z0-9]/i.test(text) ? { start, end: start + text.length, text } : undefined;
+}
+
+function sequence(line, open, name) {
+  const spans=[];
+  let depth=1, start=open+1, pos=start;
+  function element(end) {
+    const raw=line.slice(start,end);
+    const key=raw.match(/^\s*(?:"[^"]*"|\x27[^\x27]*\x27|\x60[^\x60]*\x60)\s*[:=]\s*/u);
+    const leading=key?key[0].length:raw.length-raw.trimStart().length;
+    const text=raw.slice(leading);
+    if(!text) return;
+    const result=decision(name+"="+text,name.length,true);
+    for(const part of [result.span,result.extra].filter(Boolean)) {
+      const shift=start+leading-name.length-1;
+      spans.push({start:shift+part.start,end:shift+part.end});
+    }
+  }
+  let quote;
+  for(;pos<line.length;pos++) {
+    const c=line[pos];
+    if(japanese.test(String.fromCodePoint(line.codePointAt(pos)))) break;
+    if(quote) {if(c===quote) quote=undefined;continue;}
+    if(/["'\x60]/u.test(c)) {quote=c;continue;}
+    if(c==="[" || c==="{") {depth++;start=pos+1;continue;}
+    if(c==="," || c==="]" || c==="}") {
+      element(pos);
+      if(c!=="," && --depth===0) break;
+      start=pos+1;
+    }
+  }
+  if(depth>0) element(pos);
+  return {rule:"sequence",spans};
+}
+
+function decision(line, nameEnd, element=false) {
+  const suffix = line.slice(nameEnd).match(nameClose)[0];
+  let at = nameEnd + suffix.length, gap = suffix, close;
+  const tagName=/<(?:[\w.-]+:)?[\w.-]+$/u.test(line.slice(0,nameEnd));
+  const tagEnd=tagName ? line.indexOf(">",nameEnd) : -1;
+  if(tagEnd>=0){at=tagEnd+1;gap="=";}
+  const isLiteral=text=>/^(?:true|false|null|none)$/i.test(text) || literal.test(text) && (text.replace(/\D/g,"").length<=3 || /(?:^|[^\w])tokens?$/i.test(line.slice(0,nameEnd)));
+  if(element) {at=nameEnd+1;gap="=";close=enclosure(line,at);if(close) at++;}
+  while (!element && at < line.length) {
+    const rest = line.slice(at);
+    if(/[=:：]/.test(gap) && /^[\[{]/.test(rest)) return sequence(line,at,line.slice(0,nameEnd));
+    if (cut.test(rest) || (pairs.has(line[at]) && pairs.get(line[at]) === line[at+1])) return { rule:"boundary" };
+    const tag = rest.match(/^<\/?[a-z][^<>\n]*>/iu);
+    const particle = rest.match(/^(?:の値は|[はがをに]|is\b)/u);
+    if (!tag && !particle) {
+      close = enclosure(line, at);
+      if (close && !pairs.has(line[at+1])) { gap += line[at++]; break; }
+      if (/^[\p{L}\p{N}]/u.test(rest) || japanese.test(String.fromCodePoint(rest.codePointAt(0)))) break;
+    }
+    close=undefined;
+    const part = tag?.[0] ?? particle?.[0] ?? line[at];
+    gap += part; at += part.length;
+  }
+  const flag=/--[a-z][\w-]*$/i.test(line.slice(0,nameEnd));
+  if(flag && /^\s+-/u.test(line.slice(nameEnd))) return {rule:"no-value"};
+  if (!flag && !gap.trim()) return {rule:"space-only"};
+  const assigned = flag || /[=:：]/u.test(gap);
+  const candidate = value(line, at, close);
+  if (!candidate) return {rule:"no-value"};
+  const tail=candidate.end+(close && line[candidate.end]===close?1:0);
+  const scheme=/^(?:Basic|Bearer)$/i.test(candidate.text) || /(?:^|[^\w])authorization$/i.test(line.slice(0,nameEnd)) && alpha.test(candidate.text);
+  if(scheme) {
+    if(line[tail]!==" ") return {rule:"scheme"};
+    const rhs=tail+line.slice(tail).match(/^ +/)[0].length;
+    const delim=enclosure(line,rhs), cred=value(line,rhs+(delim?1:0),delim);
+    return {rule:"scheme",span:cred && !isLiteral(cred.text)?cred:undefined};
+  }
+  if (!close || alpha.test(candidate.text)) {
+    const type = close ? [line.slice(at,tail)+line.slice(tail).match(/^\s*/)[0]] : line.slice(at).match(/^([a-z]+)\s*/i);
+    const op = type && line.slice(at+type[0].length).match(assign);
+    if (op) {
+      const rhs = at+type[0].length+op[0].length;
+      const first = rhs + (line.slice(rhs).match(/^\s*/u))[0].length;
+      if(!element && /[\[{]/.test(line[first]??"")) return sequence(line,first,line.slice(0,nameEnd));
+      const delimiter = enclosure(line, first);
+      const second = value(line, first+(delimiter?1:0), delimiter);
+      if (second) {
+        if (/^[a-z]+={1,2}\s/i.test(line.slice(at))) {
+          const span={start:at,end:rhs,text:line.slice(at,rhs)};
+          const extra=alpha.test(second.text)||isLiteral(second.text)?undefined:second;
+          return {rule:extra?"padding-and-value":"padding",span,extra};
+        }
+        return isLiteral(second.text) ? {rule:"literal"} : {rule:"typed-value", span:second};
+      }
+    }
+  }
+  if (isLiteral(candidate.text)) return {rule:"literal"};
+  if (!assigned && alpha.test(candidate.text)) return {rule:"weak-word"};
+  return {rule:"value",span:candidate};
+}
+
+export function referenceExample(source, nameEnd) {
+  const symbols = [...source.matchAll(/\\["']|[\s\S]/g)];
+  const line=symbols.map(m=>m[0].at(-1)).join("");
+  const end=symbols.filter(m=>m.index<nameEnd).length;
+  const {rule,span,extra,spans:items=[]} = decision(line,end);
+  let expected=source;
+  const spans=[span,extra,...items].filter(Boolean);
+  if (/<(?:[\w.-]+:)?[\w.-]+$/u.test(line.slice(0,end))) {
+    const tag=line.slice(end,line.indexOf(">",end));
+    for(const attr of tag.matchAll(/(?:^|\s)(password|token|api[-_]key)(?=\s*=)/gi)) {
+      const field=decision(line,end+attr.index+attr[0].length);
+      spans.push(...[field.span,field.extra].filter(Boolean));
+    }
+  }
+  for (const part of spans.sort((a,b)=>b.start-a.start)) {
+    if(part) expected=expected.slice(0,symbols[part.start].index)+mask+expected.slice(symbols[part.end]?.index??source.length);
+  }
+  return {rule,expected};
+}
+
+// Independent argument oracle for the quote-position table.
+export function referenceArgument(source) {
+  const flag=source.includes("mysql -p")?"mysql -p":"curl -u app";
+  let at=source.indexOf(flag)+flag.length;
+  if(flag==="curl -u app" && source[at++]!==":") return source;
+  const pair=pairs.get(source[at]);
+  if(pair && (!source[at+1] || source[at+1]===pair || /\s/u.test(source[at+1]) || japanese.test(source[at+1]))) return source;
+  if(pair) at++;
+  const right=pair?source.indexOf(pair,at):-1;
+  const quoted=right>=0 && !japanese.test(source.slice(at,right));
+  const raw=quoted?source.slice(at,right):source.slice(at).match(/^[\x21-\x7e]*/)[0].split(/[<>"\x27\x60]/)[0];
+  const val=quoted?raw:raw.replace(/[)\]}|*_~]*[.,!?:;]?[)\]}|*_~]*$/u,"");
+  if(!val || /^\d+$/.test(val) && (flag==="curl -u app" || !quoted)) return source;
+  if(flag==="mysql -p" && (/[\\/]/.test(val) || /^\d+:\d+$/.test(val) || !quoted && (val.length<4 || /^[a-z]+$/i.test(val) && !/[.,!?:;]/.test(raw[val.length]??"")))) return source;
+  return source.slice(0,at)+mask+source.slice(at+val.length);
+}
