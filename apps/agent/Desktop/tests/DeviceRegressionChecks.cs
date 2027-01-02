@@ -190,7 +190,7 @@ internal static partial class Program
     }
     static async Task StopOrphan(string exe, string[] prefix)
     {
-        var channel = "report-tree-" + Guid.NewGuid().ToString("N");
+        var channel = "tree-" + Guid.NewGuid().ToString("N")[..12]; // A macOS socket path holds 104 characters.
         using var pipe = new System.IO.Pipes.NamedPipeServerStream(channel, System.IO.Pipes.PipeDirection.In, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var info = new System.Diagnostics.ProcessStartInfo(exe) { CreateNoWindow = true, UseShellExecute = false };

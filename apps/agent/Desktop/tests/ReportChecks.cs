@@ -10,7 +10,7 @@ internal static partial class Program
 {
     static async Task StopWriterTree(string executable, string[] prefix)
     {
-        var channel = "agent-test-" + Guid.NewGuid().ToString("N");
+        var channel = "test-" + Guid.NewGuid().ToString("N")[..12];
         using var pipe = new System.IO.Pipes.NamedPipeServerStream(channel, System.IO.Pipes.PipeDirection.In, 1,
             System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
