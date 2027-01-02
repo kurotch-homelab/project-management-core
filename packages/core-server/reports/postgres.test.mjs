@@ -82,7 +82,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   for (const job of [daily, again]) assert.deepEqual(job.original, { version: job.original.version, included: 1, excluded: 16, body: accepted[0] });
   assert.equal(inputs.length, 3);
   for (const input of inputs) {
-    assert.deepEqual(Object.keys(input).sort(), ["clientId","materials","period"]);
+    assert.deepEqual(Object.keys(input).sort(), ["clientId","materials","period","projects"]);
     assert.equal(input.clientId, clientId);
     assert.deepEqual(input.materials.map(m => m.text), input.period === day ? accepted.slice(0,1) : accepted);
     for (const material of input.materials) assert.deepEqual(Object.keys(material).sort(), ["end","projectId","start","text"]);
@@ -175,8 +175,9 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   const failed = crypto.randomUUID();
   assert.equal((await submit(day, failed, 3)).status, 202);
   let waits;
-  for (let n = 0; n < 100 && !waits?.postponed; n++) { [waits] = await jobs(day, "?id=" + failed); await delay(20); }
-  assert.deepEqual(waits, { id: failed, state: "pending", original: null, postponed: true });
+  for (let n = 0; n < 100 && !waits?.retry; n++) { [waits] = await jobs(day, "?id=" + failed); await delay(20); }
+  assert.match(waits.retry.at, /^\d{4}-.*Z$/);
+  assert.deepEqual(waits, { id: failed, state: "pending", original: null, retry: { reason: "extensionReadFailed", at: waits.retry.at } });
   assert.equal(inputs.length, observed);
   assert.equal(errors.mock.callCount(), 0);
   reports.read = read;

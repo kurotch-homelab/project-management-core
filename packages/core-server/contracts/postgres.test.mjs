@@ -4,7 +4,7 @@ import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { setTimeout } from "node:timers/promises";
-import { Pool } from "pg";
+import { createPool } from "../database/index.ts";
 import { createMonthlyContractStore, ContractStoreError } from "./index.ts";
 import ids from "../../../spec/v1/examples/contracts/id-boundaries.json" with { type: "json" };
 import update from "../../../spec/v1/examples/contracts/update.json" with { type: "json" };
@@ -73,11 +73,11 @@ test("monthly contracts in an isolated PostgreSQL cluster", async t => {
   let started = false;
   const stores = [];
   const storeFor = database => {
-    const store = createMonthlyContractStore(new Pool(config(database)));
+    const store = createMonthlyContractStore(createPool(config(database)));
     stores.push(store);
     return store;
   };
-  const admin = new Pool(config("contracts"));
+  const admin = createPool(config("contracts"));
   try {
     run("initdb", "-D", data, "-U", "fixture", "-A", "trust", "--no-locale", "-E", "UTF8");
     appendFileSync(data + "/postgresql.conf", `\nlisten_addresses = ''\nunix_socket_directories = '${dir}'\n`);

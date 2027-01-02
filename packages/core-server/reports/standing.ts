@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { extensionScopeKey } from "../extensions/registry.ts";
 import { timeline, type SavedHistory } from "../projects/history.ts";
 import { clientOnDate, indexMemberships } from "../projects/membership.ts";
@@ -30,6 +30,8 @@ export interface Basis {
   places: [string, string, string[]][];
   /** Every time entry that was described or counted, also in the daily reports. */
   records: EntryRef[];
+  /** The registered time that was shown: project, local day and seconds. */
+  hours: [string, string, number][];
   /** Every project that was named, with the local days. */
   work: [string, string[]][];
   /** The daily reports that were read. */
@@ -102,12 +104,42 @@ export function routed(basis: unknown, clientId: string, routing: Routing, month
     basis.work.every(([projectId, days]) => owns(projectId, days, clientId, routing));
 }
 
-/** The same, with every time entry as it is where it is kept. One that was moved, redated or deleted counts as gone. */
-export function holds(basis: unknown, clientId: string, routing: Routing, months: readonly string[], entries: Entries): basis is Basis {
-  return routed(basis, clientId, routing, months) && basis.records.every(([key, projectId, days]) => {
+/** Whether every time entry is still as it was used, where it is kept. One that was moved, redated or deleted counts as gone. */
+export function recordsStand(basis: Basis, entries: Entries) {
+  return basis.records.every(([key, projectId, days]) => {
     const now = entries.get(key);
     return now?.projectId === projectId && now.days.length === days.length && now.days.every((day, index) => day === days[index]);
   });
+}
+
+/** Both at once. */
+export function holds(basis: unknown, clientId: string, routing: Routing, months: readonly string[], entries: Entries): basis is Basis {
+  return routed(basis, clientId, routing, months) && recordsStand(basis, entries);
+}
+
+/** How a saved draft relates to its sources today. */
+export interface DraftStanding {
+  /** Assignments, memberships and exclusions. Unknown for drafts from before this was recorded. */
+  routing: BasisState;
+  /** Time entries and the registered time. Unavailable if they cannot be read now. */
+  time: BasisState | "unavailable";
+  /** Materials the owner has deleted since. */
+  deleted: number;
+}
+
+/** The materials of these drafts whose text the owner deleted. Expired ones are gone altogether and not among them. */
+export async function deletedMaterials(db: Pool | PoolClient, scope: string, refs: readonly MaterialRef[]) {
+  const { rows } = await db.query<{ id: string }>("SELECT id FROM public.report_materials WHERE scope=$1 AND id=ANY($2) AND text IS NULL", [scope, [...new Set(refs.map(([id]) => id))]]);
+  return new Set(rows.map(row => row.id));
+}
+
+/** For a saved draft, with everything read anew. `hours` counts the present time the same way as when it was written. */
+export async function draftStanding(db: PoolClient, scope: string, clientId: string, basis: unknown, routing: Routing,
+  now: { entries: Entries; hours(basis: Basis): readonly [string, string, number][] } | null): Promise<DraftStanding> {
+  if (!recorded(basis)) return { routing: "unknown", time: "unknown", deleted: 0 };
+  const same = now && recordsStand(basis, now.entries) && JSON.stringify(now.hours(basis)) === JSON.stringify(basis.hours);
+  return { routing: basisState(basis, clientId, routing), time: now ? same ? "current" : "changed" : "unavailable",
+    deleted: (await deletedMaterials(db, scope, [...basis.materials, ...basis.inherited])).size };
 }
 
 export interface Attempt {
@@ -162,7 +194,7 @@ export async function reportBasisState(db: PoolClient, period: readonly string[]
         FROM public.workspace_assignments WHERE ${ownedBy(["owner_issuer", "issuer"], ["owner_subject", "subject"], ...connection)}),'[]') AS assignments,
       coalesce((SELECT jsonb_agg(jsonb_build_object('projectId',project_id,'version',version,'changes',changes))
         FROM public.project_history WHERE ${ownedBy(...connection)}),'[]') AS histories
-    FROM (SELECT basis - 'materials' - 'inherited' - 'records' AS basis FROM public.report_jobs
+    FROM (SELECT basis - 'materials' - 'inherited' - 'records' - 'hours' AS basis FROM public.report_jobs
       WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND period=$4 AND id=$5) job`, [...period, jobId]);
   if (!job) throw new HTTPException(404);
   if (recorded(job.basis) && extensionScopeKey(job.basis.owner) !== scope) throw new Error("Report basis of another owner");

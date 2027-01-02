@@ -813,6 +813,30 @@ paths:
         '413': { description: 要求が大きすぎる }
         '415': { description: JSON が必要 }
         '503': { description: 読み取り元または保存先を利用できない }
+  /v1/reports/{clientId}/{extensionId}/{period}/{id}/standing:
+    parameters:
+      - { $ref: '#/components/parameters/ExtensionClient' }
+      - { $ref: '#/components/parameters/ExtensionId' }
+      - { $ref: '#/components/parameters/ReportPeriod' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/ExtensionView' }
+      - { $ref: '#/components/parameters/ReportSettingVersion' }
+    get:
+      operationId: getReportStanding
+      summary: 保存済みの下書きの元になったものが変わったかを、時間記録も読み直して調べる
+      responses:
+        '200':
+          description: 呼んだ時点の判定。本文は変えない。時間記録を読めないときも 200 で、time が unavailable になる。
+          content:
+            application/json:
+              schema: { $ref: './report-generation.schema.json#/$defs/Standing' }
+              examples: { sample: { externalValue: ./examples/reports/standing.json } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { description: 形式が不正 }
+        '403': { description: 利用許可が無効 }
+        '404': { description: 保存済みの下書きがない }
+        '409': { description: 表示した版から変わった }
+        '503': { description: 読み取り元または保存先を利用できない }
   /v1/reports/{clientId}/{extensionId}/{period}/{id}/materials:
     parameters:
       - { $ref: '#/components/parameters/ExtensionClient' }

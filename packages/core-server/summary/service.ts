@@ -141,11 +141,11 @@ function currentMonthWork(context: TimeContext, records: Records, today: string,
   const projects = records.projects.filter(p => !records.archivedProjectIds?.has(p.id) && (!clientIds || clientIds.has(p.clientId)));
   const result = forecastMonth({ month, today, historyFrom, projects, breakdown, absentDates: [],
     unavailableClientIds: records.unavailableClientIds?.filter(id => !clientIds || clientIds.has(id)) });
-  const projectForecasts = new Map<string, { projectId: string; forecast: MonthlyTotals["forecast"] }[]>();
+  const projectForecasts = new Map<string, { projectId: string; forecast: MonthlyTotals["forecast"]; historyDays?: number }[]>();
   for (const row of result.projects) {
     if (row.clientId === null || row.projectId === null) continue;
     const list = projectForecasts.get(row.clientId) ?? [];
-    list.push({ projectId: row.projectId, forecast: row.forecast });
+    list.push(row as typeof row & { projectId: string });
     projectForecasts.set(row.clientId, list);
   }
   const nextMonth = day.with({ day: 1 }).add({ months: 1 }).toString();
@@ -192,7 +192,7 @@ export async function monthlyContracts(sources: SummarySources, store: ContractS
     return {
       clientName, contract, actual: work,
       ...evaluateMonthlyContract(contract, { ...key, actualSeconds: work.seconds, forecast }),
-      ...(projects && { projectForecasts: projects.map(({ projectId, forecast: f }) => ({ projectId, ...f })) }),
+      ...(projects && { projectForecasts: projects.map(({ projectId, forecast: f, historyDays }) => ({ projectId, ...f, ...(historyDays !== undefined && { historyDays }) })) }),
       ...(trend?.sample && trend.eligibleClients.has(clientId) && forecast.status === "available" && { forecastSample: trend.sample }),
     };
   }));

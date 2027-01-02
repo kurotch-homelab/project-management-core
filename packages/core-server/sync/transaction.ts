@@ -1,17 +1,7 @@
 import type { Pool, PoolClient } from "pg";
+import { transaction as run } from "../database/index.ts";
 
 /** Commits what `work` wrote, unless it returns undefined or throws. */
-export async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T | undefined>): Promise<T | undefined> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const result = await work(client);
-    await client.query(result === undefined ? "ROLLBACK" : "COMMIT");
-    return result;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
+export function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T | undefined>): Promise<T | undefined> {
+  return run(pool, work, { keep: result => result !== undefined });
 }

@@ -144,6 +144,7 @@ export function forecastMonth(input: ForecastInput) {
     }
   }
   const sampledProjects = new Set<string>();
+  const unassignedFrom = new Map<string, number>();
   for (const row of input.breakdown ?? []) {
     if (unavailableClients.has(row.clientId)) continue;
     const day = calendarDay(row.date);
@@ -153,6 +154,7 @@ export function forecastMonth(input: ForecastInput) {
     if (day >= monthStart && day < monthEnd) projectFor(row.clientId, row.projectId).actual += amount;
     if (row.projectId === null || day < sampleStart) continue;
     if (day < today && amount > 0n) sampledProjects.add(row.projectId);
+    if (row.clientId === null && amount > 0n) unassignedFrom.set(row.projectId, Math.min(day, unassignedFrom.get(row.projectId) ?? day));
     const project = row.clientId === null ? current.get(row.projectId) : byId.get(JSON.stringify([row.clientId, row.projectId]));
     if (!project || (row.clientId === null && !project.periods.some(p => day < p.start && p.start <= today && today < p.end))) continue;
     if (day === today) project.todayActual += amount;
@@ -161,12 +163,31 @@ export function forecastMonth(input: ForecastInput) {
     }
   }
 
+  // Days of the window that can tell about the pace of a project at this client. Those of another client cannot, and
+  // unassigned ones only from the first recorded work, because before it the project may not have existed.
+  const sampleDays = today - sampleStart;
+  function historyDays({ clientId, projectId, periods }: Project) {
+    const all = input.projects.filter(row => row.id === projectId).map(row => ({ clientId: row.clientId, start: calendarDay(row.from),
+      end: row.untilExclusive === null ? Infinity : calendarDay(row.untilExclusive) }));
+    const first = unassignedFrom.get(projectId!) ?? Infinity;
+    const inherits = periods.find(p => p.start <= today && today < p.end)?.start ?? -Infinity;
+    let days = 0;
+    for (let day = sampleStart; day < today; day++) {
+      const holders = all.filter(p => p.start <= day && day < p.end);
+      const own = holders.length === 1 && holders[0].clientId === clientId;
+      if (own || (holders.length !== 1 && day >= first && day < inherits)) days++;
+    }
+    return days;
+  }
+  const shortHistory = new Map<Project, number>();
+
   const projects = [...byId.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row]) => row);
   for (const project of projects) {
     const excluded = project.projectId !== null && sampledProjects.has(project.projectId) &&
       project.observed.every(value => value === 0n);
     for (let day = today; day < monthEnd; day++) {
       if (absent.has(day) || !project.periods.some(p => p.start <= day && day < p.end)) continue;
+      if (complete && divisor > 0n && !shortHistory.has(project) && project.projectId !== null) shortHistory.set(project, historyDays(project));
       if (!complete || divisor === 0n || excluded) {
         project.excludedHistory = complete && excluded;
         project.remaining = null;
@@ -201,8 +222,11 @@ export function forecastMonth(input: ForecastInput) {
     clients: [...byClient].map(([clientId, rows]) => ({
       clientId, month: input.month, ...clientBalance(clientId, rows),
     })),
-    projects: projects.map(row => ({
-      clientId: row.clientId, projectId: row.projectId, ...clientBalance(row.clientId, [row]),
-    })),
+    projects: projects.map(row => {
+      const result = clientBalance(row.clientId, [row]), days = shortHistory.get(row);
+      return { clientId: row.clientId, projectId: row.projectId, ...result,
+        // The pace of a project that came to the client within the window is taken from fewer days than it is divided by.
+        ...(days !== undefined && days < sampleDays && result.forecast.status === "available" && { historyDays: days }) };
+    }),
   };
 }

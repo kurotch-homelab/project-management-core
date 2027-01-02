@@ -297,7 +297,7 @@ assert.equal(ajv.validate("report-request.schema.json", {...read("examples/repor
 const generated = example("reports", "generation", "report-history");
 assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), method: "ai"}), true);
 assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), method: "other"}), false);
-const generationExamples = [["Evidence", "evidence"], ["Settings", "settings"], ["AutomaticUpdate", "automatic-update"], ["ProviderUpdate", "provider-update"],
+const generationExamples = [["Evidence", "evidence"], ["Standing", "standing"], ["Settings", "settings"], ["AutomaticUpdate", "automatic-update"], ["ProviderUpdate", "provider-update"],
   ["Action", "action"], ["Workspaces", "material-workspaces"], ["Deletion", "material-deletion"], ["Deleted", "material-deleted"]];
 for (const [name, file] of generationExamples) {
   const value = read(`examples/reports/${file}.json`);

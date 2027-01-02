@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import { at, clientA, clientB, day, extensionId, generationFixture, material, month, projectA, report } from "../test/generation-fixture.mjs";
+import { at, clientA, clientB, day, extensionId, generationFixture, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
 const settle = pool => pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'");
 
@@ -149,4 +149,33 @@ test("the first day starts nothing from before, and no day starts more than the 
   assert.equal((await periods()).length, 4);
   await f.pool.query("UPDATE report_generators SET first_at=$1", [new Date(Date.parse(at(next + "-01", "00:00")) - 1000)]);
   await f.until(periods, rows => rows.includes(month));
+});
+
+test("a period that cannot be started waits behind the others and says why", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date(at(month + "-16", "06:00")) };
+  const timing = { now: () => clock.now, tickMs: 15, retryMs: 300 };
+  let broken = true;
+  const f = await generationFixture(t, { timing: { tickMs: 3_600_000 }, reports: { months: (_, client) => { if (broken && client === clientA) throw new Error("架空の障害"); return [month]; } } , enable: false });
+  broken = false;
+  for (const client of [clientA, clientB]) await f.toggle(client, true);
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await f.assign("app-b", projectB);
+  await pc.materials(...[9, 10, 11, 12, 13, 14, 15].map(n => material("a" + n, "作業" + n, { at: at(`${month}-${String(n).padStart(2, "0")}`, "12:00") })),
+    material("b", "B社の作業", { workspace: "app-b" }));
+  await pc.claim();
+  await turnedOn(f.pool);
+  await settle(f.pool);
+  broken = true;
+  f.restart(timing);
+  await f.login();
+  const started = async () => (await f.pool.query("SELECT client_id FROM report_jobs")).rows.map(row => row.client_id);
+  await f.until(started, rows => rows.length > 0);
+  await f.until(async () => (await f.pool.query("SELECT 1 FROM report_automatic_periods WHERE client_id=$1 AND attempts>1", [clientA])).rowCount, count => count === 7);
+  assert.deepEqual(await started(), [clientB]);
+  const problem = async () => (await (await f.request(`/v1/report-settings/${clientA}/${extensionId}`)).json()).automatic.problem;
+  broken = false;
+  assert.equal(await problem(), "extensionFailed");
+  await f.until(started, rows => rows.length === 8);
+  assert.equal(await problem(), undefined);
 });

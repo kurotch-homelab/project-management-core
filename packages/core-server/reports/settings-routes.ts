@@ -12,7 +12,7 @@ import { lockOwner } from "./standing.ts";
 import { transaction } from "../sync/transaction.ts";
 
 export interface ReportSettings {
-  automatic: { enabled: boolean; version: number };
+  automatic: { enabled: boolean; version: number; /** Why one of the due drafts could not be started. */ problem?: string };
   provider: { preferred: ReportProvider; version: number };
   /** Devices that offered to write, the most recent first. */
   devices: { number: number; name: string | null; providers: ReportProvider[]; active: boolean }[];
@@ -58,8 +58,10 @@ export function reportSettingsRoutes(pool: Pool, extensionIds: ReadonlySet<strin
         g.claimed_at > clock_timestamp()-interval '2 minutes' AS active
       FROM public.report_generators g JOIN public.sync_devices d USING (device_id)
       WHERE g.scope=$1 AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > clock_timestamp()) ORDER BY g.claimed_at DESC`, [scope]);
+    const { rows: [waiting] } = await pool.query<{ reason: string }>(`SELECT reason FROM public.report_automatic_periods
+      WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND started_at IS NULL AND reason IS NOT NULL ORDER BY attempts DESC LIMIT 1`, key);
     check();
-    return c.json({ automatic: automatic ?? { enabled: true, version: 0 }, provider: provider ?? { preferred: "claude", version: 0 }, devices } satisfies ReportSettings);
+    return c.json({ automatic: { ...automatic ?? { enabled: true, version: 0 }, ...(waiting && { problem: waiting.reason }) }, provider: provider ?? { preferred: "claude", version: 0 }, devices } satisfies ReportSettings);
   });
   app.put(`${path}/automatic` as const, limit, async c => {
     const { enabled, version } = await input(c, ["enabled", "version"]);

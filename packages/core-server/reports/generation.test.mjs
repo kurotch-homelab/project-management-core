@@ -263,7 +263,7 @@ test("a text received before a restart becomes one draft, and existing drafts ar
   await f.until(async () => (await f.pool.query("SELECT reason FROM report_jobs WHERE id=$1", [id])).rows[0].reason, reason => reason === "sourceUnavailable");
   assert.equal(await pc.claim(), null);
   f.upstream.fail = false;
-  await f.pool.query("UPDATE report_jobs SET retry_at=NULL WHERE id=$1", [id]);
+  await f.pool.query("UPDATE report_jobs SET next_attempt_at=clock_timestamp() WHERE id=$1", [id]);
   // Two servers find it at the same time.
   f.restart({ tickMs: 20 });
   f.restart({ tickMs: 20 });

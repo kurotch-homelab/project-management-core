@@ -90,9 +90,30 @@
               "generation": {
                 "$ref": "./report-generation.schema.json#/$defs/Generation"
               },
-              "postponed": {
-                "const": true,
-                "description": "時間記録を読み取れないため待っている箇条書き。サーバーが自動で再開する"
+              "retry": {
+                "type": "object",
+                "description": "まだ作れず、順番を待っている。at を過ぎるとサーバーが自動で再開する",
+                "additionalProperties": false,
+                "required": [
+                  "reason",
+                  "at"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "sourceUnavailable、connectionChanged、extensionReadFailed、extensionFailed、serverUnavailable など"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "箇条書きが失敗した理由。extensionFailed と extensionReadFailed は、拡張機能を直すまで同じ結果になる"
               }
             }
           }

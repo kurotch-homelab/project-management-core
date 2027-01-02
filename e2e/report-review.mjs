@@ -181,8 +181,11 @@ for (const [width, scheme, client, period, original] of [
     assert.equal(await button("原本 1 を確認・編集").count(), 0);
     reports.months = grants;
     await foreground(page, "focus");
-    await press("原本 1 を確認・編集");
+    // The draft that was open opens again. What was not saved is kept apart from it.
     assert.equal(await field(2).inputValue(), edited);
+    const refused = page.getByLabel(new RegExp(period + "　原本 1$"));
+    assert.equal(await refused.inputValue(), "切り替え前の未保存本文");
+    await press("この文を破棄");
     assert.equal(saves, 2);
     if (period === day) {
       // A saved revision in another view supersedes the edit that was open here.

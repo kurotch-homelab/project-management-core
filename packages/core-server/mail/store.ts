@@ -1,4 +1,5 @@
-import type { Pool, PoolClient } from "pg";
+import type { Pool } from "pg";
+import { transaction } from "../database/index.ts";
 
 export type MailKind = "weekly" | "monthly";
 export interface MailOwner { issuer: string; subject: string }
@@ -6,21 +7,6 @@ export interface MailPreferences { weekly: boolean; monthly: boolean }
 
 interface Saved extends MailPreferences { version: string }
 const defaults: Saved = { weekly: false, monthly: false, version: "0" };
-
-async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const result = await work(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
-}
 
 export function mailStore(pool: Pool, owner: MailOwner) {
   const identity = [owner.issuer, owner.subject];

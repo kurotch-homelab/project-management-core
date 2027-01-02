@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { Pool } from "pg";
+import { createPool } from "../database/index.ts";
 import { ContractStoreError, createMonthlyContractStore, type VersionedContract } from "../contracts/index.ts";
 import { summaryRoutes } from "./routes.ts";
 import type { SummarySources } from "./service.ts";
@@ -39,7 +39,7 @@ export async function loadDemoInputs(examples: URL) {
 export async function createDemoRoutes(examples: URL, socketDirectory: string) {
   if (!isAbsolute(socketDirectory)) throw new Error("Pass the absolute Unix socket directory of the demo database");
   const { sources, contracts } = await loadDemoInputs(examples);
-  const store = createMonthlyContractStore(new Pool({
+  const store = createMonthlyContractStore(createPool({
     host: socketDirectory, port: 5432, user: "summary_demo", database: "summary_demo", ssl: false,
   }));
   try {

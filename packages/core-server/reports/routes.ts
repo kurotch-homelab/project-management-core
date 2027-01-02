@@ -1,14 +1,18 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
-import { extensionScopeKey, extensionView, type ExtensionScope, type InstalledExtension } from "../extensions/registry.ts";
-import { validChange, type ReportChange } from "./review.ts";
-import { bulletBasis } from "./plan.ts";
-import { currentEntries, withinLimit, type Entries } from "./entries.ts";
-import { readRouting, stillHolds } from "./standing.ts";
-import { localDraft, reportMonths, selectMaterials, validPeriod } from "./materials.ts";
+import { extensionScopeKey, extensionView, type ExtensionScope } from "../extensions/registry.ts";
+import { currentEntries, readEntries, type Entries, type EntryData, type EntrySource } from "./entries.ts";
+import { localDraft, reportMonths, validPeriod, type ReportConfiguration } from "./materials.ts";
+import { bulletInput, timeNow } from "./plan.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
-import { Postponed, refused } from "./postgres.ts";
+import { ExtensionFailure, extensionCode, lane, Later, refused, type JobRow } from "./queue.ts";
+import { validChange, type ReportChange } from "./review.ts";
+import { readRouting, stillHolds, type Basis, type Routing } from "./standing.ts";
+import { hoursOf } from "./time.ts";
+
+/** Shown in place of a project the connection no longer lists. */
+export const unknownProject = "名前を確認できない案件";
 
 export interface ReportSession {
   scope: ExtensionScope;
@@ -25,23 +29,24 @@ function settingVersion(value: string | undefined) {
   return Number(value);
 }
 
-export function reportRoutes(installed: readonly InstalledExtension[], store: ReturnType<typeof reportStore>,
+/** One installed extension with reports. Every draft reads its time entries through the same source. */
+export interface ReportProviderEntry { reports: ReportConfiguration; source: EntrySource<ReportSession> }
+
+export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>, store: ReturnType<typeof reportStore>,
   resolve: () => Promise<ReportSession>, requestAccess: (c: Context) => { stamp: string; check(): void }) {
-  const providers = new Map(installed.flatMap(item => item.reports ? [[item.extension.id, item.reports] as const] : []));
   const app = new Hono();
   app.onError((error, c) => error instanceof HTTPException ? c.body(null, error.status) : c.body(null, 503));
+  const projectNames = (session: ReportSession) => {
+    const names = new Map(session.projects.map(project => [project.id, project.name]));
+    return (id: string) => names.get(id) ?? unknownProject;
+  };
 
-  // A committed reservation belongs to the owner, independently of the browser connection.
-  // One reader per app avoids exhausting the DB pool. The lease on the job also covers other server processes.
-  let worker = Promise.resolve();
-  const scheduled = new Set<string>();
   /** Without `checkOwner` the server goes on by itself with what the owner had asked for. */
-  function schedule(target: ReportTarget, id: string, checkOwner: () => void = () => {}) {
-    const key = JSON.stringify([target, id]);
-    if (scheduled.has(key)) return;
-    scheduled.add(key);
-    const reports = providers.get(target.extensionId)!;
-    let session: ReportSession | undefined;
+  function write(job: JobRow, checkOwner: () => void = () => {}) {
+    const target: ReportTarget = { scope: job.scope, clientId: job.client_id, extensionId: job.extension_id, period: job.period };
+    const { reports, source } = providers.get(target.extensionId)!;
+    let session: ReportSession | undefined, early: readonly string[] = [];
+    let data: EntryData = { rows: [], work: [] }, entries: Entries = new Map();
     /** The months granted now, in the session that asked for the draft. */
     function authorize() {
       checkOwner();
@@ -52,49 +57,60 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
         !months.includes(target.period.slice(0, 7))) throw new HTTPException(403);
       return months;
     }
-    let rows: readonly unknown[] = [];
-    let entries: Entries = new Map();
-    worker = worker.then(() => store.execute(target, id, {
+    return store.execute(job, {
       async open() {
         checkOwner();
         // A connection that cannot be looked up now says nothing about the permission.
-        session = await resolve().catch(error => { throw refused(error) ? error : new Postponed(); });
+        session = await resolve().catch(error => { throw refused(error) ? error : new Later("sourceUnavailable"); });
         authorize();
+        early = await source.prepare(session, target.period).catch(() => { throw new Later("sourceUnavailable"); });
         return session.scope;
       },
       async read() {
-        const { scope, timeZone } = session!;
-        try { rows = await withinLimit(async signal => reports.read!(scope, target.period, signal)); } catch { throw new Postponed(); }
-        entries = currentEntries({ rows, work: [] }, scope, target.clientId, timeZone);
+        data = await readEntries(source, reports.read?.bind(reports), session!, target.period, early);
+        entries = currentEntries(data, session!.scope, target.clientId, session!.timeZone);
         authorize();
       },
       async select(db, setting) {
-        const { scope, projects, timeZone } = session!;
-        const routing = await readRouting(db, scope, new Set(projects.map(project => project.id)));
-        const selected = selectMaterials(scope, target.clientId, target.period, timeZone, [...routing.memberships.values()].flat(), rows);
+        const routing = await readRouting(db, session!.scope, new Set(session!.projects.map(project => project.id)));
         authorize();
-        return { input: selected.input, excluded: selected.excluded, basis: bulletBasis(scope, target.period, setting, routing, selected.records) };
+        return bulletInput(session!.scope, target, setting, session!.timeZone, routing, data, projectNames(session!));
       },
       async write({ input, excluded, basis }) {
-        const included = input.materials.length;
-        const body = await (reports.generate ?? localDraft)(input);
-        if (typeof body !== "string" || body.includes("\0")) throw new Error("Invalid draft");
-        return { body, included, excluded, basis };
+        const body = await extensionCode(() => (reports.generate?.bind(reports) ?? localDraft)(input));
+        if (typeof body !== "string" || body.includes("\0")) throw new ExtensionFailure("extensionFailed", true);
+        return { body, included: input.materials.length, excluded, basis };
       },
       async holds(db, { basis }) {
         const months = authorize();
-        return stillHolds(db, { target, basis, routing: await readRouting(db, session!.scope), months, entries });
+        const routing = await readRouting(db, session!.scope);
+        // Time that was registered while the text was written belongs into it as well.
+        return await stillHolds(db, { target, basis, routing, months, entries }) &&
+          JSON.stringify(hoursOf(timeNow(target, basis!, session!.timeZone, routing, data, projectNames(session!)).projects)) === JSON.stringify(basis!.hours);
       },
-    })).catch(() => {
-      // Nothing was saved. Another server or the next round resumes it once the lease ends.
-    }).finally(() => { scheduled.delete(key); });
+    });
   }
+
+  // What the owner asks for is done at once, one after another to spare the DB pool. Everything left over, also by
+  // another server, is taken up in turn.
+  let asked = Promise.resolve();
+  function writeNow(target: ReportTarget, id: string, checkOwner: () => void) {
+    asked = asked.then(async () => {
+      const job = await store.take(target, id);
+      if (job) await write(job, checkOwner);
+    }).catch(() => { /* The database is away. The job has its turn later. */ });
+  }
+  const resume = lane(async () => {
+    const job = await store.takeNext([...providers.keys()]);
+    if (job) await write(job);
+    return !!job;
+  });
 
   const path = "/:clientId/:extensionId/:period";
   async function context(c: Context) {
     const { clientId, extensionId, period } = c.req.param();
-    const reports = providers.get(extensionId);
-    if (!reports) throw new HTTPException(404);
+    const provider = providers.get(extensionId);
+    if (!provider) throw new HTTPException(404);
     if (!validPeriod(period)) throw new HTTPException(400);
     const access = requestAccess(c);
     const session = await resolve();
@@ -105,10 +121,10 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     function authorize() {
       access.check();
       session.check();
-      if (!reportMonths(reports!, session.scope, clientId).includes(period.slice(0, 7))) throw new HTTPException(403);
+      if (!reportMonths(provider!.reports, session.scope, clientId).includes(period.slice(0, 7))) throw new HTTPException(403);
     }
     authorize();
-    return { target: { scope, clientId, extensionId, period }, authorize, checkOwner: access.check, owner: session.scope };
+    return { target: { scope, clientId, extensionId, period }, authorize, checkOwner: access.check, owner: session.scope, session, provider };
   }
   app.post(path, bodyLimit({ maxSize: 1024, onError: c => c.body(null, 413) }), async c => {
     if (c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return c.body(null, 415);
@@ -122,32 +138,51 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     const id = value.id.toLowerCase();
     await store.reserve(target, id, value.settingVersion, authorize, "method" in value && value.method === "ai" ? "ai" : "bullets");
     // A device comes for the others. A replay can name a job that was turned into bullets since.
-    schedule(target, id, checkOwner);
+    writeNow(target, id, checkOwner);
     authorize();
     return c.json({ id }, 202);
   });
   app.get(path, async c => {
     const ids = c.req.queries("id");
     if (ids && (ids.length !== 1 || !uuid.test(ids[0]))) return c.body(null, 400);
-    const { target, authorize, checkOwner, owner } = await context(c);
+    const { target, authorize, owner } = await context(c);
     const version = c.req.header("Extension-Setting-Version");
     const jobs = await store.list(target, ids?.[0], authorize, owner, version === undefined ? undefined : settingVersion(version));
     authorize();
-    for (const { row, method } of jobs) if (row.state === "pending" && method === "bullets") schedule(target, row.id, checkOwner);
+    if (jobs.some(job => job.row.state === "pending" && job.method === "bullets")) void resume().catch(() => {});
     return c.json({ jobs: jobs.map(job => job.row) });
   });
   const original = path + "/:id";
+  /** The time entries now, or null if they cannot be read. */
+  async function present({ target, session, provider }: Awaited<ReturnType<typeof context>>) {
+    try {
+      const data = await readEntries(provider.source, provider.reports.read?.bind(provider.reports), session, target.period, await provider.source.prepare(session, target.period));
+      const entries = currentEntries(data, session.scope, target.clientId, session.timeZone);
+      return (routing: Routing) => ({ entries, hours: (basis: Basis) => hoursOf(timeNow(target, basis, session.timeZone, routing, data, projectNames(session)).projects) });
+    } catch { return () => null; }
+  }
+  app.get(original + "/standing", async c => {
+    const id = c.req.param("id")!, version = settingVersion(c.req.header("Extension-Setting-Version"));
+    if (!uuid.test(id)) return c.body(null, 400);
+    const session = await context(c);
+    const standing = await store.standing(session.target, id, version, session.owner, await present(session));
+    session.authorize();
+    return c.json(standing);
+  });
   async function review(c: Context, operation?: ReportChange | { action: "export"; revision: number }) {
     const id = c.req.param("id")!;
     const version = settingVersion(c.req.header("Extension-Setting-Version"));
     if (!uuid.test(id)) throw new HTTPException(400);
     const session = await context(c);
+    // An approval is the owner's word for the text. Tell first if its time has changed.
+    const timeChanged = operation?.action === "approve" && !operation.moved &&
+      (await store.standing(session.target, id, version, session.owner, await present(session))).time === "changed";
     const result = await store.review(session.target, id, version, async () => {
       session.authorize();
       const { owner } = await context(c);
       session.authorize();
       return owner;
-    }, operation);
+    }, operation, timeChanged);
     session.authorize();
     return result;
   }
@@ -160,7 +195,7 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     const version = settingVersion(c.req.header("Extension-Setting-Version"));
     const { target, authorize, checkOwner } = await context(c);
     await store.change(target, id, version, value.action, authorize);
-    if (value.action === "bullets") schedule(target, id, checkOwner);
+    if (value.action === "bullets") writeNow(target, id, checkOwner);
     return c.body(null, 204);
   });
   app.get(original + "/materials", async c => {
@@ -190,7 +225,5 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     c.header("X-Content-Type-Options", "nosniff");
     return c.body(result.revisions[0].body);
   });
-  return { app, async resume() {
-    for (const { id, ...target } of await store.unattended([...providers.keys()])) schedule(target, id);
-  } };
+  return { app, resume };
 }

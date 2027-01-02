@@ -12,6 +12,7 @@ import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
 import { useExtensionDirectory, type ExtensionView } from "../src/useExtensionDirectory";
 import { ReportDrafts } from "./ReportDrafts";
 import { ReportMaterials } from "./ReportMaterials";
+import { RefusedReports } from "./RefusedReports";
 import { useReportEdits } from "./useReportEdits";
 
 type Item = ExtensionView["extensions"][number];
@@ -20,12 +21,12 @@ export function ReportDraftsPage() {
   const edits = useReportEdits();
   const { view, message, busy, signedOut, load, select } = useExtensionDirectory({
     failure: "報告書の設定を取得できません。",
-    onLost: () => edits.clear(),
+    onLost: () => edits.refuseAll(),
     onRead({ extensions, stamp }) {
       for (const [extensionId, draft] of edits.entries()) {
         const item = extensions.find(item => item.id === extensionId);
         if (stamp !== draft.stamp || !item?.enabled || item.version !== draft.version ||
-            (!item.reportGrantsUnavailable && !item.reportMonths?.includes(draft.period.slice(0, 7)))) edits.delete(extensionId);
+            (!item.reportGrantsUnavailable && !item.reportMonths?.includes(draft.period.slice(0, 7)))) edits.refuse(extensionId);
       }
     },
   });
@@ -53,6 +54,7 @@ export function ReportDraftsPage() {
     actions={<Button iconName="refresh" disabled={busy} onClick={() => void load()}>再読み込み</Button>}>報告書の下書き</Header>}>
     <SpaceBetween size="l">
       {message && <Alert type={view ? "info" : "warning"} action={!view && <ConnectionsLink>接続を確認</ConnectionsLink>}>{message}</Alert>}
+      <RefusedReports edits={edits} />
       {busy && <Container><Loading>報告書の設定を確認中</Loading></Container>}
       {signedOut && <Container><SignedOut>報告書を表示するには、本人確認のためログインしてください。</SignedOut></Container>}
       {view && !client && <Container><EmptyState title="報告書を作成できる取引先がありません。">

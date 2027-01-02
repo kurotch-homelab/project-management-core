@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { ExtensionSurface } from "@project-management/extension-api";
+import { transaction } from "../database/index.ts";
 import { lockCandidates, scopeKey, type OwnerScope } from "../sync/scope.ts";
 
 export interface ExtensionHistory {
@@ -20,24 +21,10 @@ type Prepare = (month: string, surface: ExtensionSurface) => ((check: () => void
 const key = "scope = $1 AND client_id = $2 AND extension_id = $3";
 
 export function extensionStore(pool: Pool) {
-  async function transaction<T>(begin: string, work: (db: PoolClient) => Promise<T>) {
-    const db = await pool.connect();
-    try {
-      await db.query(begin);
-      const result = await work(db);
-      await db.query("COMMIT");
-      return result;
-    } catch (error) {
-      await db.query("ROLLBACK");
-      throw error;
-    } finally {
-      db.release();
-    }
-  }
   function locked<T>(target: Target,
     operation: (db: PoolClient, args: string[], setting: Setting) => Promise<T>, owner?: OwnerScope) {
     const args = [target.scope, target.clientId, target.extensionId];
-    return transaction("BEGIN", async db => {
+    return transaction(pool, async db => {
       // A permission changes only between decisions that depend on it.
       if (owner) await lockCandidates(db, scopeKey(owner));
       await db.query(`INSERT INTO public.client_extensions (scope,client_id,extension_id)
@@ -50,7 +37,7 @@ export function extensionStore(pool: Pool) {
   // Commit the claim before invoking trusted code. Losing the response must never reopen a reservation.
   async function claimJob(target: Target, jobId: string, check: () => void) {
     const args = [target.scope, target.clientId, target.extensionId, jobId];
-    return transaction("BEGIN", async db => {
+    return transaction(pool, async db => {
       const { rows: [job] } = await db.query<Pick<ExtensionHistory, "id" | "month" | "surface" | "state"> & { version: number }>(
         `SELECT id,month,surface,state,version FROM public.extension_history
          WHERE ${key} AND id=$4 AND surface='job' FOR UPDATE`, args);
@@ -65,7 +52,7 @@ export function extensionStore(pool: Pool) {
 
   return {
     list(scope: string, clientId: string) {
-      return transaction("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", async db => {
+      return transaction(pool, async db => {
         const args = [scope, clientId];
         const settings = await db.query<Setting & { id: string }>(
           "SELECT extension_id AS id,enabled,version FROM public.client_extensions WHERE scope=$1 AND client_id=$2", args);
@@ -73,7 +60,7 @@ export function extensionStore(pool: Pool) {
           `SELECT id,extension_id AS "extensionId",month,surface,state FROM public.extension_history
            WHERE scope=$1 AND client_id=$2 ORDER BY created_at DESC,id DESC LIMIT 50`, args);
         return { settings: new Map(settings.rows.map(row => [row.id, row])), history: history.rows };
-      });
+      }, { begin: "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" });
     },
     update(target: Target, enabled: boolean, version: number, check: () => void, owner: OwnerScope) {
       return locked(target, async (db, args, current) => {

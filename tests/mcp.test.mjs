@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, randomBytes } from "node:crypto";
-import { Pool } from "pg";
+import { createPool } from "@project-management/core-server/database";
 import { projectFixture } from "./owner-project-fixture.mjs";
 import { openPage, organizationSelect } from "./controls.mjs";
 import { revalidate } from "./foreground.mjs";
@@ -132,7 +132,7 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
     await page.getByRole("button", { name: "集計を確認" }).press("Enter");
     await preview.getByText(label).waitFor();
   }
-  const db = new Pool({ connectionString: f.database.href, statement_timeout: 8000 });
+  const db = createPool({ connectionString: f.database.href, statement_timeout: 8000 });
   t.after(() => db.end());
   const deviceToken = randomBytes(32).toString("base64url");
   const scope = directory.scope;

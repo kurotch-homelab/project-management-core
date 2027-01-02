@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
-import { createSolidtimeTimeEntry, readSolidtime, readSolidtimeCatalog, readSolidtimeMaterials, SolidtimeRefusal } from "../solidtime/index.ts";
+import { createSolidtimeTimeEntry, readSolidtime, readSolidtimeCatalog, findLongEntries, readSolidtimeMaterials, SolidtimeRefusal } from "../solidtime/index.ts";
 import { readProjectCatalog, projectDirectory } from "../projects/index.ts";
 import { findUnregisteredTime } from "../../domain/candidates/index.ts";
 import { summarizeBillableTime } from "../../domain/time/index.ts";
@@ -364,6 +364,30 @@ test("report material keeps only completed billable work with its own descriptio
       ? { data: [{ ...data[0], description }], meta: { total: 1 } } : example(url));
     await assert.rejects(readSolidtimeMaterials(invalid), /Incomplete or invalid/);
   }
+});
+
+test("a period is read from ranges, in pages, and long entries are found by their end", async t => {
+  const at = (day: string) => `2025-${day}T00:00:00Z`;
+  const base = { ...timeEntry(4), billable: true, description: null as string | null };
+  const many = Array.from({ length: 1203 }, (_, i) => ({ ...base, id: uuid(2000 + i), start: new Date(Date.parse(at("12-10")) + i * 60_000).toISOString().replace(".000Z", "Z"),
+    end: new Date(Date.parse(at("12-10")) + (i + 1) * 60_000).toISOString().replace(".000Z", "Z") }));
+  const long = { ...base, id: uuid(3500), start: at("11-20"), end: at("12-11"), description: "長い作業" };
+  const data = [...many, long, { ...base, id: uuid(3501), start: at("11-21"), end: at("12-09") }, { ...base, id: uuid(3502), start: at("11-22"), end: null }];
+  const grow = { at: 0 };
+  const { config, calls } = await mockApi(t, url => {
+    if (url.pathname !== org + "time-entries") return example(url);
+    const [start, end] = [url.searchParams.get("start") ?? "", url.searchParams.get("end")!];
+    const found = data.filter(row => row.start >= start && row.start < end), offset = Number(url.searchParams.get("offset"));
+    return { data: found.slice(offset, offset + Number(url.searchParams.get("limit"))), meta: { total: found.length + (offset && grow.at) } };
+  });
+  assert.deepEqual(await findLongEntries(config, at("12-03"), at("12-10")), [long.start]);
+  calls.length = 0;
+  const read = await readSolidtimeMaterials(config, [{ start: at("12-03"), end: at("12-12") }, { start: long.start, end: "2025-11-20T00:00:01Z" }, { start: long.start, end: "2025-11-20T00:00:01Z" }]);
+  assert.deepEqual([read.work.length, read.materials.map(row => row.text)], [1204, ["長い作業"]]);
+  assert.deepEqual(calls.filter(c => c.url.pathname === org + "time-entries" && c.url.searchParams.get("start") === at("12-03")).map(c => Number(c.url.searchParams.get("offset"))).sort((a, b) => a - b), [0, 500, 1000]);
+  // A page that no longer fits the first one cannot be trusted.
+  grow.at = 1;
+  await assert.rejects(readSolidtimeMaterials(config, [{ start: at("12-03"), end: at("12-12") }]), /Incomplete or invalid/);
 });
 
 test("creates one billable work entry for the selected member and classifies failures", async t => {

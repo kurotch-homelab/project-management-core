@@ -9,7 +9,7 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Toggle from "@cloudscape-design/components/toggle";
 import { useId } from "react";
 import { useSite } from "../shell/context";
-import { providerNames } from "./generation";
+import { providerNames, reasonText } from "./generation";
 import type { useReportSettings } from "./useReportSettings";
 
 const options = (["claude", "codex"] as const).map(value => ({ value, label: providerNames[value] }));
@@ -27,6 +27,9 @@ export function ReportAutomation({ state, clientName }: { state: ReturnType<type
           description="翌日の朝5時以降に前の日の日報、毎月1日の朝5時以降に前の月の月報を作ります。素材がない期間と、下書きがある期間、オンにする前に終わった期間には作りません。多いときは数日に分けます。提出はしません。">
           {clientName}の日報と月報を自動で作成
         </Toggle>
+        {settings.automatic.enabled && settings.automatic.problem && <StatusIndicator type="warning">
+          自動作成を始められない期間があります：{reasonText(settings.automatic.problem)}。時間をおいて再試行します
+        </StatusIndicator>}
         <FormField label="優先するAI" description="全取引先に共通です。使えないときは、もう一方で作ります。" controlId={id}>
           <Select controlId={id} disabled={busy} selectedOption={options.find(option => option.value === settings.provider.preferred)!} options={options}
             onChange={({ detail }) => void state.setProvider(detail.selectedOption.value as "claude" | "codex")} />

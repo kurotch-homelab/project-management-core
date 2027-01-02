@@ -14,6 +14,9 @@ const reasons: Record<string, string> = {
   changed: "途中で割り当て、素材、時間記録のどれかが変わりました",
   rewriteLimit: "割り当て、素材、時間記録の変更が続いたため、10回で止めました",
   sourceUnavailable: "時間記録サービスを読み取れません",
+  extensionFailed: "報告書の拡張機能が正しく動きません。拡張機能の導入元に確認してください",
+  extensionReadFailed: "報告書の拡張機能が素材を読み取れません",
+  serverUnavailable: "サーバーの処理が途中で止まりました",
   connectionChanged: "別の組織を選んでいます",
   noMaterials: "この期間に使える素材がありません",
   superseded: "先に別の下書きができたため、使いませんでした",
@@ -24,21 +27,22 @@ const reasons: Record<string, string> = {
 export const reasonText = (reason: string | null) => reason && (reasons[reason] ?? reasons.failed);
 
 /** One line for the state of a job. Jobs without a device keep the plain labels. */
-export function jobLabel({ state, generation, postponed }: ReportJob): { type: "in-progress" | "pending" | "success" | "error" | "stopped"; text: string } {
+export function jobLabel({ state, generation, reason: failure, retry }: ReportJob): { type: "in-progress" | "pending" | "success" | "error" | "stopped"; text: string } {
   if (state === "completed") return { type: "success", text: "完了" };
   if (state === "denied") return { type: "stopped", text: "利用許可が変更されました" };
   if (state === "failed") {
-    const reason = generation ? reasonText(generation.reason) : null;
+    const reason = reasonText(generation?.reason ?? failure ?? null);
     const quiet = generation?.reason === "cancelled" || generation?.reason === "superseded";
     return quiet ? { type: "stopped", text: reason! } : { type: "error", text: reason ? "作成に失敗しました：" + reason : "作成に失敗しました" };
   }
-  if (postponed) return { type: "pending", text: "時間記録サービスを読み取れないため、待っています。読み取れるようになると続けます" };
+  const again = retry && `。${new Date(retry.at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}ごろに再試行します`;
+  if (!generation && retry) return { type: "pending", text: `待っています：${reasonText(retry.reason)}${again}` };
   if (!generation) return { type: "in-progress", text: "処理中" };
   const { progress, device, provider, reason } = generation;
   if (progress === "generating") return { type: "in-progress", text: `端末 ${device} で文章を作成中${provider ? `（${providerNames[provider]}）` : ""}` };
   if (progress === "preparing") return { type: "in-progress", text: "素材を準備中" };
   if (progress === "checking") return { type: "in-progress", text: "割り当てを確認中" };
-  return { type: "pending", text: "端末を待っています" + (reason ? `（${reasonText(reason)}）` : "") };
+  return { type: "pending", text: "端末を待っています" + (reason ? `（${reasonText(reason)}）` : "") + (again ?? "") };
 }
 
 export function sourceText({ sources, steps }: ReportGeneration) {

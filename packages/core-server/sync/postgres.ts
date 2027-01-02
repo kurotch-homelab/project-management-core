@@ -1,20 +1,16 @@
 import type { Pool } from "pg";
+import { transaction } from "../database/index.ts";
 import { lockAuthorizedDevice, type AuthorizedDevice } from "./auth.ts";
 import type { DeviceEvent } from "./batch.ts";
 import { lockDeviceTurn, shareCandidates } from "./scope.ts";
 
-export async function saveEvents(pool: Pool, device: AuthorizedDevice, events: DeviceEvent[]) {
+export function saveEvents(pool: Pool, device: AuthorizedDevice, events: DeviceEvent[]) {
   const { deviceId } = device;
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
+  return transaction(pool, async (client): Promise<number | "credentialExpired" | "eventConflict"> => {
     await lockDeviceTurn(client, deviceId);
     await shareCandidates(client, deviceId);
     const previous = await lockAuthorizedDevice(client, device);
-    if (previous === undefined) {
-      await client.query("ROLLBACK");
-      return "credentialExpired";
-    }
+    if (previous === undefined) return "credentialExpired";
     const args = [deviceId, events.map(e => e.position), events.map(e => e.eventId), events.map(e => e.start),
       events.map(e => e.end), events.map(e => e.workspace)];
     const incoming = `unnest($2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[])
@@ -30,10 +26,7 @@ export async function saveEvents(pool: Pool, device: AuthorizedDevice, events: D
           AND (e.position, e.event_id, e.captured_at) = (batch.position, batch.event_id, batch.captured_at)
           AND (e.ended_at, e.workspace) IS NOT DISTINCT FROM (batch.ended_at, batch.workspace)
       ) LIMIT 1`, args);
-    if (conflict.rowCount) {
-      await client.query("ROLLBACK");
-      return "eventConflict";
-    }
+    if (conflict.rowCount) return "eventConflict";
     if (events.some(e => e.workspace !== null)) {
       await client.query(`
         INSERT INTO public.device_workspaces AS seen (device_id, workspace, first_capture, latest_capture)
@@ -54,12 +47,6 @@ export async function saveEvents(pool: Pool, device: AuthorizedDevice, events: D
     const through = cursor.rows[0].position;
     await client.query("UPDATE public.sync_devices SET received_through = $2, last_seen_at = clock_timestamp() WHERE device_id = $1",
       [deviceId, through]);
-    await client.query("COMMIT");
     return Number(through);
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
+  }, { keep: result => typeof result === "number" });
 }

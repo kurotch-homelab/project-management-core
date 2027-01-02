@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { transaction } from "../database/index.ts";
 import type { ProjectScope } from "../projects/history.ts";
 import { lockCandidates } from "../sync/scope.ts";
 
@@ -15,11 +16,9 @@ interface Previous {
 
 export function registrationStore(pool: Pool) {
   // Serialize overlapping reservations and hold the reviewed history through each commit.
-  async function withReviewedProject(key: string, scope: ProjectScope, project: ReviewedProject,
+  function withReviewedProject(key: string, scope: ProjectScope, project: ReviewedProject,
     check: () => void, write: (db: PoolClient) => Promise<boolean>) {
-    const db = await pool.connect();
-    try {
-      await db.query("BEGIN");
+    return transaction(pool, async db => {
       await db.query("SET LOCAL lock_timeout = '5s'");
       await lockCandidates(db, key);
       const history = await db.query(`SELECT version FROM public.project_history WHERE
@@ -27,12 +26,8 @@ export function registrationStore(pool: Pool) {
         [scope.connectionId, scope.organizationId, scope.userId, scope.memberId, project.id]);
       const applied = Number(history.rows[0]?.version) === project.version && await write(db);
       check();
-      await db.query("COMMIT");
       return applied;
-    } catch (error) {
-      await db.query("ROLLBACK");
-      throw error;
-    } finally { db.release(); }
+    });
   }
 
   return {

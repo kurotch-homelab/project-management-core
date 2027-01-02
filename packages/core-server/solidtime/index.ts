@@ -132,7 +132,7 @@ async function readCollection<T extends { id: string }>(
       requireResponse(meta.current_page === page && meta.per_page === pageSize &&
         meta.last_page === Math.max(1, Math.ceil(total / pageSize)));
     } else {
-      pageSize = Number(query.limit);
+      pageSize = 100;
     }
     requireResponse(data.length === Math.min(pageSize, total - rows.size));
     for (const item of data) {
@@ -142,6 +142,31 @@ async function readCollection<T extends { id: string }>(
     }
     if (rows.size === total) return Array.from(rows.values());
   }
+}
+
+/** All rows that meet the conditions. Later pages are read a few at a time, because a report waits with its locks held. */
+async function readRange<T extends { id: string }>(read: Read, path: string, decode: (row: Row) => T, filter: Record<string, string>): Promise<T[]> {
+  const size = 500;
+  const page = async (offset: number) => {
+    const { data, meta: metadata } = await read(path, { offset: String(offset), limit: String(size), ...filter });
+    const { total } = object(metadata);
+    requireResponse(Array.isArray(data) && typeof total === "number" && Number.isSafeInteger(total) && total >= 0);
+    requireResponse(data.length === Math.min(size, Math.max(0, total - offset)));
+    return { total, rows: data.map(item => decode(object(item))) };
+  };
+  const first = await page(0);
+  const offsets = Array.from({ length: Math.max(0, Math.ceil(first.total / size) - 1) }, (_, index) => (index + 1) * size);
+  const rest = new Map<number, T[]>();
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let offset = offsets.shift(); offset !== undefined; offset = offsets.shift()) {
+      const { total, rows } = await page(offset);
+      requireResponse(total === first.total);
+      rest.set(offset, rows);
+    }
+  }));
+  const rows = [...first.rows, ...[...rest].sort(([a], [b]) => a - b).flatMap(([, values]) => values)];
+  requireResponse(new Set(rows.map(row => row.id)).size === first.total && rows.length === first.total);
+  return rows;
 }
 
 async function resolveIdentity(read: Read, selectedOrganization: string, expectedUserId?: string) {
@@ -161,10 +186,9 @@ async function resolveIdentity(read: Read, selectedOrganization: string, expecte
 }
 
 function readTimeEntries<T extends { id: string }>(read: Read, identity: Awaited<ReturnType<typeof resolveIdentity>>,
-  scope: EntryScope | undefined, projectRow: (work: ReturnType<typeof entry>, row: Row) => T, range?: Record<string, string>) {
+  scope: EntryScope | undefined, projectRow: (work: ReturnType<typeof entry>, row: Row) => T) {
   const { organizationId, userId, memberId } = identity;
   const filter: Record<string, string> = scope === "organization" ? {} : { member_id: memberId };
-  Object.assign(filter, range);
   return readCollection(read, `organizations/${organizationId}/time-entries`,
     row => projectRow(entry(row, organizationId, userId, memberId, scope), row), filter);
 }
@@ -212,24 +236,43 @@ export async function openSolidtimeRead(connection: SolidtimeConnection) {
   } };
 }
 
+/** Entries that began from `start` and before `end`, in UTC seconds. */
+export interface EntryRange { start?: string; end: string }
+
 /**
- * Completed, billable work entries with their own description, for report material only, and the intervals of all of them.
- * The summary readers never decode descriptions. Callers scope rows by client afterwards. `range` limits the start of the
- * entries, in UTC seconds, because a report holds its locks while it reads.
+ * Completed, billable work entries with their own description, for reports only, and the intervals of all of them.
+ * The summary readers never decode descriptions. Callers scope rows by client afterwards.
  */
-export async function readSolidtimeMaterials(connection: SolidtimeConnection, range?: { start: string; end: string }, until?: AbortSignal) {
+export async function readSolidtimeMaterials(connection: SolidtimeConnection, ranges?: readonly EntryRange[], until?: AbortSignal) {
   const read = makeReader(connection, until);
   const identity = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
-  const rows = await readTimeEntries(read, identity, connection.entryScope, (work, row) => {
+  const decode = (work: ReturnType<typeof entry>, row: Row) => {
     const description = row.description ?? null;
     requireResponse(description === null || typeof description === "string");
     requireResponse(description === null || !description.includes(connection.token));
     return { ...work, description };
-  }, range && { ...range, limit: "500" });
+  };
+  const { organizationId, userId, memberId } = identity;
+  const rows = ranges ? [...new Map((await Promise.all(ranges.map(range => readRange(read, `organizations/${organizationId}/time-entries`,
+    row => decode(entry(row, organizationId, userId, memberId, connection.entryScope), row),
+    { ...(connection.entryScope === "organization" ? {} : { member_id: memberId }), ...range })))).flat().map(row => [row.id, row])).values()]
+    : await readTimeEntries(read, identity, connection.entryScope, decode);
   const work = rows.filter(row => row.kind === "work" && row.billable === true && row.projectId !== null && row.end !== null && row.start < row.end);
   const materials = work.filter(row => typeof row.description === "string" && row.description.trim() !== "");
   return { ...identity, work: work.map(({ id, projectId, start, end }) => ({ id, projectId: projectId!, start, end: end! })), materials: materials.map(({ id, projectId, start, end, description }) =>
     ({ id, projectId: projectId!, start, end: end!, text: description! })) };
+}
+
+/**
+ * When the entries began that started before one time and lasted beyond a later one. The service only filters by the
+ * start, so this looks through everything earlier. Descriptions are not decoded.
+ */
+export async function findLongEntries(connection: SolidtimeConnection, startedBefore: string, lastedBeyond: string): Promise<string[]> {
+  const read = makeReader(connection);
+  const { organizationId, userId, memberId } = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
+  const rows = await readRange(read, `organizations/${organizationId}/time-entries`, row => entry(row, organizationId, userId, memberId, connection.entryScope),
+    { ...(connection.entryScope === "organization" ? {} : { member_id: memberId }), end: startedBefore });
+  return [...new Set(rows.filter(row => row.end !== null && row.end > lastedBeyond).map(row => row.start))].sort();
 }
 
 /** The upstream refused the entry: nothing was created, so the caller may ask again. */

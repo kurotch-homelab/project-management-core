@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import test from "node:test";
-import { Pool } from "pg";
+import { createPool } from "../database/index.ts";
 import { createProjectHistoryStore } from "./postgres.ts";
 import { createProjectDemo, createProjectRoutes, timeline } from "./index.ts";
 import change from "../../../spec/v1/examples/projects/change.json" with { type: "json" };
@@ -15,7 +15,7 @@ test("confirmed project dates survive reconnect and isolate concurrent writers a
   const config = { host: dir, port: 5432, database: "projects", user: "fixture", ssl: false };
   const stores = new Set();
   function connect() {
-    const store = createProjectHistoryStore(new Pool(config));
+    const store = createProjectHistoryStore(createPool(config));
     stores.add(store);
     return store;
   }
@@ -26,7 +26,7 @@ test("confirmed project dates survive reconnect and isolate concurrent writers a
     run("pg_ctl", "-w", "-D", dir + "/data", "-l", dir + "/server.log", "start");
     started = true;
     run("createdb", "projects");
-    const admin = new Pool(config);
+    const admin = createPool(config);
     try {
       await admin.query(readFileSync(new URL("./001_project_history.sql", import.meta.url), "utf8"));
     } finally { await admin.end(); }

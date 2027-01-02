@@ -1,5 +1,5 @@
 import { ReportEditor } from "./ReportEditor";
-import type { ReportEdits } from "./useReportEdits";
+import type { ReportEdits, ReportScreen } from "./useReportEdits";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import Alert from "@cloudscape-design/components/alert";
@@ -38,10 +38,13 @@ interface HistoryProps {
   edits: ReportEdits; extensionId: string; url: string; stamp: string; version: number; client: string; period: string;
   /** Whether a device has offered to write. Undefined until it is known. */
   devices: boolean | undefined;
+  screen: ReportScreen;
+  show(change: Partial<ReportScreen>): void;
 }
 
-function DraftHistory({ edits, extensionId, url, stamp, version, client, period, devices }: HistoryProps) {
-  const [opened, setOpened] = useState<string | null>(null);
+function DraftHistory({ edits, extensionId, url, stamp, version, client, period, devices, screen, show }: HistoryProps) {
+  const { opened, wanted } = screen;
+  const setOpened = useCallback((opened: string | null) => show({ opened }), [show]);
   const [jobs, setJobs] = useState<ReportJob[] | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
@@ -64,7 +67,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
         const response = await fetch(url, { headers: { "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) },
           cache: "no-store", signal: controller.signal });
         if (!response.ok) {
-          if (!controller.signal.aborted && [401, 403, 404, 409].includes(response.status)) edits.delete(extensionId);
+          if (!controller.signal.aborted && [401, 403, 404, 409].includes(response.status)) edits.refuse(extensionId);
           throw new Error();
         }
         const data: { jobs: ReportJob[] } = await response.json();
@@ -74,7 +77,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
         if (draft) {
           if (draft.stamp === stamp && draft.version === version && draft.period === period &&
               data.jobs.some(job => job.id === draft.jobId && job.original?.version === draft.originalVersion)) setOpened(draft.jobId);
-          else edits.delete(extensionId);
+          else edits.refuse(extensionId);
         }
         const awaited = data.jobs.find(job => job.id === remembered(awaitedKey));
         if (awaited && awaited.state !== "pending") {
@@ -88,15 +91,15 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
       }
     })();
     return () => controller.abort();
-  }, [url, stamp, version, revision, period, extensionId, edits, awaitedKey]);
+  }, [url, stamp, version, revision, period, extensionId, edits, awaitedKey, setOpened]);
 
   const invalidate = useCallback((status: number) => {
-    if (status !== 503) edits.delete(extensionId);
+    if (status !== 503) edits.refuse(extensionId);
     setJobs(null);
     setOpened(null);
     setMessage(status === 409 ? "版または設定が変わりました。下書きの履歴を更新してください。"
       : "報告書を表示できません。設定と利用許可を確認して履歴を更新してください。");
-  }, [edits, extensionId]);
+  }, [edits, extensionId, setOpened]);
 
   const changing = jobs?.some(job => job.state === "pending") ?? false;
   useEffect(() => {
@@ -105,7 +108,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
     // Devices can take minutes. Look again quietly, and leave an open text alone.
     const timer = setInterval(() => void quietly(controller.signal), 5000);
     return () => { clearInterval(timer); controller.abort(); };
-  }, [changing, busy, url, stamp, version, awaitedKey, edits, extensionId]);
+  }, [changing, busy, url, stamp, version, awaitedKey, edits, extensionId, setOpened]);
 
   async function quietly(signal?: AbortSignal) {
     if (document.visibilityState !== "visible" || submission.current) return;
@@ -171,13 +174,21 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
       }
     } finally { submission.current = null; }
   }
+  // The owner may have asked for it while another instance was on screen, so it is left for the one that is ready.
+  const want = (method: ReportMethod) => edits.giveUp(extensionId, () => show({ opened: null, wanted: { key: requestKey, method } }));
+  const ready = !busy && !!(pending || jobs);
+  useEffect(() => {
+    if (!wanted || (wanted.key === requestKey && !ready)) return;
+    show({ wanted: null });
+    if (wanted.key === requestKey) void create(wanted.method);
+  }, [wanted, ready, requestKey]);
 
   return <SpaceBetween size="s">
     <SpaceBetween direction="horizontal" size="xs">
-      <Button disabled={busy || (!pending && (!jobs || devices === undefined))} onClick={() => edits.giveUp(extensionId, () => void create(devices ? "ai" : "bullets"))}>
+      <Button disabled={busy || (!pending && (!jobs || devices === undefined))} onClick={() => want(devices ? "ai" : "bullets")}>
         {pending ? "同じ依頼を再試行" : jobs?.length ? "新しい版を作成" : "下書きを作成"}
       </Button>
-      {devices && !pending && <Button disabled={busy || !jobs} onClick={() => edits.giveUp(extensionId, () => void create("bullets"))}>箇条書きで作成</Button>}
+      {devices && !pending && <Button disabled={busy || !jobs} onClick={() => want("bullets")}>箇条書きで作成</Button>}
       <Button iconName="refresh" disabled={busy} onClick={() => setRevision(r => r + 1)}>下書きの履歴を更新</Button>
     </SpaceBetween>
     {pending && jobs?.some(job => job.id === pending) && <p role="status">前回の依頼は受付済みです。同じ依頼を再試行しても版は増えません。</p>}
@@ -194,7 +205,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
         </>}
       </div>
       <GenerationDetails job={job} url={url} headers={{ "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) }}
-        busy={busy || !!pending} act={action => void act(job.id, action)} again={() => edits.giveUp(extensionId, () => void create("ai"))} look={() => void quietly()} />
+        busy={busy || !!pending} act={action => void act(job.id, action)} again={() => want("ai")} look={() => void quietly()} />
       {job.moved && <Alert type="warning">作成後に割り当てが変わりました。内容を確認して作り直してください。</Alert>}
       {job.original && <>
         {opened === job.id && !busy && <ReportEditor url={url + "/" + job.id} stamp={stamp} version={version}
@@ -207,18 +218,25 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
 export function ReportDrafts({ edits, clientId, clientName, extensionId, months, stamp, version }: Props) {
   const id = useId();
   const selectionKey = JSON.stringify([stamp, version, clientId, extensionId]);
-  const [selection, setSelection] = useState(() => {
+  const [initial] = useState((): ReportScreen => {
     const saved = remembered(selectionKey);
     const period = saved && /^\d{4}-\d{2}(-\d{2})?$/.test(saved) && months.includes(saved.slice(0, 7)) ? saved : months[0];
     const month = period.slice(0, 7);
-    return { month, daily: period.length === 10, date: period.length === 10 ? period : month + "-01" };
+    return { month, daily: period.length === 10, date: period.length === 10 ? period : month + "-01", opened: null, wanted: null };
   });
-  const { month, daily, date } = selection;
+  const kept = edits.screen(selectionKey);
+  const screen = kept && months.includes(kept.month) ? kept : initial;
+  const { month, daily, date } = screen;
+  const show = useCallback((change: Partial<ReportScreen>) => {
+    const now = edits.screen(selectionKey);
+    edits.show(selectionKey, { ...(now && months.includes(now.month) ? now : initial), ...change });
+  }, [edits, selectionKey, initial, months]);
   const settings = useReportSettings(clientId, extensionId);
   const devices = settings.settings ? settings.settings.devices.length > 0 : settings.failed ? false : undefined;
-  function select(next: typeof selection) {
+  function select(change: { month?: string; daily?: boolean; date?: string }) {
+    const next = { month, daily, date, ...change };
     edits.giveUp(extensionId, () => {
-      setSelection(next);
+      show({ ...next, opened: null, wanted: null });
       if (!next.daily || (next.date.length === 10 && next.date.slice(0, 7) === next.month)) remember(selectionKey, next.daily ? next.date : next.month);
     });
   }
@@ -228,19 +246,19 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
     <SpaceBetween direction="horizontal" size="s">
       <FormField label="報告の種類" controlId={id + "-kind"}>
         <Select controlId={id + "-kind"} selectedOption={kinds[daily ? 1 : 0]} options={kinds}
-          onChange={({ detail }) => select({ ...selection, daily: detail.selectedOption.value === "day" })} />
+          onChange={({ detail }) => select({ daily: detail.selectedOption.value === "day" })} />
       </FormField>
       <FormField label="報告の対象月" controlId={id + "-month"}>
         <Select controlId={id + "-month"} selectedOption={{ value: month, label: month }}
           options={months.map(value => ({ value, label: value }))}
-          onChange={({ detail }) => select({ ...selection, month: detail.selectedOption.value!, date: detail.selectedOption.value + "-01" })} />
+          onChange={({ detail }) => select({ month: detail.selectedOption.value!, date: detail.selectedOption.value + "-01" })} />
       </FormField>
       {daily && <FormField label="報告の対象日" controlId={id + "-day"}>
         <DatePicker controlId={id + "-day"} value={date} format="iso" inputFormat="iso"
-          onChange={({ detail }) => select({ ...selection, date: detail.value })} />
+          onChange={({ detail }) => select({ date: detail.value })} />
       </FormField>}
     </SpaceBetween>
-    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} devices={devices} />
+    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} devices={devices} screen={screen} show={show} />
       : <p role="status">対象月の日付を選んでください。</p>}
     <ReportAutomation state={settings} clientName={clientName} />
   </SpaceBetween>;

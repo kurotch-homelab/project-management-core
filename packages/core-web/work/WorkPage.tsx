@@ -75,6 +75,8 @@ function ClientReport({ client, source, readFailed, refreshing, onEdit, onRefres
         {client.forecastSample && <p>{client.forecastSample.method === "weekday"
           ? "直近2週間の曜日ごとの実績から計算" : "今月の完了した日の平均実績から計算"}
           （{client.forecastSample.from} 〜 {client.forecastSample.through}）</p>}
+        {client.projectForecasts?.some(row => row.historyDays !== undefined) && <p>履歴の短い案件：{client.projectForecasts
+          .flatMap(row => row.historyDays === undefined ? [] : `${source.projectName(row.projectId)}（${row.historyDays}日分）`).join("、")}</p>}
         {!client.forecastSample && client.projectForecasts && client.forecast.seconds === client.actual.seconds &&
           <p>月末までの配分がないため、見込みは登録済みの実績と同じです。</p>}
         <p>集計時点の実績 {duration(client.actual.seconds)} ＋ 月末までの見込み {estimate(client.forecast.seconds - client.actual.seconds)}</p>

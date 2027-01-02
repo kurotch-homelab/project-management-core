@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import { Pool } from "pg";
+import { createPool } from "@project-management/core-server/database";
 import { clientId, projectId, organization as a, otherOrganization as b } from "../packages/core-server/test/owner-fixture.ts";
 import { assertChosen, chooseOption, logout, organizationSelect } from "./controls.mjs";
 import { foreground, revalidate, holdResponse } from "./foreground.mjs";
@@ -48,7 +48,7 @@ async function duringWrite(pool, table, write, change) {
 
 test("monthly and project edits commit only to the owner scope in which editing began", async t => {
   const { session, database, origin, upstream } = await projectFixture(t);
-  const pool = new Pool({ connectionString: database.href });
+  const pool = createPool({ connectionString: database.href });
   t.after(() => pool.end());
   const owner = await session(1280), peer = await session(375);
   for (const [org, limit] of [[a, 3000], [b, 9000]]) {

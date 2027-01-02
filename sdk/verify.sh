@@ -25,7 +25,8 @@ cp --parents sdk/smoke.mjs tests/owner-server.mjs tests/owner-candidates.test.mj
   "$scratch/driver"
 mkdir "$scratch/driver/node_modules"
 cp -R node_modules/playwright-core node_modules/jose "$scratch/driver/node_modules/"
-ln -s "$scratch/app/node_modules/pg" "$scratch/driver/node_modules/pg"
+mkdir "$scratch/driver/node_modules/@project-management"
+ln -s "$scratch/app/node_modules/@project-management/core-server" "$scratch/driver/node_modules/@project-management/core-server"
 cp sdk/store-consumer.mts "$scratch/app/store-consumer.mts"
 cp tests/composition/extensions.ts "$scratch/extensions.ts"
 export SDK_REVISION=$(git rev-parse HEAD)

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import type { ExtensionScope } from "../extensions/registry.ts";
 import { validDate } from "../projects/history.ts";
+import { ExtensionFailure, Later } from "./queue.ts";
 
 /** One time entry a text has shown: how to find it again, its project, and all local days it covers. */
 export type EntryRef = [string, string, string[]];
@@ -38,18 +39,49 @@ export const workKey = (row: WorkRow) => "w:" + row.id;
 /** How long a report may hold its locks for the other service. */
 export const readLimitMs = 5000;
 
-/** Gives up after the limit, whether or not the source reacts to the signal. */
-export async function withinLimit<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** Where the time entries of a connection come from. There is no other way to them, so every draft counts the same time. */
+export interface EntrySource<Session> {
+  /**
+   * Without any lock and limit: when the entries began that reach into the period from long before it. They are rare,
+   * and only a look through the whole history finds them.
+   */
+  prepare(session: Session, period: string): Promise<readonly string[]>;
+  /** The entries of the period, and those found before, as they are now. */
+  read(session: Session, period: string, early: readonly string[], signal: AbortSignal): Promise<EntryData>;
+}
+
+/** Reads once, with all locks held. An extension may have rows of its own. The registered time never comes from it. */
+export async function readEntries<Session extends { scope: ExtensionScope }>(source: EntrySource<Session>, own: OwnRows | undefined, session: Session, period: string,
+  early: readonly string[]): Promise<EntryData> {
   const controller = new AbortController();
-  let timer: NodeJS.Timeout | undefined;
-  const reading = read(controller.signal);
+  let timer: NodeJS.Timeout | undefined, base: EntryData | undefined;
+  const reading = (async () => {
+    const rows = own && ownRows(own, session.scope, period, controller.signal);
+    rows?.catch(() => {});
+    try { base = await source.read(session, period, early, controller.signal); } catch { throw new Later("sourceUnavailable"); }
+    return rows ? { ...base, rows: await rows } : base;
+  })();
   reading.catch(() => {});
   try {
-    return await Promise.race([reading, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Time entries took too long")), readLimitMs); })]);
+    return await Promise.race([reading, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(base ? new ExtensionFailure("extensionReadFailed", false) : new Later("sourceUnavailable")), readLimitMs);
+    })]);
   } finally {
     clearTimeout(timer);
     controller.abort();
   }
+}
+
+export type OwnRows = (scope: Readonly<ExtensionScope>, period: string, signal?: AbortSignal) => Promise<readonly unknown[]>;
+/** A mistake in the code fails the same way every time. Anything else may be the service behind it. */
+async function ownRows(read: OwnRows, scope: ExtensionScope, period: string, signal: AbortSignal) {
+  let rows: unknown;
+  try { rows = await read(scope, period, signal); } catch (error) {
+    const mistake = error instanceof ReferenceError || (error instanceof TypeError && error.cause === undefined && !/fetch failed|network/i.test(error.message));
+    throw new ExtensionFailure("extensionReadFailed", mistake);
+  }
+  if (!Array.isArray(rows)) throw new ExtensionFailure("extensionReadFailed", true);
+  return rows as readonly unknown[];
 }
 
 /** An entry that is missing here was deleted, or is not the owner's any more. */

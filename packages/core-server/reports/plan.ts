@@ -6,11 +6,10 @@ import type { ReportTarget } from "./postgres.ts";
 import { generalInstructions, limits, promptDigest, reportPrompt, summaryPrompt, type ReportPromptContext } from "./prompts.ts";
 import { clip, plain, redact } from "./redact.ts";
 import type { Entries, EntryData } from "./entries.ts";
-import { localDays, workKey } from "./entries.ts";
-import { clientSeconds, routeMaterials, type MaterialRow, type RoutedMaterial, type Unused } from "./routing.ts";
+import { hoursOf, registeredTime } from "./time.ts";
+import { routeMaterials, type MaterialRow, type RoutedMaterial, type Unused } from "./routing.ts";
 import type { FinishContext, ReportVersion } from "./sections.ts";
-import { DaySets, holds, routed, type Basis, type Routing } from "./standing.ts";
-import { clientOnDate } from "../projects/membership.ts";
+import { DaySets, deletedMaterials, holds, routed, type Basis, type Routing } from "./standing.ts";
 import { chunks, fit, materialPieces } from "./selection.ts";
 
 /** What the owner sees about the materials of a draft. */
@@ -111,12 +110,17 @@ export async function reportVersions(db: Pool | PoolClient, target: ReportTarget
   return rows;
 }
 
-/** Daily reports of a month that can stand in for its materials. */
+/**
+ * Daily reports of a month that can stand in for its materials. If the owner deleted materials of one, its text may
+ * repeat what was to disappear, so it is only read if the owner has approved that text.
+ */
 export async function usableReports(db: PoolClient, target: ReportTarget, month: string, routing: Routing, months: readonly string[], entries: Entries,
   versions?: readonly ReportVersion[] | null) {
-  const saved = versions ? await reportVersions(db, target, versions) : await savedReports(db, target, `SELECT period FROM public.report_originals WHERE ${jobKey}
-    AND length(period)=10 AND left(period,7)=$4`, [month]);
-  return saved.filter((report): report is SavedReport & { basis: Basis } => months.includes(report.period.slice(0, 7)) && holds(report.basis, target.clientId, routing, months, entries));
+  const saved = (versions ? await reportVersions(db, target, versions) : await savedReports(db, target, `SELECT period FROM public.report_originals WHERE ${jobKey}
+    AND length(period)=10 AND left(period,7)=$4`, [month]))
+    .filter((report): report is SavedReport & { basis: Basis } => months.includes(report.period.slice(0, 7)) && holds(report.basis, target.clientId, routing, months, entries));
+  const deleted = await deletedMaterials(db, target.scope, saved.filter(report => !report.approved).flatMap(report => report.basis.materials));
+  return saved.filter(report => report.approved || !report.basis.materials.some(([id]) => deleted.has(id)));
 }
 
 /** Daily reports the owner's choices still give to the client. Their time entries are only looked at when they are read. */
@@ -135,7 +139,7 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   const { monthly, first, end } = periodRange(period, timeZone);
   const sorted = await routedMaterials(db, target.scope, clientId, period, timeZone, routing);
   const selected = selectMaterials(scope, clientId, period, timeZone, [...routing.memberships.values()].flat(), data.rows);
-  const described = selected.input.materials.map((row, index) => ({ record: selected.records[index], projectId: row.projectId,
+  const described = selected.materials.map((row, index) => ({ record: selected.records[index], projectId: row.projectId,
     text: clip(redact(plain(row.text), "（パス）"), 4000), days: selected.records[index][2] }));
   const daily = new Map((monthly ? await usableReports(db, target, period, routing, months, input.entries, input.versions) : []).map(report => [report.period, report]));
   const chosen = [...daily.values()].map(({ period: date, version, revision }) => ({ date, version, revision }));
@@ -152,32 +156,13 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   const materials: Basis["materials"] = [], inherited: Basis["inherited"] = [], read: Basis["reports"] = [];
   const records = new Map<string, Basis["records"][number]>();
 
-  const seconds = clientSeconds(data.work, clientId, first.toString(), end.toString(), timeZone, routing.memberships);
-  const activity = new Map([...seconds].map(([id, days]) => [id, new Map(days)]));
-  function active(id: string, day: string) {
-    // A note can begin before the period or a saved report can mention another day.
-    if (day < first.toString() || day >= end.toString()) return;
-    const days = activity.get(id) ?? new Map<string, number>();
-    activity.set(id, days.set(day, days.get(day) ?? 0));
-  }
-  for (const row of used) active(row.projectId, row.day);
-  for (const row of entries) for (const day of row.days) active(row.projectId, day);
-  for (const { basis: saved } of daily.values()) {
-    for (const [, id, days] of saved.places) for (const day of days) active(id, day);
-    for (const [id, days] of saved.work) for (const day of days) active(id, day);
-  }
+  const active = [...used.map(row => [row.projectId, row.day] as const), ...entries.flatMap(row => row.days.map(day => [row.projectId, day] as const)),
+    ...[...daily.values()].flatMap(({ basis: saved }) => saved.work.flatMap(([id, days]) => days.map(day => [id, day] as const)))];
+  const time = registeredTime(data.work, clientId, { first: first.toString(), end: end.toString() }, timeZone, routing, active, projectName);
+  const { projects } = time;
   // The prompt names every project with its time, so each of them, and each entry that was counted, has to stay as it is.
-  for (const [id, days] of activity) named.add([id], days.keys());
-  for (const row of data.work) {
-    const start = Temporal.Instant.from(row.start), stop = Temporal.Instant.from(row.end);
-    const days = localDays(start, stop, timeZone);
-    if (days.some(day => day >= first.toString() && day < end.toString() && clientOnDate(routing.memberships.get(row.projectId), day) === clientId)) {
-      records.set(workKey(row), [workKey(row), row.projectId, days]);
-    }
-  }
-  const projects = [...activity].map(([id, days]) => ({ id, name: projectName(id), seconds: [...days.values()].reduce((sum, value) => sum + value, 0),
-    days: [...days].map(([date, value]) => ({ date, seconds: value })).sort((a, b) => a.date < b.date ? -1 : 1) }))
-    .sort((a, b) => b.seconds - a.seconds || (a.id < b.id ? -1 : 1));
+  for (const { id, days } of projects) named.add([id], days.map(day => day.date));
+  for (const record of time.records) records.set(record[0], record);
   // Numbered by ID, so that registering more time does not renumber the texts already written.
   const order = reports.finish && projects.map(project => project.id).sort();
   const label = (id: string) => order ? `P${order.indexOf(id) + 1} ${projectName(id)}` : projectName(id);
@@ -187,7 +172,7 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     const used = places.entries().map(([[workspace, id], days]): Basis["places"][number] => [workspace, id, days]);
     const work = named.entries().map(([[id], days]): Basis["work"][number] => [id, days]);
     return { format: 3, owner: { issuer, subject, connectionId, organizationId, userId, memberId }, materials, inherited, places: used,
-      records: [...records.values()], work, reports: read, months: [...new Set([period, ...read.map(report => report.period)].map(value => value.slice(0, 7)))].sort(),
+      records: [...records.values()], hours: hoursOf(projects), work, reports: read, months: [...new Set([period, ...read.map(report => report.period)].map(value => value.slice(0, 7)))].sort(),
       assignments: Object.fromEntries(used.map(([workspace]) => [workspace, routing.assignments.get(workspace)?.version ?? 0])),
       projects: Object.fromEntries([...used.map(([, id]) => id), ...work.map(([id]) => id)].map(id => [id, routing.projectVersions.get(id) ?? 0])), setting: input.setting };
   }
@@ -274,12 +259,26 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     context: { ...context, reports: context.reports.map(report => ({ ...report, body: "" })) } } }) };
 }
 
-/** What bullets were made from. */
-export function bulletBasis(owner: ExtensionScope, period: string, setting: number, routing: Routing, records: Basis["records"]): Basis {
+/** What an extension or the core makes bullets from, and the record of it. */
+export function bulletInput(owner: ExtensionScope, target: ReportTarget, setting: number, timeZone: string, routing: Routing, data: EntryData, projectName: (id: string) => string) {
+  const { clientId, period } = target;
+  const { first, end } = periodRange(period, timeZone);
+  const { materials, records, excluded } = selectMaterials(owner, clientId, period, timeZone, [...routing.memberships.values()].flat(), data.rows);
+  const time = registeredTime(data.work, clientId, { first: first.toString(), end: end.toString() }, timeZone, routing,
+    records.flatMap(([, id, days]) => days.map(day => [id, day] as const)), projectName);
   const named = new DaySets();
-  for (const [, projectId, days] of records) named.add([projectId], days);
+  for (const { id, days } of time.projects) named.add([id], days.map(day => day.date));
+  for (const [, id, days] of records) named.add([id], days);
   const { issuer, subject, connectionId, organizationId, userId, memberId } = owner;
-  return { format: 3, owner: { issuer, subject, connectionId, organizationId, userId, memberId }, materials: [], inherited: [], places: [], records,
-    work: named.entries().map(([[id], days]) => [id, days]), reports: [], months: [period.slice(0, 7)], assignments: {},
-    projects: Object.fromEntries(records.map(([, id]) => [id, routing.projectVersions.get(id) ?? 0])), setting };
+  const basis: Basis = { format: 3, owner: { issuer, subject, connectionId, organizationId, userId, memberId }, materials: [], inherited: [], places: [],
+    records: [...records, ...time.records], hours: hoursOf(time.projects), work: named.entries().map(([[id], days]) => [id, days]), reports: [], months: [period.slice(0, 7)],
+    assignments: {}, projects: Object.fromEntries(time.projects.map(({ id }) => [id, routing.projectVersions.get(id) ?? 0])), setting };
+  return { input: { clientId, period, materials, projects: time.projects }, excluded, basis };
+}
+
+/** The registered time of a period as it is now, with the days a saved basis had named. */
+export function timeNow(target: ReportTarget, basis: Basis, timeZone: string, routing: Routing, data: EntryData, projectName: (id: string) => string) {
+  const { first, end } = periodRange(target.period, timeZone);
+  return registeredTime(data.work, target.clientId, { first: first.toString(), end: end.toString() }, timeZone, routing,
+    basis.work.flatMap(([id, days]) => days.map(day => [id, day] as const)), projectName);
 }

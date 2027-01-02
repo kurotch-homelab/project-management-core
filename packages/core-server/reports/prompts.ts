@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ExtensionFailure, extensionCode } from "./queue.ts";
 
 export interface ReportProject {
   id: string;
@@ -117,11 +118,11 @@ export async function reportPrompt(context: Omit<ReportPromptContext, "instructi
   /** The projects of P1, P2 and so on, when the text is to come in parts. */ order?: readonly string[]) {
   const { clientName, period, kind, projects } = context;
   const standard = generalInstructions(kind, !!order);
-  const given = await build?.(Object.freeze(structuredClone({ ...context, instructions: standard }))) ?? standard;
+  const given = await (build && extensionCode(() => build(Object.freeze(structuredClone({ ...context, instructions: standard }))))) ?? standard;
   const timed = projects.filter(project => project.seconds > 0);
   const byId = new Map(projects.map(project => [project.id, project]));
   const { instructions } = typeof given === "string" ? { instructions: given } : given;
-  if (typeof instructions !== "string" || !instructions.trim() || instructions.length > limits.instructions) throw new Error("Invalid report prompt");
+  if (typeof instructions !== "string" || !instructions.trim() || instructions.length > limits.instructions) throw new ExtensionFailure("extensionFailed", true);
   return checked([rules,
     `対象：${oneLine(clientName)}　${period} の${kind === "daily" ? "日報" : "月報"}`,
     "## 書き方\n" + instructions.trim(),

@@ -50,7 +50,7 @@
         },
         "moved": {
           "const": true,
-          "description": "割り当てが変わったことを本人が確認した"
+          "description": "割り当てか時間記録が変わったことを本人が確認した"
         }
       }
     }

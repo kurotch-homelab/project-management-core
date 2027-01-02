@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { Pool } from "pg";
+import { createPool } from "@project-management/core-server/database";
 import { ownerFixture, organization, projectId, clientId } from "../../../../packages/core-server/test/owner-fixture.ts";
 import { ownerHttp } from "../../../../packages/core-server/test/owner-http.mjs";
 
@@ -22,11 +22,11 @@ test("published desktop exchanges time, materials and a draft with the server", 
   assert.ok(live===undefined || ["claude","codex"].includes(live));
   const url=new URL(adminUrl);
   assert.equal(url.hostname,"127.0.0.1");
-  const admin=new Pool({connectionString:adminUrl});
+  const admin=createPool({connectionString:adminUrl});
   const dbName="agent_fixture_"+crypto.randomUUID().replaceAll("-","");
   await admin.query('CREATE DATABASE "'+dbName+'" TEMPLATE template0');
   url.pathname="/"+dbName;const database=url.href;
-  const pool=new Pool({connectionString:database});
+  const pool=createPool({connectionString:database});
   t.after(()=>pool.end());
   process.once("beforeExit",async()=>{try{await admin.query('DROP DATABASE "'+dbName+'" WITH (FORCE)')}finally{await admin.end()}});
   const migrations=["extensions/001_client_extensions.sql","extensions/002_running_jobs.sql","projects/001_project_history.sql","contracts/001_monthly_contracts.sql","sync/001_device_events.sql","sync/002_candidate_scope.sql","sync/003_device_pairing.sql","reports/001_report_drafts.sql","reports/002_report_revisions.sql","reports/003_report_generation.sql","reports/004_report_finishing.sql","mail/001_owner_mail.sql"];

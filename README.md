@@ -20,7 +20,7 @@ npm start
 curl -i http://127.0.0.1:3000/api/health
 ```
 
-応答は HTTP 200、本文は `ok` です。Web と API は同じプロセスで動作し、DB・外部サービス・拡張の設定は不要です。ポートは環境変数 `PORT` で変更できます。
+応答は HTTP 200、本文は `ok` です。プロセスが応答できることだけを表し、[DB が止まっていても変わりません](packages/core-server/database/README.md#db-が止まっている間)。Web と API は同じプロセスで動作し、DB・外部サービス・拡張の設定は不要です。ポートは環境変数 `PORT` で変更できます。
 
 別のアプリに本体を組み込む場合は、[core-sdk の内容とビルド手順](sdk/README.md)を参照してください。
 

@@ -42,7 +42,7 @@ test("the one check agrees with a plain table of days", () => {
     const entries = new Map(records.flatMap(([key, projectId, covered]) => next() < 0.04 ? [] : [[key, { projectId: next() < 0.05 ? pick(projects) : projectId, days: next() < 0.05 ? span() : covered }] as const]));
     const months = pick([["2025-11", "2025-12"], ["2025-11", "2025-12"], ["2025-12"]]);
     const needed = pick([["2025-12"], ["2025-11"], ["2025-12"]]);
-    const basis: Basis = { format: 3, owner: { issuer: "i", subject: "s", connectionId: "c", organizationId: "o", userId: "u", memberId: "m" }, materials: [], inherited: [], places: used, records,
+    const basis: Basis = { format: 3, owner: { issuer: "i", subject: "s", connectionId: "c", organizationId: "o", userId: "u", memberId: "m" }, materials: [], inherited: [], places: used, records, hours: [],
       work: records.map(([, id, covered]) => [id, covered]), reports: [], months: needed, assignments: {}, projects: {}, setting: 1 };
 
     const on = (project: string | null | undefined, day: string) => project ? owner.get(project)![days.indexOf(day)] : null;

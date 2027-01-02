@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { Pool } from "pg";
+import { createPool } from "@project-management/core-server/database";
 import { ownerFixture, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 import { chooseOption, organizationSelect } from "./controls.mjs";
 import { foreground, holdResponse } from "./foreground.mjs";
@@ -15,7 +15,7 @@ test("owner reviews scoped device observations without changing registered work"
   assert.ok(process.env.PGHOST?.startsWith("/"));
   const db = new URL("postgresql://summary_demo@localhost/summary_demo");
   db.searchParams.set("host", process.env.PGHOST);
-  const pool = new Pool({ connectionString: db.href });
+  const pool = createPool({ connectionString: db.href });
   t.after(() => pool.end());
   assert.equal((await pool.query("SELECT 1 FROM sync_devices")).rowCount, 0);
   const clock = new URL("./owner-summary-clock.mjs", import.meta.url);

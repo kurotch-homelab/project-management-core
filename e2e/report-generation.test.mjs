@@ -89,7 +89,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   await body.waitFor();
   await shot("report-moved");
   await button("この版を承認").press("Enter");
-  const doubt = page.getByRole("dialog", { name: "割り当てが変わった下書きを承認しますか" });
+  const doubt = page.getByRole("dialog", { name: "次の点を確認して承認しますか" });
   await doubt.waitFor();
   await shot("report-moved-delete");
   await doubt.getByRole("button", { name: "やめる" }).press("Enter");

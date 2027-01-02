@@ -261,6 +261,11 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 2147483647
+            },
+            "problem": {
+              "type": "string",
+              "minLength": 1,
+              "description": "自動作成を始められずに待っている期間がある場合の理由。サーバーが間隔を延ばしながら再試行する"
             }
           }
         },
@@ -417,6 +422,40 @@
         "deleted": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "Standing": {
+      "type": "object",
+      "description": "保存済みの下書きの元になったものが、今も作成したときのままか",
+      "additionalProperties": false,
+      "required": [
+        "routing",
+        "time",
+        "deleted"
+      ],
+      "properties": {
+        "routing": {
+          "enum": [
+            "current",
+            "changed",
+            "unknown"
+          ],
+          "description": "作業場所の割り当て、除外、案件の所属。unknown は記録がない以前の下書き"
+        },
+        "time": {
+          "enum": [
+            "current",
+            "changed",
+            "unknown",
+            "unavailable"
+          ],
+          "description": "時間記録と登録時間。unavailable は今は読み取れない"
+        },
+        "deleted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "元の素材のうち、本人が削除した件数"
         }
       }
     }

@@ -17,7 +17,8 @@ trap 'exit 1' INT TERM
 export PGHOST="$demo_dir" PGPASSFILE=/dev/null
 unset PGPASSWORD
 pg_tool initdb -D "$demo_dir/data" -U summary_demo -A trust --no-locale -E UTF8 >/dev/null
-printf "\nlisten_addresses = ''\nunix_socket_directories = '%s'\nport = 5432\n" "$demo_dir" >> "$demo_dir/data/postgresql.conf"
+# Suites that run side by side share it, each with the pools of its own servers.
+printf "\nmax_connections = 400\nlisten_addresses = ''\nunix_socket_directories = '%s'\nport = 5432\n" "$demo_dir" >> "$demo_dir/data/postgresql.conf"
 pg_tool pg_ctl -w -D "$demo_dir/data" -l "$demo_dir/postgres.log" start >/dev/null
 started=true
 migrations=${DEMO_MIGRATIONS_DIR:-packages/core-server}

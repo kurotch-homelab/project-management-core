@@ -12,12 +12,12 @@ test("only uninterrupted, confirmed project membership covers a whole source tex
     [period, { ...period, clientId: "a0", from: "2025-03-02", untilExclusive: "2025-03-03" }],
     [{ ...period, untilExclusive: "2025-03-02" }, { ...period, from: "2025-03-03" }],
   ]) {
-    const { input, excluded } = selectMaterials(scope, "a", "2025-03", "Asia/Tokyo", memberships, [row]);
-    assert.deepEqual(input.materials, []);
+    const { materials, excluded } = selectMaterials(scope, "a", "2025-03", "Asia/Tokyo", memberships, [row]);
+    assert.deepEqual(materials, []);
     assert.equal(excluded, 1);
-    assert.equal(localDraft(input), "2025-03 月報\n対象の素材はありません。");
+    assert.equal(localDraft({ period: "2025-03", materials }), "2025-03 月報\n対象の素材はありません。");
   }
-  const { input, excluded } = selectMaterials(scope, "a", "2025-03", "Asia/Tokyo", [period], [row, null, { ...row, end: row.start }]);
+  const { materials, excluded } = selectMaterials(scope, "a", "2025-03", "Asia/Tokyo", [period], [row, null, { ...row, end: row.start }]);
   assert.equal(excluded, 2);
-  assert.equal(localDraft(input), "2025-03 月報\n・確認済み");
+  assert.equal(localDraft({ period: "2025-03", materials }), "2025-03 月報\n・確認済み");
 });

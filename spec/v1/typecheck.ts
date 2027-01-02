@@ -103,6 +103,10 @@ type ChangeReport = operations["changeReportReview"]["requestBody"]["content"]["
 export function approveLatest(review: Review): ChangeReport {
   return { action: "approve", revision: review.revisions[review.revisions.length - 1].revision };
 }
+type Standing = operations["getReportStanding"]["responses"][200]["content"]["application/json"];
+export function needsAnotherLook({ routing, time, deleted }: Standing): boolean {
+  return routing === "changed" || time === "changed" || time === "unavailable" || deleted > 0;
+}
 type Download = operations["downloadReportMarkdown"];
 export function markdownFilename(response: Download["responses"][200]["headers"]): string {
   return response["Content-Disposition"];

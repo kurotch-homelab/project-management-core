@@ -156,8 +156,8 @@ test("project eligibility follows half-open membership dates, even if a project 
   };
   const result = forecastMonth(args);
   assert.deepEqual(result.projects, [
-    { clientId: "a", projectId: "dev", actualSeconds: 6, forecast: available(8) },
-    { clientId: "b", projectId: "dev", actualSeconds: 3, forecast: available(4) },
+    { clientId: "a", projectId: "dev", actualSeconds: 6, forecast: available(8), historyDays: 2 },
+    { clientId: "b", projectId: "dev", actualSeconds: 3, forecast: available(4), historyDays: 1 },
   ]);
   assert.deepEqual(result.forecast, available(12));
 });
@@ -263,4 +263,18 @@ test("invalid dates, reversed memberships and non-integer or unrepresentable sec
   assert.throws(() => forecastMonth({ ...input, breakdown: [
     work(input.today, dev, Number.MAX_SAFE_INTEGER), work(input.today, support, 1),
   ] }), RangeError);
+});
+
+test("a project that came to the client within the window says how many days its pace rests on", () => {
+  const days = (result: ReturnType<typeof forecastMonth>) => result.projects.map(p => [p.clientId, p.projectId, p.forecast.seconds, p.historyDays]);
+  const before = { ...dev, untilExclusive: "2025-12-26" }, moved = { ...dev, clientId: "b", from: "2025-12-26" };
+  // One Friday of two: half of what the client had then, so a shortfall may not be one.
+  assert.deepEqual(days(forecastMonth({ ...input, absentDates: [], projects: [before, moved], today: "2025-12-29",
+    breakdown: [work("2025-12-22", dev, 10), work("2025-12-26", moved, 8 * hour)] })), [["a", "dev", 10, undefined], ["b", "dev", 8 * hour, 3]]);
+  // Work from before the assignment counts from its first day on. A project that only just began has no more than that.
+  const late = { ...dev, from: "2025-12-29" };
+  const row = { date: "2025-12-24", clientId: null, projectId: "dev", seconds: hour };
+  assert.deepEqual(days(forecastMonth({ ...input, absentDates: [], projects: [late], breakdown: [row] })).find(([client]) => client), ["a", "dev", hour / 2, 5]);
+  assert.equal(days(forecastMonth({ ...input, absentDates: [], projects: [late], breakdown: [] }))[0][3], 0);
+  assert.equal(days(forecastMonth({ ...input, projects: [dev], breakdown: [] }))[0][3], undefined);
 });

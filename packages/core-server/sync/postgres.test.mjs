@@ -9,7 +9,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { Pool } from "pg";
+import { createPool } from "../database/index.ts";
 import { receiveDeviceEvents } from "./routes.ts";
 import retry from "../../protocol/examples/retry.json" with { type: "json" };
 // Frozen requests and receipts from the first published v1 (b7891a9), independent of today's schema.
@@ -95,7 +95,7 @@ test("registered devices synchronize over HTTP with the disposable PostgreSQL da
   assert.match(process.env.PGHOST ?? "", /^\/tmp\/summary-demo-[A-Za-z0-9]+$/);
   const database = new URL("postgresql://summary_demo@localhost/summary_demo");
   database.searchParams.set("host", process.env.PGHOST);
-  const db = new Pool({ connectionString: database.href });
+  const db = createPool({ connectionString: database.href });
   t.after(() => db.end());
   const env = { CONTRACT_DATABASE_URL: database.href };
   const endpoint = await server(t, env);
