@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="../Contracts/Agent.Contracts.csproj" />
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>

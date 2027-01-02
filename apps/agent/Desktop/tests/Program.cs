@@ -26,6 +26,7 @@ internal static partial class Program
 
     public static async Task Main(string[] args)
     {
+        if(args is ["--read-only-trial"]){ReadOnlyTrial();return;}
         if (args is ["--hub"] or ["--hub", "--drop-after-two"])
         {
             await using var manual = new LocalHub(DesktopProgram.DemoHub.Port) { DropAfterTwo = args.Length == 2 };
@@ -34,6 +35,7 @@ internal static partial class Program
         }
         if (args is ["--native-file-identity", var rid]) CheckNativeFileIdentity(rid);
         else if (args.Length != 0) throw new ArgumentException("Unknown DesktopChecks arguments.");
+        await ActivityChecks();
 
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestApp));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

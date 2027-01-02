@@ -15,6 +15,9 @@ public sealed class AgentApp : Application
     private HttpClient? client;
     private Resident? host;
     private SettingsWindow? settings;
+    private DeviceWindow? device;
+    private readonly CancellationTokenSource activation = new();
+    private const string ActivationPipe = "ProjectManagement.Agent.Activate";
     private TrayIcon? tray;
     private DispatcherTimer? timer;
     private ResidentMenu? menu;
@@ -43,8 +46,33 @@ public sealed class AgentApp : Application
         {
             var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ProjectManagement.Agent");
-            lease = Program.AcquireLease(root);
+            try { lease = Program.AcquireLease(root); }
+            catch (IOException) {
+                using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", ActivationPipe, System.IO.Pipes.PipeDirection.Out,
+                    System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+                await pipe.ConnectAsync(2000);
+                await pipe.WriteAsync(new byte[]{1}); quitting = true; desktop.Shutdown(); return;
+            }
+            _ = ListenAsync();
             var folder = Path.Combine(root, demo ? "demo" : "device");
+            if (!demo) {
+                device = new DeviceWindow(folder);
+                var native = new NativeMenu();
+                var state = new NativeMenuItem { Header = device.Status, IsEnabled = false };
+                native.Add(state);
+                void Item(string label, Func<Task> action) {
+                    var item = new NativeMenuItem { Header = label };
+                    item.Click += async (_, _) => await action(); native.Add(item);
+                }
+                Item("設定を開く", () => { ShowSettings(); return Task.CompletedTask; });
+                Item("Web を開く",device.OpenWeb); Item("終了",QuitAsync);
+                using var image = AssetLoader.Open(new Uri("avares://Agent.Desktop/Assets/tray.png"));
+                tray = new TrayIcon { Icon = new WindowIcon(image), Menu = native, IsVisible = true };
+                tray.Clicked += (_, _) => ShowSettings(); TrayIcon.SetIcons(this,[tray]);
+                device.Changed += () => { state.Header = tray.ToolTipText = device.Status; };
+                if (desktop.Args?.Contains("--background") != true) ShowSettings();
+                await device.Tick(); return;
+            }
             client = Program.LocalClient(demo ? Program.DemoHub : Program.LocalWeb);
             host = await Program.OpenAsync(folder, demo, client);
             if (quitting) return;
@@ -74,8 +102,22 @@ public sealed class AgentApp : Application
     private void ShowSettings()
     {
         if (quitting) return;
-        settings!.Show();
+        if (device != null) { device.Show(); device.Activate(); return; }
+        if (settings == null) return;
+        settings.Show();
         settings.Activate();
+    }
+
+    private async Task ListenAsync()
+    {
+        try {
+            while (!activation.IsCancellationRequested) {
+                using var pipe = new System.IO.Pipes.NamedPipeServerStream(ActivationPipe,System.IO.Pipes.PipeDirection.In,1,
+                    System.IO.Pipes.PipeTransmissionMode.Byte,System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync(activation.Token);
+                if (await pipe.ReadAsync(new byte[1],activation.Token) > 0) ShowSettings();
+            }
+        } catch (OperationCanceledException) { } catch (IOException) { }
     }
 
     private void Refresh()
@@ -88,6 +130,8 @@ public sealed class AgentApp : Application
     {
         if (quitting) return;
         quitting = true;
+        await activation.CancelAsync();
+        if (device != null) await device.Finish();
         await initialization;
         timer?.Stop();
         if (host != null)

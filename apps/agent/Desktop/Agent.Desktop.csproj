@@ -6,6 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="AgentHubOrigin" Value="$(AgentHubOrigin)" />
+    <AssemblyMetadata Include="AgentUpdateFeed" Value="$(AgentUpdateFeed)" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
     <ProjectReference Include="../Platform/Agent.Platform.csproj" />
     <ProjectReference Include="../Sync/Agent.Sync.csproj" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
