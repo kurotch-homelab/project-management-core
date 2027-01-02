@@ -760,7 +760,7 @@ paths:
         '404': { description: 対象の原本を参照できない }
         '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
         '422':
-          description: 保存も承認もしていない。text は本人の文の番号（0 から）。looksFixed は、プログラムが付ける部分と同じ形の行がある文で、1 つに決まらなければ null。invalidText は、変えた文（承認では保存済みの文）が正しくなく、error がその理由。
+          description: 保存も承認もしていない。text は本人の文の番号（0 から）。looksFixed は、プログラムが付ける部分と区別して本文に入れられない文で、1 つに決まらなければ null。invalidText は、変えた文（承認では保存済みの文）が正しくなく、error がその理由。
           content:
             application/json:
               schema:

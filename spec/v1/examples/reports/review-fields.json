@@ -4,13 +4,14 @@
   "revisions": [
     {
       "revision": 1,
-      "body": "作業を進めた\n## 案件A\n<!-- work project-a 2025-12-15 5400 -->\n### 場所\n自宅\n### 期日\n2025-12-20\n### 作業一覧\n",
+      "body": "<!-- line --># 進めた作業\n## 案件A\n<!-- work project-a 2025-12-15 5400 -->\n### 場所\n自宅\n### 期日\n2025-12-20\n### 作業一覧\n",
       "approvedAt": null,
       "parts": [
         {
           "kind": "text",
-          "text": "作業を進めた",
+          "text": "# 進めた作業",
           "label": "概要",
+          "saved": "<!-- line --># 進めた作業",
           "rule": "全体を短くまとめます。"
         },
         {

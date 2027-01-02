@@ -49,7 +49,7 @@
             ]
           },
           "parts": {
-            "description": "本文を分けられる拡張機能だけが返す。つなぐと body と同じ。分けられなかったときは null で、修正できない",
+            "description": "本文を分けられる拡張機能だけが返す。saved があれば saved、なければ text をつなぐと body と同じ。分けられなかったときは null で、修正できない",
             "anyOf": [
               {
                 "type": "array",
@@ -95,11 +95,16 @@
                           "description": "本人が書く部分"
                         },
                         "text": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "本人が書いた文。画面と保存の要求はこれを使う"
                         },
                         "label": {
                           "type": "string",
                           "description": "欄の名前"
+                        },
+                        "saved": {
+                          "type": "string",
+                          "description": "body のこの場所にある文字。text と違うときだけ付く。画面には出さない"
                         },
                         "rule": {
                           "type": "string",

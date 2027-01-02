@@ -19,7 +19,9 @@ export interface ReportField {
   collapsed?: boolean;
 }
 /** The owner's own. */
-export interface ReportTextPart extends ReportField { kind: "text"; text: string;
+export interface ReportTextPart extends ReportField { kind: "text"; /** As the owner wrote it, and reads and edits it. */ text: string;
+  /** What the saved text has in this place, if that is something else. See `WriteReportText`. */
+  saved?: string;
   /**
    * Why this text is not right, in words for the owner. Follows from the saved text alone. The owner cannot change a
    * text into one with an error, and cannot approve a report that has one. Texts that were left alone do not stop a save.
@@ -30,10 +32,17 @@ export interface ReportTextPart extends ReportField { kind: "text"; text: string
 export type ReportPart = ReportFixedPart | ReportTextPart;
 
 /**
- * Tells the parts of a saved text apart. Joined, they are the same text to the last character. Runs synchronously and
+ * Tells the parts of a saved text apart. Joined, with `saved` where a part has it, they are the same text to the last
+ * character. Runs synchronously and
  * without side effects, on every text of the extension, also on ones that were saved before or made by `generate`.
  */
 export type SplitReport = (body: string) => { parts: readonly ReportPart[] };
+
+/**
+ * Turns a text of the owner into what is saved for it, so that `split` never takes it for a part of the program and
+ * gives back exactly the same `text`. Called only for texts that the owner changed. Without it they are saved as they are.
+ */
+export type WriteReportText = (text: string, part: Readonly<ReportTextPart>) => string;
 
 /** The owner's texts of one revision, in the order of its `text` parts. Everything else stays as it was saved. */
 export interface ReportTextChange { action: "saveTexts"; revision: number; approved: boolean; texts: string[] }
@@ -45,7 +54,8 @@ export function validTextChange(value: unknown): value is ReportTextChange {
     value.texts.every(text => typeof text === "string" && !/[\0\p{Cs}]/u.test(text));
 }
 
-const joined = (parts: readonly ReportPart[]) => parts.map(part => part.text).join("");
+const stored = (part: ReportPart) => part.kind === "text" ? part.saved ?? part.text : part.text;
+const joined = (parts: readonly ReportPart[]) => parts.map(stored).join("");
 
 const isText = (value: unknown) => typeof value === "string";
 const optional = (value: unknown, accept: (value: unknown) => boolean) => value === undefined || accept(value);
@@ -67,9 +77,9 @@ function readPart(part: ReportPart): ReportPart {
   const { kind, text, label } = part;
   if (!isText(text) || !isText(label)) throw new Error("Invalid part");
   if (kind === "fixed" && optional(part.section, isFlag)) return { kind, text, label, ...(part.section && { section: true }) };
-  if (kind !== "text" || !optional(part.rule, isText) || !optional(part.error, isText) || !optional(part.input, validInput) || !optional(part.collapsed, isFlag)) throw new Error("Invalid part");
-  const { rule, error, input, collapsed } = part;
-  return { kind, text, label, ...(rule && { rule }), ...(error && { error }), ...(input && { input: input.type === "date" ? { type: input.type, ...(input.min && { min: input.min }), ...(input.max && { max: input.max }) }
+  if (kind !== "text" || !optional(part.saved, isText) || !optional(part.rule, isText) || !optional(part.error, isText) || !optional(part.input, validInput) || !optional(part.collapsed, isFlag)) throw new Error("Invalid part");
+  const { saved, rule, error, input, collapsed } = part;
+  return { kind, text, label, ...(saved !== undefined && saved !== text && { saved }), ...(rule && { rule }), ...(error && { error }), ...(input && { input: input.type === "date" ? { type: input.type, ...(input.min && { min: input.min }), ...(input.max && { max: input.max }) }
     : { type: input.type, options: input.options.map(({ value, label }) => ({ value, label })) } }), ...(collapsed && { collapsed: true }) };
 }
 
@@ -87,17 +97,6 @@ export function partsOf(split: SplitReport | undefined, body: string): ReportPar
   } catch { return null; }
 }
 
-function put(parts: readonly ReportPart[], texts: readonly string[]) {
-  let next = 0;
-  return parts.map(part => part.kind === "text" ? { ...part, text: texts[next++] } : part);
-}
-
-/** The parts as the program reads them now, or null if they are not exactly these any more. All but the texts may depend on the text. */
-function reread(split: SplitReport | undefined, parts: readonly ReportPart[]) {
-  const again = partsOf(split, joined(parts));
-  return again?.length === parts.length && again.every(({ kind, text }, index) => kind === parts[index].kind && text === parts[index].text) ? again : null;
-}
-
 const textParts = (parts: readonly ReportPart[]) => parts.filter(part => part.kind === "text");
 
 /** The first text that is not right, by its number among the owner's texts. */
@@ -106,24 +105,53 @@ export function firstError(parts: readonly ReportPart[] | null, among: (text: nu
   return null;
 }
 
+/** Every text as the owner wrote it, between the parts of the program. For handing on, where nothing has to be told apart. */
+export function plainBody(split: SplitReport | undefined, body: string) {
+  return split && partsOf(split, body)?.map(part => part.text).join("") || body;
+}
+
+/** A body that the extension could not divide. Its field holds all of it, so a repair can bring the parts back. */
+const undivided = (parts: readonly ReportPart[]) => parts.length === 1 && parts[0].kind === "text" && !parts[0].label;
+
 /**
- * The saved text with the owner's texts in their places. `stale` if they do not belong to it. `mistaken` if the
- * program would read one of them as its own part, with the number of that text if it is a single one. `wrong` if the
- * owner changed one into a text that is not right.
+ * The saved text with the owner's texts in their places. Only what the owner changed is written anew. `stale` if the
+ * texts do not belong to it. `mistaken` if the program would not read every part back as it was meant, with the number
+ * of the text if it is a single one. `wrong` if the owner changed one into a text that is not right.
  */
-export function replaceTexts(split: SplitReport | undefined, body: string, texts: readonly string[]):
+export function replaceTexts({ split, write }: { split?: SplitReport; write?: WriteReportText }, body: string, texts: readonly string[]):
   { body: string } | { refused: "stale" } | { refused: "mistaken"; text: number | null } | { refused: "wrong"; text: number; error: string } {
   const parts = partsOf(split, body);
   if (!parts) return { refused: "stale" };
-  const saved = textParts(parts).map(part => part.text);
-  if (saved.length !== texts.length) return { refused: "stale" };
-  const changed = put(parts, texts);
-  const again = reread(split, changed);
-  if (again) {
-    const wrong = firstError(again, index => texts[index] !== saved[index]);
-    return wrong ? { refused: "wrong", ...wrong } : { body: joined(changed) };
+  const before = textParts(parts).map(part => part.text);
+  if (before.length !== texts.length) return { refused: "stale" };
+  const whole = undivided(parts);
+
+  /** The parts as the program reads them with these texts, or null if it does not read exactly these. */
+  function placed(texts: readonly string[]) {
+    let next = 0;
+    const meant: ReportPart[] = [];
+    for (const part of parts!) {
+      if (part.kind === "fixed") { meant.push(part); continue; }
+      const text = texts[next++];
+      if (text === part.text) { meant.push(part); continue; }
+      let saved: unknown = text;
+      if (write && !whole) try { saved = write(text, structuredClone(part)); } catch { return null; }
+      if (saved instanceof Promise) saved.catch(() => {});
+      if (typeof saved !== "string" || /[\0\p{Cs}]/u.test(saved)) return null;
+      meant.push({ ...part, text, saved });
+    }
+    const body = joined(meant), again = partsOf(split, body);
+    if (!again) return null;
+    if (whole && !undivided(again)) return { body, parts: [] };
+    return again.length === meant.length && again.every((part, index) => part.kind === meant[index].kind && part.text === meant[index].text &&
+      stored(part) === stored(meant[index])) ? { body, parts: again } : null;
   }
-  const text = texts.findIndex((value, index) => value !== saved[index] && !reread(split, put(parts, saved.with(index, value))));
+  const result = placed(texts);
+  if (result) {
+    const wrong = firstError(result.parts, index => texts[index] !== before[index]);
+    return wrong ? { refused: "wrong", ...wrong } : { body: result.body };
+  }
+  const text = texts.findIndex((value, index) => value !== before[index] && !placed(before.with(index, value)));
   return { refused: "mistaken", text: text < 0 ? null : text };
 }
 

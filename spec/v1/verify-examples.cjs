@@ -315,7 +315,7 @@ for (const invalid of [{ ...approve, body: save.body }, { ...save, revision: 0 }
 const saveTexts = example("reports", "save-texts", "report-change");
 const reviewParts = example("reports", "review-parts", "report-review");
 const reviewFields = example("reports", "review-fields", "report-review");
-for (const { body, parts } of [...reviewParts.revisions, ...reviewFields.revisions]) assert.equal(parts.map(part => part.text).join(""), body);
+for (const { body, parts } of [...reviewParts.revisions, ...reviewFields.revisions]) assert.equal(parts.map(part => part.saved ?? part.text).join(""), body);
 const [before, after] = reviewParts.revisions.map(({ parts }) => parts);
 assert.deepEqual(after.filter(part => part.kind === "text").map(part => part.text), saveTexts.texts);
 assert.deepEqual(after.filter(part => part.kind === "fixed"), before.filter(part => part.kind === "fixed"));

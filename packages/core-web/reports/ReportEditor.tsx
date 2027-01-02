@@ -6,7 +6,7 @@ import Modal from "@cloudscape-design/components/modal";
 import Button from "@cloudscape-design/components/button";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import type { DraftStanding, ReportChange, ReportReview, ReportTextChange } from "@project-management/core-server";
-import { bodyOf, firstError, firstMisfit, isUnclear, isWhole, partsOf, sameFrame, textsOf } from "./parts";
+import { firstError, firstMisfit, isUnclear, isWhole, partsOf, sameFrame, sameTexts, textsOf } from "./parts";
 import { ReportText, type PartProblem } from "./ReportText";
 
 interface Props {
@@ -86,7 +86,9 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
         !isUnclear(latest) && sameFrame(draft.parts, partsOf(latest))) {
         setMessage("未保存の修正を復元しました。内容を確認して保存してください。");
       } else {
-        const saved = sameOriginal && latest.revision === draft.revision + 1 && latest.body === bodyOf(draft.parts);
+        const saved = sameOriginal && latest.revision === draft.revision + 1 && !isUnclear(latest) &&
+          // A text in one piece can have been divided by the save.
+          (isWhole(draft.parts) ? draft.parts[0].text === latest.body : sameFrame(draft.parts, partsOf(latest)) && sameTexts(draft.parts, partsOf(latest)));
         if (saved) edits.delete(extensionId); else edits.refuse(extensionId);
         if (sameOriginal) {
           setMessage(saved ? `修正は本文 ${latest.revision} 版に保存されています。`
@@ -105,15 +107,14 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
   // The page keeps the only copy of an unsaved text, so giving it up there also changes what is shown here.
   const draft = edits.get(extensionId);
   const parts = draft?.jobId === jobId ? draft.parts : latest ? partsOf(latest) : [];
-  const body = bodyOf(parts);
-  const dirty = !!latest && latest.body !== body;
+  const dirty = !!latest && !sameTexts(parts, partsOf(latest));
   const warnings = review?.current ? concerns(standing, !!review.moved) : [];
   function edit(index: number, text: string) {
     if (!latest || busy) return;
     setMessage("");
     setProblem(null);
     const changed = parts.with(index, { ...parts[index], text });
-    if (bodyOf(changed) === latest.body) edits.delete(extensionId);
+    if (sameTexts(changed, partsOf(latest))) edits.delete(extensionId);
     else edits.set(extensionId, { stamp, version, client, period, jobId, originalVersion, revision: latest.revision, approvedAt: latest.approvedAt, parts: changed });
   }
 
@@ -211,7 +212,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
         <p role="status">{dirty ? "未保存の変更があります。修正を保存してから承認してください。"
           : `本文 ${latest.revision} 版　${latest.approvedAt ? "承認済み" : "未承認"}`}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <Button disabled={busy || !dirty || !body.trim()} onClick={() => void act("save")}>修正を保存</Button>
+          <Button disabled={busy || !dirty || !parts.some(part => part.text.trim())} onClick={() => void act("save")}>修正を保存</Button>
           <Button disabled={busy || dirty || !!latest.approvedAt || !standing} onClick={() => { if (warnings.length && !firstError(parts)) setAsked(true); else void act("approve"); }}>この版を承認</Button>
           <Button disabled={busy || dirty || !latest.approvedAt} onClick={() => void act("export")}>Markdownを出力</Button>
         </div>

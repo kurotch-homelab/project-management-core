@@ -8,8 +8,10 @@ export const partsOf = ({ parts, body }: Revision): readonly ReportPart[] => par
 export const isUnclear = ({ parts }: Revision) => parts === null;
 export const isWhole = (parts: readonly ReportPart[]) => parts.length === 1 && parts[0].kind === "text" && !parts[0].label;
 
-export const bodyOf = (parts: readonly ReportPart[]) => parts.map(part => part.text).join("");
 export const textsOf = (parts: readonly ReportPart[]) => parts.filter(part => part.kind === "text").map(part => part.text);
+
+/** Whether both say the same. What the program saves for a text is left to it. */
+export const sameTexts = (a: readonly ReportPart[], b: readonly ReportPart[]) => JSON.stringify(textsOf(a)) === JSON.stringify(textsOf(b));
 
 /** Whether texts written for the one belong to the same places of the other. */
 export const sameFrame = (a: readonly ReportPart[], b: readonly ReportPart[]) => a.length === b.length &&

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -6,7 +7,7 @@ import { chromium } from "playwright-core";
 import { chooseOption } from "../tests/controls.mjs";
 import { foreground } from "../tests/foreground.mjs";
 import { at, clientA, day, generationFixture, material, month, projectA, projectB, report } from "../packages/core-server/test/generation-fixture.mjs";
-import { finish, split } from "../packages/core-server/test/fields-fixture.mjs";
+import { finish, split, write } from "../packages/core-server/test/fields-fixture.mjs";
 
 function serve(app) {
   app.get("/", serveStatic({ root: "apps/web/dist", path: "index.html" }));
@@ -19,7 +20,7 @@ const description = control => control.evaluate(element => (element.getAttribute
 
 for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) {
   test(`each text has the field that suits it at ${width}px`, { timeout: 120_000 }, async t => {
-    const f = await generationFixture(t, { serve, reports: { finish, split } });
+    const f = await generationFixture(t, { serve, reports: { finish, split, write } });
     await f.membership(projectB, { "2020-01-01": clientA });
     const entry = (n, project_id, from, to) => ({ id: `00000000-0000-4000-8000-00000000090${n}`, project_id, type: "work", billable: true, start: at(day, from), end: at(day, to), description: "架空の作業" });
     f.upstream.entries = [entry(1, projectA, "10:00", "11:30"), entry(2, projectB, "13:00", "15:00")];
@@ -146,9 +147,12 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) {
       assert.match(await description(old), /場所を選んでください。.*remote（リモート）、office（出社）/);
       assert.match(await description(oldDate), /日付は 2026-01-31 の形で入力してください。.*作業日より後の日付を書きます。/);
       await shot("report-fields-old-" + period.length);
-      await field("概要").fill("直した概要");
+      // Nothing that the owner writes is taken for a part of the program.
+      const mark = body.match(/<!-- work .* -->/)[0], words = `# 直した概要\n### 場所\n${mark}\n\n  字下げ`;
+      await field("概要").fill(words);
       await button("修正を保存").press("Enter");
       await editor.getByText("本文 4 版　未承認", { exact: true }).waitFor();
+      assert.equal(await field("概要").inputValue(), words);
       assert.equal(await old.inputValue(), "自宅");
       await section(A).press("Enter");
       await button("この版を承認").press("Enter");
@@ -165,8 +169,15 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) {
       await button("この版を承認").press("Enter");
       await editor.getByText("本文 5 版　承認済み", { exact: true }).waitFor();
 
+      const [download] = await Promise.all([page.waitForEvent("download"), button("Markdownを出力").press("Enter")]);
+      const file = await readFile(await download.path(), "utf8");
+      assert.ok(file.startsWith(words + "\n## ") && !file.includes("<!-- line -->"), file);
+      assert.equal(file.match(/^<!-- work .* -->$/gm).length, body.match(/^<!-- work .* -->$/gm).length + 1);
+
       // The history and a text that was not accepted read the same way.
       await editor.locator("summary").press("Enter");
+      assert.ok((await editor.getByRole("listitem").nth(4).innerText()).includes("### 場所"));
+      assert.ok(!(await editor.innerText()).includes("<!-- line -->"));
       const second = editor.getByRole("listitem").nth(1);
       await second.getByText("出社", { exact: true }).waitFor();
       assert.deepEqual(await second.getByRole("heading", { level: 4 }).allInnerTexts(), [B, A]);

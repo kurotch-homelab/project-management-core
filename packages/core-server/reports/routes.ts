@@ -5,7 +5,7 @@ import { extensionScopeKey, extensionView, type ExtensionScope } from "../extens
 import { currentEntries, readEntries, type Entries, type EntryData, type EntrySource } from "./entries.ts";
 import { localDraft, reportMonths, validPeriod, type ReportConfiguration } from "./materials.ts";
 import { bulletInput, timeNow } from "./plan.ts";
-import { firstError, partsOf, replaceTexts, validTextChange } from "./parts.ts";
+import { firstError, partsOf, plainBody, replaceTexts, validTextChange } from "./parts.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
 import { ExtensionFailure, extensionCode, lane, Later, refused, type JobRow } from "./queue.ts";
 import { validChange, type ReportChange } from "./review.ts";
@@ -210,10 +210,10 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
   });
   const splitting = (c: Context) => {
     const { reports } = providers.get(c.req.param("extensionId")!)!;
-    return reports.split && reports.split.bind(reports);
+    return { split: reports.split?.bind(reports), write: reports.write?.bind(reports) };
   };
   app.get(original, async c => {
-    const result = await review(c), split = splitting(c);
+    const result = await review(c), { split } = splitting(c);
     return c.json(split ? { ...result, revisions: result.revisions.map(row => ({ ...row, parts: partsOf(split, row.body) })) } : result);
   });
   app.post(original, bodyLimit({ maxSize: 1024 * 1024, onError: c => c.body(null, 413) }), async c => {
@@ -233,7 +233,7 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
       return c.body(null, 204);
     }
     if (!validChange(change)) return c.body(null, 400);
-    const split = splitting(c);
+    const { split } = splitting(c);
     if (change.action === "approve" && split) {
       const latest = (await review(c)).revisions.at(-1)!;
       const wrong = latest.revision === change.revision ? firstError(partsOf(split, latest.body)) : null;
@@ -250,7 +250,7 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
     c.header("Content-Disposition", `attachment; filename="${filename}"`);
     c.header("Content-Type", "text/markdown; charset=utf-8");
     c.header("X-Content-Type-Options", "nosniff");
-    return c.body(result.revisions[0].body);
+    return c.body(plainBody(splitting(c).split, result.revisions[0].body));
   });
   return { app, resume };
 }
