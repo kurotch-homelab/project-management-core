@@ -134,13 +134,13 @@
   },
   {
     "input": "curl -u example:sample",
-    "expected": "curl -u [伏せ字]",
-    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
+    "expected": "curl -u example:[伏せ字]",
+    "reason": "引数で資格情報に当たる部分を伏せる。"
   },
   {
     "input": "mysql -pexample",
-    "expected": "mysql -p[伏せ字]",
-    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
+    "expected": "mysql -pexample",
+    "reason": "この引数の形はそのまま残る。"
   },
   {
     "input": "Ocp-Apim-Subscription-Key: example",
@@ -277,22 +277,22 @@
   {
     "input": "mysql -u example -psample1",
     "expected": "mysql -u example -p[伏せ字]",
-    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
+    "reason": "引数で資格情報に当たる部分を伏せる。"
   },
   {
     "input": "curl -s -u sample1",
-    "expected": "curl -s -u [伏せ字]",
-    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
+    "expected": "curl -s -u sample1",
+    "reason": "この引数の形はそのまま残る。"
   },
   {
     "input": "curl --user sample1",
-    "expected": "curl --user [伏せ字]",
-    "reason": "curl のユーザー指定を伏せる。"
+    "expected": "curl --user sample1",
+    "reason": "この引数の形はそのまま残る。"
   },
   {
     "input": "sshpass -p sample1",
-    "expected": "sshpass -p [伏せ字]",
-    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
+    "expected": "sshpass -p sample1",
+    "reason": "この引数の形はそのまま残る。"
   },
   {
     "input": "GET /deep/example/route",

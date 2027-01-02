@@ -70,8 +70,12 @@ public static class ReportRedactor
     static int ChunkEnd(string s, int i)
     {
         int start = i;
-        while (!Starts(s,i,Mask) && Ascii(At(s,i)) && !"<>\"'\x60".Contains(At(s,i))) i++;
-        while (i > start && ".,!?:)]}|;".Contains(s[i-1])) i--;
+        while (!Starts(s,i,Mask) && !Starts(s,i,"](") && Ascii(At(s,i)) && !"<>\"'\x60".Contains(At(s,i))) i++;
+        while (i > start) {
+            if (".,!?:)]}|;".Contains(s[i-1])) i--;
+            else if (i-start>=2 && s.AsSpan(i-2,2).SequenceEqual("**")) i-=2;
+            else break;
+        }
         return i;
     }
 
@@ -113,47 +117,13 @@ public static class ReportRedactor
         foreach(Match m in Markers.Matches(text)) {output.Append(transform(text[pos..m.Index])).Append(m.Value); pos=m.Index+m.Length;}
         return output.Append(transform(text[pos..])).ToString();
     }
-    static readonly Dictionary<string,string[]> Commands=new() {
-        ["mysql"]=["-p"], ["mysqldump"]=["-p"], ["mysqladmin"]=["-p"], ["sshpass"]=["-p"],
-        ["docker"]=["-p"], ["redis-cli"]=["-a"], ["curl"]=["-u","--user","--proxy-user"]
-    };
-    static bool CommandBreak(char c) => c is ';' or '|' or '&' || c is '々' or >= 'ぁ' and <= 'ヿ' or >= '㐀' and <= '鿿';
-    static int ArgumentEnd(string s,int at) {
-        char quote='\0';
-        while(at<s.Length) {
-            char c=s[at];
-            if(quote=='\0' && (c==' ' || CommandBreak(c))) break;
-            if(c=='\\' && at+1<s.Length) at++;
-            else if(quote==c) quote='\0'; else if(quote=='\0' && Quote(c)) quote=c;
-            at++;
-        }
-        return at;
-    }
-    static string CommandArguments(string s) {
-        int copy=0; var output=new StringBuilder();
-        for(int i=0;i<s.Length;) {
-            var match=Token.Match(s,i); if(!match.Success) break;
-            i=match.Index+match.Length;
-            if(!Commands.TryGetValue(match.Value.TrimEnd('.'),out var options)) continue;
-            i=Space(s,i);
-            if(match.Value=="docker" && !Starts(s,i,"login ")) continue;
-            while(i<s.Length && !CommandBreak(s[i])) {
-                int end=ArgumentEnd(s,i);
-                if(end<=i) {i++;continue;}
-                string? option=options.FirstOrDefault(o=>Starts(s,i,o) &&
-                    (o.Length==2 || i+o.Length==end || At(s,i+o.Length)=='='));
-                if(option!=null) {
-                    int start=i+option.Length;
-                    if(At(s,start)=='=') start++;
-                    start=Space(s,start); end=ArgumentEnd(s,start);
-                    int stop=end;
-                    if(Quote(At(s,start))) {char q=s[start++]; if(stop>start && s[stop-1]==q) stop--;}
-                    if(stop>start) {output.Append(s.AsSpan(copy,start-copy)).Append(Mask);copy=stop;}
-                }
-                i=Space(s,end);
-            }
-        }
-        return copy==0?s:output.Append(s.AsSpan(copy)).ToString();
+    static bool AttachedPassword(string value)
+    {
+        if (value.Length < 4 || value.Contains('/') || value.Contains('\\') ||
+            value.All(char.IsAsciiLetter) || value.All(char.IsAsciiDigit)) return false;
+        int colon = value.IndexOf(':');
+        return !(colon > 0 && colon < value.Length-1 &&
+            value[..colon].All(char.IsAsciiDigit) && value[(colon+1)..].All(char.IsAsciiDigit));
     }
     static bool TagChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or ':' or '.';
     static readonly Regex EndKey = Pattern(@"-----END ([A-Z0-9 ]*PRIVATE KEY( BLOCK)?)-----");
@@ -181,7 +151,6 @@ public static class ReportRedactor
     }
     static string Line(string s,string place)
     {
-        s=CommandArguments(s);
         var output=new StringBuilder(); int copy=0,pos=0;
         Dictionary<char,int>? lastClose=null;
         void Replace(int start,int end,string value) {output.Append(s.AsSpan(copy,start-copy)).Append(value); copy=pos=end;}
@@ -222,6 +191,19 @@ public static class ReportRedactor
         while(Token.Match(s,pos) is {Success:true} match)
         {
             int i=match.Index,end=i+match.Length; string word=match.Value; pos=end;
+            if (word.StartsWith("-p", StringComparison.Ordinal)) {
+                int start=i+2, stop=ChunkEnd(s,start);
+                if (AttachedPassword(s[start..stop])) { Replace(start,stop,Mask); continue; }
+            }
+            if (word is "-u" or "--user" or "--proxy-user" && At(s,end) is ' ' or '=') {
+                int start=Space(s,end+1);
+                if (Quote(At(s,start))) start++;
+                int stop=ChunkEnd(s,start);
+                int colon=s.IndexOf(':',start,stop-start);
+                if (colon>start && colon+1<stop && !s[(colon+1)..stop].All(char.IsAsciiDigit)) {
+                    Replace(colon+1,stop,Mask); continue;
+                }
+            }
             if(At(s,i-1)=='<' && word.StartsWith('/')) continue;
             int tagEnd=At(s,i-1)=='<' ? ReadTag(i-1,true) : i-1;
             bool url=word.EndsWith("://",StringComparison.Ordinal);

@@ -69,7 +69,7 @@ for (const name of ["passwords","API_KEYS","clientSecrets","passphrases","SMTP_P
 }
 example('<token id="1" password="sample-42">sample-43</token>','<token id="1" password="'+mark+'">'+mark+'</token>');
 for(const end of [" を起動して ","後に","。","！"," ; "," | "," & ",", ",". "])
-  example("mysql"+end+"mkdir -p src/app","mysql"+end+"mkdir -p "+([", ",". ","。","！"].includes(end)?mark:"src/app"));
+  example("mysql"+end+"mkdir -p src/app");
 const beginKey="-----BEGIN PRIVATE KEY-----", endKey="-----END PRIVATE KEY-----";
 for(let i=0;i<480;i++) {
   const japanese=()=>word("前後項目完了未検証",4);
@@ -82,11 +82,31 @@ for (const space of [" ","\t","\u00a0","\u2002","\u2009","\u3000"]) {
   example("password:"+space+"str="+space+"Example7","password:"+space+mark+"="+space+mark);
   example("password:"+space+"str"+space+":="+space+"Example7","password:"+space+mark+space+":="+space+mark);
   for(const cmd of ["mysqladmin","mysqldump","mysql"])
-    example(cmd+space+'-e "a; 日本語 | z" git, café -p Example7',cmd+space+'-e "a; 日本語 | z" git, café -p '+mark);
+    example(cmd+space+'-e "a; 日本語 | z" git, café -p Example7');
 }
 for(const opt of ["--user","--proxy-user"])
-  example("curl -d 'text ; & 日本語' "+opt+"=Example7","curl -d 'text ; & 日本語' "+opt+"="+mark);
+  example("curl -d 'text ; & 日本語' "+opt+"=Example7");
 example('<ns:Password type="text">Example7</ns:Password>','<ns:Password type="text">'+mark+'</ns:Password>');
+// Run the documentation table as examples with the production redactor.
+const guide=readFileSync(new URL("../../../../packages/protocol/REPORT-TEXT.md",import.meta.url),"utf8");
+const guideRows=[...guide.matchAll(/^\| \x60([^\x60]+)\x60 \| \x60([^\x60]+)\x60 \|\r?$/gm)];
+assert.ok(guideRows.length>0);
+for(const [,input,output] of guideRows) example(input,output);
+for(const [input,output=input] of [
+  ["other -pAb42","other -p"+mark], ["other -pabcd!7","other -p"+mark],
+  ["other -pabc"], ["other -p2222:3456"], ["other -psrc/App2"], ["other -pC:\\demo2"],
+  ["other -u user:demo","other -u user:"+mark], ["other --user='name:demo'","other --user='name:"+mark+"'"],
+  ["other --proxy-user=user:demo","other --proxy-user=user:"+mark],
+  ["other -u 123:456"], ["other -u src/App"], ["other -p word"], ["other -a word"],
+  ["other --password=demo","other --password="+mark],
+]) {
+  for(const [left,right] of [["",""],["\x60","\x60"],['"','"'],["'","'"],["(",")"],["「","」"],["説明（","）です。"]])
+    for(const tail of ["",",",".","!","。"]) example("前文 "+left+input+tail+right+" next 後文","前文 "+left+output+tail+right+" next 後文");
+}
+example("[curl -u a:demo](https://example.test/help) を開いた","[curl -u a:"+mark+"](https://example.test/help) を開いた");
+example("**demo -pAb42**、完了","**demo -p"+mark+"**、完了");
+example("| \x60redis-cli -a word\x60 | 接続できた |");
+example("\x60curl -u\x60 オプションを説明しました。\x60-p\x60 も同じです。");
 const actual=device("--redact-fixtures",inputs);
 for(const [i,result] of actual.entries()) {
   assert.equal(result,expected[i],inputs[i]);

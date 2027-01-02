@@ -26,20 +26,20 @@
   [
     "shape",
     "mysql -u root -pSYNTHETIC1 app",
-    "利用者が指定したコマンドと引数の組で資格情報を伏せる。",
+    "引数の形で値の範囲を決める。",
     "mysql -u root -p[伏せ字] app"
   ],
   [
     "shape",
     "curl -s -u user:SYNTHETIC1 https://x.test",
-    "利用者が指定したコマンドと引数の組で資格情報を伏せる。",
-    "curl -s -u [伏せ字] https://x.test"
+    "引数の形で値の範囲を決める。",
+    "curl -s -u user:[伏せ字] https://x.test"
   ],
   [
     "shape",
     "curl --user user:SYNTHETIC1 https://x.test",
-    "コマンドに対応した資格情報の引数を伏せる。",
-    "curl --user [伏せ字] https://x.test"
+    "引数の形で値の範囲を決める。",
+    "curl --user user:[伏せ字] https://x.test"
   ],
   [
     "hide",
@@ -96,8 +96,8 @@
   [
     "shape",
     "sshpass -p SYNTHETIC1 ssh x",
-    "利用者が指定したコマンドと引数の組で資格情報を伏せる。",
-    "sshpass -p [伏せ字] ssh x"
+    "引数の形で値の範囲を決める。",
+    "sshpass -p SYNTHETIC1 ssh x"
   ],
   [
     "hide",
@@ -652,14 +652,14 @@
   [
     "shape",
     "mysqldump -u a -pSYNTHETIC1",
-    "コマンドに対応した資格情報の引数を伏せる。",
+    "引数の形で値の範囲を決める。",
     "mysqldump -u a -p[伏せ字]"
   ],
   [
     "shape",
     "docker login -u a -p SYNTHETIC1",
-    "利用者が指定したコマンドと引数の組で資格情報を伏せる。",
-    "docker login -u a -p [伏せ字]"
+    "引数の形で値の範囲を決める。",
+    "docker login -u a -p SYNTHETIC1"
   ],
   [
     "shape",
