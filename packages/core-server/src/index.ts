@@ -20,9 +20,10 @@ import { ownerAccess, ownerPolicy } from "../auth/owner.ts";
 import { registrationRoutes, RegistrationRefused, type TimeRegistration } from "../registration/routes.ts";
 import { registrationStore } from "../registration/store.ts";
 import { readScopedActivity } from "../sync/activity.ts";
-import { createSolidtimeTimeEntry, readSolidtime, readSolidtimeMaterials, SolidtimeRefusal } from "../solidtime/index.ts";
+import { createSolidtimeTimeEntry, readSolidtime, readSolidtimeIdentity, readSolidtimeMaterials, SolidtimeRefusal } from "../solidtime/index.ts";
 import { candidateReport } from "../sync/candidates.ts";
-import { receiveDeviceEvents } from "../sync/routes.ts";
+import { deviceSettingsRoutes } from "../sync/owner-routes.ts";
+import { receiveDeviceEvents, receiveDeviceRegistration, receiveDeviceStatus } from "../sync/routes.ts";
 
 export type { AllowedClient as McpAllowedClient, Change as McpChange, Connection as McpConnection } from "../mcp/store.ts";
 export type { SolidtimeCredential } from "../auth/connection.ts";
@@ -69,6 +70,8 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   app.use("/v1/*", privateHeaders);
   owner.register(app);
   app.post("/v1/device-events", receiveDeviceEvents(pool));
+  app.post("/v1/device-registrations", receiveDeviceRegistration(pool));
+  app.post("/v1/device-status", receiveDeviceStatus(pool));
   app.use("/v1/*", owner.guard);
 
   const sessionTag = (c: Context) => owner.session(c)?.tag;
@@ -246,6 +249,22 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       readScopedActivity(pool, { issuer, subject, userId: snapshot.userId }, context)]);
     access.check();
     return { ...access, context, directory, activity, entries: snapshot.calculationEntries, issuer, subject };
+  }));
+  app.route("/v1", deviceSettingsRoutes(pool, {
+    async session(c) {
+      const { check } = requestScope(c);
+      const connection = await settings.selectedConnection();
+      check();
+      if (!connection) return null;
+      const identity = await readSolidtimeIdentity(connection);
+      return { scope: { issuer, subject, connectionId: connection.connectionId, ...identity }, check };
+    },
+    async projectExists(_c, scope, projectId) {
+      const connection = await settings.selectedConnection();
+      if (!connection) return false;
+      const catalog = await readProjectCatalog(connection);
+      return catalog.organizationId === scope.organizationId && catalog.projects.some(project => project.id === projectId);
+    },
   }));
   app.get("/v1/candidates", async c => {
     try {

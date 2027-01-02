@@ -24,5 +24,5 @@ export async function disposableDatabase(t, migrations) {
 
 export function mailDatabase(t) {
   return disposableDatabase(t, ["mail/001_owner_mail.sql", "projects/001_project_history.sql", "contracts/001_monthly_contracts.sql",
-    "sync/001_device_events.sql", "sync/002_candidate_scope.sql"]);
+    "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "sync/003_device_pairing.sql"]);
 }

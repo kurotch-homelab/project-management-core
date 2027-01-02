@@ -286,9 +286,11 @@ test("registered devices synchronize over HTTP with the disposable PostgreSQL da
       ...examples.invalid.map(b => ({ ...b, deviceId })),
     ]) assert.deepEqual(await post(endpoint, token, body), malformed);
     assert.deepEqual(await post(endpoint, token, retry.request, { headers: { "Content-Type": "text/plain" } }), malformed);
-    for (const body of [old.request, { protocolVersion: 2, events: null }, { protocolVersion: Number.MAX_SAFE_INTEGER }]) {
-      assert.deepEqual(await post(endpoint, token, body), { status: 422, body: old.response });
+    // The published reply comes from a receiver of version 1 only. This one names its latest version.
+    for (const body of [old.request, { protocolVersion: 3, events: null }, { protocolVersion: Number.MAX_SAFE_INTEGER }]) {
+      assert.deepEqual(await post(endpoint, token, body), { status: 422, body: { ...old.response, protocolVersion: 2 } });
     }
+    assert.deepEqual(await post(endpoint, token, { protocolVersion: 2, events: null }), { status: 400, body: { ...invalid.response, protocolVersion: 2 } });
     assert.deepEqual(await stored(deviceId), []);
     const valid = { ...examples.valid, deviceId };
     assert.deepEqual(await post(endpoint, token, valid), ok(deviceId, 1));

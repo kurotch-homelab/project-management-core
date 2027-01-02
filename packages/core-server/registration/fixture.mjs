@@ -11,7 +11,7 @@ import { ownerHttp } from "../test/owner-http.mjs";
 
 export async function registrationFixture(t) {
   const { pool, url } = await disposableDatabase(t, ["contracts/001_monthly_contracts.sql", "projects/001_project_history.sql",
-    "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "registration/001_candidate_registrations.sql",
+    "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "sync/003_device_pairing.sql", "registration/001_candidate_registrations.sql",
     "registration/002_confirmation_evidence.sql", "mcp/001_permissions.sql"]);
   const { env, origin, issuer, web, upstream, certFile } = await ownerFixture(t, [organization, otherOrganization]);
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2025, 11, 24, 12) });
