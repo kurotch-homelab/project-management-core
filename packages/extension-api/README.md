@@ -20,6 +20,8 @@
 
 この境界で絞り込む対象は本体から渡すデータです。同じ JavaScript プロセスで動くため、組み込むコード自体は本体と同じ信頼が必要です。
 
+報告書の書式と見本は、この API とは別に、本体へ登録する項目の `reports.prompt` で渡します。[書き方](https://github.com/kurotch-homelab/project-management-core/blob/main/packages/core-server/reports/README.md#書式を差し替える)
+
 ## 合成データで試す
 
 リポジトリのルートで次を実行します。

@@ -54,6 +54,9 @@
                     "type": "string"
                   }
                 }
+              },
+              "generation": {
+                "$ref": "./report-generation.schema.json#/$defs/Generation"
               }
             }
           },
@@ -79,6 +82,9 @@
               },
               "original": {
                 "type": "null"
+              },
+              "generation": {
+                "$ref": "./report-generation.schema.json#/$defs/Generation"
               }
             }
           }

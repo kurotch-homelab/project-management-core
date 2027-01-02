@@ -16,6 +16,13 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 2147483647
+    },
+    "method": {
+      "enum": [
+        "ai",
+        "bullets"
+      ],
+      "description": "省略すると bullets"
     }
   }
 }

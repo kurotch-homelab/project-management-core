@@ -706,7 +706,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReportHistory' }
-              examples: { completed: { externalValue: ./examples/reports/history.json } }
+              examples: { completed: { externalValue: ./examples/reports/history.json }, generation: { externalValue: ./examples/reports/generation.json } }
         '400': { description: 期間または依頼 ID が不正 }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { description: 会社・月の利用許可が無効 }
@@ -785,6 +785,157 @@ paths:
         '404': { description: 対象の原本を参照できない }
         '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
         '503': { description: 読取元または保存先を確認できない }
+  /v1/reports/{clientId}/{extensionId}/{period}/{id}/generation:
+    parameters:
+      - { $ref: '#/components/parameters/ExtensionClient' }
+      - { $ref: '#/components/parameters/ExtensionId' }
+      - { $ref: '#/components/parameters/ReportPeriod' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/ExtensionView' }
+      - { $ref: '#/components/parameters/ReportSettingVersion' }
+    post:
+      operationId: changeReportGeneration
+      summary: 端末を待つ下書きを取り消すか、同じ依頼のまま箇条書きで作る
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './report-generation.schema.json#/$defs/Action' }
+            examples: { sample: { externalValue: ./examples/reports/action.json } }
+      responses:
+        '204': { description: 変更した。履歴を再取得する。 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { description: 形式が不正 }
+        '403': { description: オリジンまたは利用許可が無効 }
+        '404': { description: 対象がない }
+        '409': { description: 表示した版から変わった }
+        '413': { description: 要求が大きすぎる }
+        '415': { description: JSON が必要 }
+        '503': { description: 読み取り元または保存先を利用できない }
+  /v1/reports/{clientId}/{extensionId}/{period}/{id}/materials:
+    parameters:
+      - { $ref: '#/components/parameters/ExtensionClient' }
+      - { $ref: '#/components/parameters/ExtensionId' }
+      - { $ref: '#/components/parameters/ReportPeriod' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/ExtensionView' }
+      - { $ref: '#/components/parameters/ReportSettingVersion' }
+    get:
+      operationId: getReportEvidence
+      summary: 下書きの元になった素材を50件ずつ取得する
+      parameters:
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 9999999, default: 0 } }
+      responses:
+        '200':
+          description: 日付順の素材。消去済みの素材は text が null。
+          content:
+            application/json:
+              schema: { $ref: './report-generation.schema.json#/$defs/Evidence' }
+              examples: { sample: { externalValue: ./examples/reports/evidence.json } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { description: 形式が不正 }
+        '403': { description: オリジンまたは利用許可が無効 }
+        '404': { description: 対象がない }
+        '409': { description: 表示した版から変わった }
+        '503': { description: 読み取り元または保存先を利用できない }
+  /v1/report-settings/{clientId}/{extensionId}:
+    parameters:
+      - { $ref: '#/components/parameters/ExtensionClient' }
+      - { $ref: '#/components/parameters/ExtensionId' }
+    get:
+      operationId: getReportSettings
+      summary: 自動作成、優先する AI、文章を作る端末を取得する
+      responses:
+        '200':
+          description: 未設定の版は 0。自動作成の初期値はオン。
+          content:
+            application/json:
+              schema: { $ref: './report-generation.schema.json#/$defs/Settings' }
+              examples: { sample: { externalValue: ./examples/reports/settings.json } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 対象がない }
+        '409': { description: 表示した版から変わった }
+        '503': { description: 読み取り元または保存先を利用できない }
+  /v1/report-settings/{clientId}/{extensionId}/automatic:
+    parameters:
+      - { $ref: '#/components/parameters/ExtensionClient' }
+      - { $ref: '#/components/parameters/ExtensionId' }
+    put:
+      operationId: updateAutomaticReports
+      summary: 取引先の自動作成を切り替える
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './report-generation.schema.json#/$defs/AutomaticUpdate' }
+            examples: { sample: { externalValue: ./examples/reports/automatic-update.json } }
+      responses:
+        '204': { description: 保存した }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { description: 形式が不正 }
+        '403': { description: オリジンまたは利用許可が無効 }
+        '404': { description: 対象がない }
+        '409': { description: 表示した版から変わった }
+        '413': { description: 要求が大きすぎる }
+        '415': { description: JSON が必要 }
+        '503': { description: 読み取り元または保存先を利用できない }
+  /v1/report-provider:
+    put:
+      operationId: updateReportProvider
+      summary: 全取引先に共通の優先する AI を選ぶ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './report-generation.schema.json#/$defs/ProviderUpdate' }
+            examples: { sample: { externalValue: ./examples/reports/provider-update.json } }
+      responses:
+        '204': { description: 保存した }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { description: 形式が不正 }
+        '403': { description: オリジンまたは利用許可が無効 }
+        '409': { description: 表示した版から変わった }
+        '413': { description: 要求が大きすぎる }
+        '415': { description: JSON が必要 }
+        '503': { description: 読み取り元または保存先を利用できない }
+  /v1/report-materials:
+    get:
+      operationId: listReportMaterials
+      summary: 保存している素材の件数を作業場所ごとに取得する
+      responses:
+        '200':
+          description: 本文は含まない。
+          content:
+            application/json:
+              schema: { $ref: './report-generation.schema.json#/$defs/Workspaces' }
+              examples: { sample: { externalValue: ./examples/reports/material-workspaces.json } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: 表示した版から変わった }
+        '503': { description: 読み取り元または保存先を利用できない }
+  /v1/report-materials/delete:
+    post:
+      operationId: deleteReportMaterials
+      summary: 作業場所の素材と、作成中の文章を消す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './report-generation.schema.json#/$defs/Deletion' }
+            examples: { sample: { externalValue: ./examples/reports/material-deletion.json } }
+      responses:
+        '200':
+          description: 消した件数。作成済みの下書きは残る。
+          content:
+            application/json:
+              schema: { $ref: './report-generation.schema.json#/$defs/Deleted' }
+              examples: { sample: { externalValue: ./examples/reports/material-deleted.json } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { description: 形式が不正 }
+        '403': { description: オリジンまたは利用許可が無効 }
+        '409': { description: 表示した版から変わった }
+        '413': { description: 要求が大きすぎる }
+        '415': { description: JSON が必要 }
+        '503': { description: 読み取り元または保存先を利用できない }
 components:
   parameters:
     ReportPeriod:
