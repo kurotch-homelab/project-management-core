@@ -22,7 +22,6 @@ const answers = {
   "/v1/workspaces": await example("devices/workspaces.json"),
   "/v1/settings/mail": await example("mail/preferences.json"),
   "/v1/mcp-settings": await example("mcp/settings.json"),
-  "/v1/report-materials": await example("reports/material-workspaces.json"),
   "/v1/report-settings/a/report-example": await example("reports/settings.json"),
   "/v1/reports/a/report-example/2025-12": await example("reports/generation.json"),
 };
@@ -200,14 +199,16 @@ test("time and other answers move nothing on the device page", { timeout: 120_00
     // Everything a device reports can become longer, shorter or unknown.
     for (const changes of [{ appVersion: "10.20.30-preview.20260210.1234567890.long", pending: 123_456_789 }, { lastSeenAt: null, latestCapture: null, appVersion: null, pending: null, expiresAt: null, platform: null },
       { lastSeenAt: at(start - 1000 * day), latestCapture: at(start - 1000 * day), expiresAt: at(start - day) }]) {
-      answer(devices.map(row => row.revokedAt ? row : { ...row, ...changes }), workspaces.map(row => ({ ...row, latestCapture: changes.latestCapture ?? null })));
+      answer(devices.map(row => row.revokedAt ? row : { ...row, ...changes }), workspaces.map(row => ({ ...row, latestCapture: changes.latestCapture ?? null,
+        materials: row.materials && { count: 123_456, firstAt: at(start - 100 * day), latestAt: at(start) } })));
       await again(JSON.stringify(changes));
     }
     // Other rows wait until the owner asks for them.
     const other = page.getByRole("button", { name: "最新の一覧を表示" });
     assert.equal(await other.count(), 0);
     for (const [list, places] of [[[...devices, device(5)], workspaces], [devices.slice(1), workspaces], [devices.with(0, device(1, { name: "とても長い名前の端末".repeat(6) })), workspaces],
-      [devices, [...workspaces, { ...workspaces[0], workspace: "新しい場所" }]], [devices, []], [devices.map(row => ({ ...row, revokedAt: at(start) })), workspaces]]) {
+      [devices, [...workspaces, { ...workspaces[0], workspace: "新しい場所" }]], [devices, workspaces.map(row => ({ ...row, materials: null }))],
+      [devices, workspaces.map(row => ({ ...row, materials: workspaces[0].materials }))], [devices, []], [devices.map(row => ({ ...row, revokedAt: at(start) })), workspaces]]) {
       answer(list, places);
       await again("other rows");
       await other.waitFor();

@@ -200,6 +200,7 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
   const nameOf = (device: Device) => deviceNames([...(data?.devices ?? []).filter(item => item.deviceId !== device.deviceId), device], timeZone).get(device.number)!;
   const times = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "medium", timeStyle: "short" });
   const format = (instant: string) => times.format(new Date(instant));
+  const days = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "medium" }), day = (instant: string) => days.format(new Date(instant));
   // The time that has passed has a line of its own. Beside the date it would sometimes need a second one.
   const since = (instant: string | null, never: string) => <div className="device-line">{instant === null ? never : format(instant)}
     <div className="device-note">{instant === null ? "\u00a0" : ago(instant, now)}</div></div>;
@@ -252,7 +253,7 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
           <ul className="device-facts">{revoked.map(device => <li key={device.deviceId}>
             {nameOf(device)}　{format(device.revokedAt!)} に取り消し</li>)}</ul>
         </ExpandableSection>}
-        <Workspaces workspaces={data.workspaces} directory={data.directory} format={format} reload={load} signedOut={() => forget("guest")} />
+        <Workspaces workspaces={data.workspaces} directory={data.directory} format={format} day={day} reload={load} signedOut={() => forget("guest")} />
       </>}
     </div>
   </ContentLayout>

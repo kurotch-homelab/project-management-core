@@ -11,6 +11,8 @@ export function sha256(text: string) {
   return createHash("sha256").update(text).digest();
 }
 
+const credential = (c: Context) => /^Bearer +([A-Za-z0-9._~+/-]+=*)$/i.exec(c.req.header("Authorization") ?? "")?.[1];
+
 export interface AuthorizedDevice { deviceId: string; digest: Buffer }
 
 /**
@@ -18,11 +20,25 @@ export interface AuthorizedDevice { deviceId: string; digest: Buffer }
  * Compare `deviceId` with the one in the body, and use `lockAuthorizedDevice` in the transaction which writes.
  */
 export async function authorizedDevice(c: Context, pool: Pool | null): Promise<AuthorizedDevice | undefined> {
-  const token = /^Bearer +([A-Za-z0-9._~+/-]+=*)$/i.exec(c.req.header("Authorization") ?? "")?.[1];
+  const token = credential(c);
   if (!pool || !token) return undefined;
   const digest = sha256(token);
   const { rows } = await pool.query<{ device_id: string }>(activeDevice, [digest]);
   return rows[0] && { deviceId: rows[0].device_id, digest };
+}
+
+/**
+ * The answer to a device whose credential does not count. Whoever holds the credential of an expired or revoked device
+ * learns which of the two it is, because the owner has to do something different in each case. Any other credential,
+ * or a device ID that does not belong to it, learns nothing. Version 1 has no room for a reason.
+ */
+export async function refuseDevice(c: Context, pool: Pool | null, protocolVersion: unknown) {
+  const token = credential(c);
+  const { rows } = pool && token !== undefined && protocolVersion === 2 ? await pool.query<{ reason: "expired" | "revoked" | null }>(`
+    SELECT CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at <= clock_timestamp() THEN 'expired' END AS reason
+    FROM public.sync_devices WHERE credential_digest = $1`, [sha256(token)]) : { rows: [] };
+  const reason = rows.length === 1 ? rows[0].reason : null;
+  return c.json({ protocolVersion, code: "credentialExpired", ...(reason !== null && { reason }) }, 401);
 }
 
 /** Keeps revocation and reconnection out until the caller's transaction ends. Returns the received position. */

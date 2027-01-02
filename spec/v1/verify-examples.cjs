@@ -298,7 +298,7 @@ const generated = example("reports", "generation", "report-history");
 assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), method: "ai"}), true);
 assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), method: "other"}), false);
 const generationExamples = [["Evidence", "evidence"], ["Standing", "standing"], ["Settings", "settings"], ["AutomaticUpdate", "automatic-update"], ["ProviderUpdate", "provider-update"],
-  ["Action", "action"], ["Workspaces", "material-workspaces"], ["Deletion", "material-deletion"], ["Deleted", "material-deleted"]];
+  ["Action", "action"]];
 for (const [name, file] of generationExamples) {
   const value = read(`examples/reports/${file}.json`);
   assert.ok(ajv.validate("report-generation.schema.json#/$defs/" + name, value), ajv.errorsText());
@@ -369,7 +369,7 @@ for (const name of ["Settings", "Change", "Request", "Reply", "Summary", "Foreca
   samples.push(["Mcp" + name, fixture]);
 }
 for (const [name, file] of [["Directory", "directory"], ["Pairing", "pairing"], ["Workspaces", "workspaces"],
-  ["WorkspaceChoice", "workspace-update"], ["WorkspaceChoice", "workspace-saved"]]) {
+  ["MaterialDeletion", "material-deletion"], ["MaterialsDeleted", "materials-deleted"], ["WorkspaceChoice", "workspace-update"], ["WorkspaceChoice", "workspace-saved"]]) {
   const fixture = read(`examples/devices/${file}.json`);
   const check = ajv.getSchema("devices.schema.json#/$defs/" + name);
   assert.ok(check(fixture), ajv.errorsText(check.errors));

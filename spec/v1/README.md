@@ -93,7 +93,7 @@ v1 の観測は補間せず、単独での結果はこれまでと同じにな�
 
 `/v1/devices` と `/v1/workspaces` は、本人セッションで選択中の接続の端末と作業場所を扱う。[形式](devices.schema.json)、[端末の一覧](examples/devices/directory.json)、[登録コード](examples/devices/pairing.json)、[作業場所の一覧](examples/devices/workspaces.json)を収録する。端末がコードで登録する側の仕様は[端末の登録と同期](../../packages/protocol/README.md)、保存と失敗時の動作は[サーバーの説明](../../packages/core-server/sync/README.md)にある。
 
-コードは発行の応答にだけ含まれ、後から読み出せない。作業場所の一覧には、時間の記録がなく報告書の素材だけがある場所も含み、`firstCapture` と `latestCapture` は両方の記録から求める。作業場所の保存は読んだ版と照合し、違えば 409 を返して上書きしない。案件に割り当てられるのは、選択中の接続にある案件だけである。
+コードは発行の応答にだけ含まれ、後から読み出せない。作業場所の一覧には、時間の記録がなく報告書の素材だけがある場所も含み、`firstCapture` と `latestCapture` は両方の記録から求める。報告書の素材が保存してあれば、件数と期間を `materials` に返す。本文は含まない。`/v1/workspaces/delete-materials` は[作業場所](examples/devices/material-deletion.json)の素材を消し、[件数](examples/devices/materials-deleted.json)を返す。報告書の拡張機能がなくても使える。作業場所の保存は読んだ版と照合し、違えば 409 を返して上書きしない。案件に割り当てられるのは、選択中の接続にある案件だけである。
 
 ## クライアントと対象月の契約
 

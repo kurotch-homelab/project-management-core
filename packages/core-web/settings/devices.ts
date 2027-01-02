@@ -44,12 +44,12 @@ export function arrange(workspaces: readonly Workspace[], shown: readonly string
 }
 
 /**
- * Everything that decides how much room the page needs: which rows there are, and their names. The rest of an answer
+ * Everything that decides how much room the page needs: which rows there are, their names, and which of them have materials. The rest of an answer
  * fits into the lines it already has.
  */
 export function rows(devices: readonly Device[], workspaces: readonly Workspace[]) {
   return JSON.stringify([devices.map(({ deviceId, name, revokedAt }) => [deviceId, name, revokedAt !== null]),
-    workspaces.map(row => row.workspace).toSorted(), workspaces.some(undecided)]);
+    workspaces.map(row => [row.workspace, row.materials !== null]).toSorted(), workspaces.some(undecided)]);
 }
 
 export function remaining(milliseconds: number) {

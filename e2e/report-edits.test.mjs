@@ -172,7 +172,7 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
     const daily = await f.draft(clientA, month + "-10");
     assert.equal(await pc.result(await pc.claim(), { text: report("消した作業の日報") }), 204);
     await f.settled(clientA, month + "-10", daily);
-    assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "app-a" })).status, 200);
+    assert.equal((await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "app-a" })).status, 200);
     await open(month + "-10");
     await button("原本 1 を確認・編集").press("Enter");
     await editor.getByText("元の素材のうち 1 件を削除しました。", { exact: false }).waitFor();

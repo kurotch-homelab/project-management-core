@@ -40,7 +40,7 @@ test("times are short words and the remaining time never goes below zero", () =>
 
 test("workspaces without a decision come first, and rows on the screen keep their place", () => {
   const row = (workspace: string, latestCapture: string | null, changed = {}): Workspace =>
-    ({ workspace, firstCapture: null, latestCapture, projectId: null, excluded: false, version: 0, ...changed });
+    ({ workspace, firstCapture: null, latestCapture, projectId: null, excluded: false, version: 0, materials: null, ...changed });
   const rows = [row("decided", at(0), { projectId: "p" }), row("old", at(-day)), row("new", at(-minute)), row("excluded", null, { excluded: true })];
   const names = (list: Workspace[]) => list.map(item => item.workspace);
   const first = names(arrange(rows, []));

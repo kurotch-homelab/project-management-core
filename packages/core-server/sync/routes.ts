@@ -1,6 +1,6 @@
 import type { Handler } from "hono";
 import type { Pool } from "pg";
-import { authorizedDevice, jsonContent, lockAuthorizedDevice, readText } from "./auth.ts";
+import { authorizedDevice, jsonContent, lockAuthorizedDevice, readText, refuseDevice } from "./auth.ts";
 import { identifier, maxBatchBytes, maxBodyBytes, parseBatch, parseWire, plainText, record, replyVersion } from "./batch.ts";
 import { registerDevice } from "./pairing.ts";
 import { saveEvents } from "./postgres.ts";
@@ -15,16 +15,16 @@ export function receiveDeviceEvents(pool: Pool | null): Handler {
       const text = await readText(c, device ? maxBodyBytes : maxBatchBytes);
       const value = text === null ? undefined : parseWire(text);
       const protocolVersion = replyVersion(value);
-      const expired = () => c.json({ protocolVersion, code: "credentialExpired" }, 401);
-      if (!pool || !device) return expired();
+      const expired = () => refuseDevice(c, pool, protocolVersion);
+      if (!pool || !device) return await expired();
       if (text === null) return c.body(null, 413);
       if (!jsonContent(c)) return c.json({ protocolVersion, code: "invalidRequest" }, 400);
       const batch = parseBatch(value, Buffer.byteLength(text));
       if (batch === "invalidRequest") return c.json({ protocolVersion, code: batch }, 400);
       if (batch === "unsupportedVersion") return c.json({ protocolVersion: 2, code: batch }, 422);
-      if (batch.deviceId !== device.deviceId) return expired();
+      if (batch.deviceId !== device.deviceId) return await expired();
       const through = await saveEvents(pool, device, batch.events);
-      if (through === "credentialExpired") return expired();
+      if (through === "credentialExpired") return await expired();
       if (through === "eventConflict") return c.json({ protocolVersion, code: through }, 409);
       return c.json({ protocolVersion, deviceId: device.deviceId, receivedThrough: through });
     } catch {
@@ -38,17 +38,17 @@ const protocolVersion = 2;
 
 export function receiveDeviceStatus(pool: Pool | null): Handler {
   return async c => {
-    const expired = () => c.json({ protocolVersion, code: "credentialExpired" }, 401);
+    const expired = () => refuseDevice(c, pool, protocolVersion);
     try {
       const device = await authorizedDevice(c, pool);
-      if (!pool || !device) return expired();
+      if (!pool || !device) return await expired();
       const text = jsonContent(c) ? await readText(c, maxSmallBody) : null;
       const value = text === null ? undefined : parseWire(text);
       if (!record(value) || Object.keys(value).length !== 4 || value.protocolVersion !== protocolVersion || !identifier(value.deviceId) ||
           !plainText(value.appVersion, 40) || typeof value.pending !== "number" || value.pending < 0) {
         return c.json({ protocolVersion, code: "invalidRequest" }, 400);
       }
-      if (value.deviceId !== device.deviceId) return expired();
+      if (value.deviceId !== device.deviceId) return await expired();
       const receivedThrough = await transaction(pool, async db => {
         // The device may number its unsent events anew from this position, so a batch being saved comes first.
         await lockDeviceTurn(db, device.deviceId);
@@ -58,7 +58,7 @@ export function receiveDeviceStatus(pool: Pool | null): Handler {
           [device.deviceId, value.appVersion, value.pending]);
         return Number(through);
       });
-      return receivedThrough === undefined ? expired() : c.json({ protocolVersion, receivedThrough });
+      return receivedThrough === undefined ? await expired() : c.json({ protocolVersion, receivedThrough });
     } catch {
       return c.body(null, 503);
     }

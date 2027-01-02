@@ -46,7 +46,6 @@ export type { ReportGeneration, ReportJob, ReportMethod, ReportProvider } from "
 export type { ReportSources } from "../reports/plan.ts";
 export type { CheckedTime, DraftStanding } from "../reports/standing.ts";
 export type { ReportSettings } from "../reports/settings-routes.ts";
-export type { MaterialWorkspace } from "../reports/material-store.ts";
 export type { FinishReport, ReportSection } from "../reports/sections.ts";
 export type { BuildReportPrompt, ReportProject, ReportPrompt, ReportPromptContext } from "../reports/prompts.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";

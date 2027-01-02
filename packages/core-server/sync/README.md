@@ -42,4 +42,8 @@ DB に残すのはコードと資格情報の SHA-256 だけで、どちらも�
 
 `GET /v1/workspaces` は、取り消していない端末が時間を送った作業場所、報告書の素材がある作業場所、本人が設定を決めた作業場所を返す。最初と最後の日時は、時間と素材の両方から求める。未登録時間の候補は、これまでどおり時間の記録だけから計算する。`PUT /v1/workspaces` は案件の割り当てと「仕事に数えない」を保存する。読んだときの `version` が今の版と違えば 409 を返し、上書きしない。割り当ては端末ごとではなく、本人の接続の範囲で共有する。
 
+保存している素材があれば、件数と期間を `materials` に返す。`POST /v1/workspaces/delete-materials` は、その作業場所の素材の本文と、それを含みうる作成中の文章を消す。作成済みの下書きと時間の記録は残り、消した素材は端末が再送しても戻らない。報告書の拡張機能の有無にかかわらず使える。
+
+資格情報を拒否した 401 には、正しい資格情報を持つ端末にだけ[理由](../../protocol/README.md#資格情報を拒否した理由)を付ける。応答は [auth.ts](auth.ts) の `refuseDevice` だけが作る。
+
 サーバー内のほかの機能は [workspaces.ts](workspaces.ts) の `readWorkspaceAssignments(db, scope)` で同じ割り当てを読む。トランザクションの `PoolClient` も渡せる。端末から受ける新しい API は [auth.ts](auth.ts) の `authorizedDevice` と `lockAuthorizedDevice` で資格情報を確認する。

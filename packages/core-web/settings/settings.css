@@ -33,3 +33,4 @@
 /* These keep their height whatever they say, because the page reads again while it is on screen. */
 .device-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-states { display: grid; align-content: start; min-block-size: 2.5rem; line-height: 1.25rem; }
+.workspace-materials { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-block-start: 4px; }

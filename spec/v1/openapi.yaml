@@ -366,6 +366,30 @@ paths:
         '413': { description: 入力が大きすぎる }
         '415': { description: JSON 以外のリクエスト }
         '503': { $ref: '#/components/responses/ProjectsUnavailable' }
+  /v1/workspaces/delete-materials:
+    post:
+      operationId: deleteWorkspaceMaterials
+      summary: 作業場所の素材と、それを含みうる作成中の文章を消す。報告書の拡張機能がなくても使える
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceMaterialDeletion' }
+            examples: { example: { externalValue: ./examples/devices/material-deletion.json } }
+      responses:
+        '200':
+          description: 消した件数。作成済みの下書きと時間の記録は残る
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceMaterialsDeleted' }
+              examples: { example: { externalValue: ./examples/devices/materials-deleted.json } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 読み取り中に接続設定が変わった }
+        '413': { description: 入力が大きすぎる }
+        '415': { description: JSON 以外のリクエスト }
+        '503': { $ref: '#/components/responses/ProjectsUnavailable' }
   /v1/settings/mail:
     get:
       operationId: getMailPreferences
@@ -885,7 +909,7 @@ paths:
       - { $ref: '#/components/parameters/ExtensionId' }
     get:
       operationId: getReportSettings
-      summary: 自動作成、優先する AI、文章を作る端末を取得する
+      summary: 自動作成、先に使うツール、文章を作る端末を取得する
       responses:
         '200':
           description: 未設定の版は 0。自動作成の初期値はオン。
@@ -939,44 +963,6 @@ paths:
         '413': { description: 要求が大きすぎる }
         '415': { description: JSON が必要 }
         '503': { description: 読み取り元または保存先を利用できない }
-  /v1/report-materials:
-    get:
-      operationId: listReportMaterials
-      summary: 保存している素材の件数を作業場所ごとに取得する
-      responses:
-        '200':
-          description: 本文は含まない。
-          content:
-            application/json:
-              schema: { $ref: './report-generation.schema.json#/$defs/Workspaces' }
-              examples: { sample: { externalValue: ./examples/reports/material-workspaces.json } }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { description: 表示した版から変わった }
-        '503': { description: 読み取り元または保存先を利用できない }
-  /v1/report-materials/delete:
-    post:
-      operationId: deleteReportMaterials
-      summary: 作業場所の素材と、作成中の文章を消す
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: './report-generation.schema.json#/$defs/Deletion' }
-            examples: { sample: { externalValue: ./examples/reports/material-deletion.json } }
-      responses:
-        '200':
-          description: 消した件数。作成済みの下書きは残る。
-          content:
-            application/json:
-              schema: { $ref: './report-generation.schema.json#/$defs/Deleted' }
-              examples: { sample: { externalValue: ./examples/reports/material-deleted.json } }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '400': { description: 形式が不正 }
-        '403': { description: オリジンまたは利用許可が無効 }
-        '409': { description: 表示した版から変わった }
-        '413': { description: 要求が大きすぎる }
-        '415': { description: JSON が必要 }
-        '503': { description: 読み取り元または保存先を利用できない }
 components:
   parameters:
     ReportPeriod:
@@ -1022,6 +1008,8 @@ components:
     DeviceRename: { $ref: './devices.schema.json#/$defs/Rename' }
     DeviceRevocation: { type: object, additionalProperties: false }
     DeviceWorkspaces: { $ref: './devices.schema.json#/$defs/Workspaces' }
+    DeviceMaterialDeletion: { $ref: './devices.schema.json#/$defs/MaterialDeletion' }
+    DeviceMaterialsDeleted: { $ref: './devices.schema.json#/$defs/MaterialsDeleted' }
     DeviceWorkspaceChoice: { $ref: './devices.schema.json#/$defs/WorkspaceChoice' }
     MailPreferences: { $ref: ./mail-preferences.schema.json }
     MailUpdate: { $ref: ./mail-update.schema.json }
