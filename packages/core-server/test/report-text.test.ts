@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { duePeriods } from "../reports/automatic.ts";
 import { generalInstructions, limits, reportPrompt } from "../reports/prompts.ts";
 import { extractReport, plain } from "../reports/redact.ts";
 import { finishedMaximum, finishReport, readReport, splitSections } from "../reports/sections.ts";
@@ -29,15 +28,6 @@ test("undecided, excluded and other companies' materials are not used", () => {
     ["gone", "unconfirmed", 1], ["new", "unassigned", 1], ["off", "excluded", 1], ["own", "unconfirmed", 1]]);
   const work = [{ projectId: "p", start: "2025-12-15T14:00:00Z", end: "2025-12-15T16:00:01Z" }, { projectId: "q", start: "2025-12-15T01:00:00Z", end: "2025-12-15T02:00:00Z" }];
   assert.deepEqual([...clientSeconds(work, "a", "2025-12-01", "2026-01-01", "Asia/Tokyo", memberships)], [["p", new Map([["2025-12-15", 3600]])]]);
-});
-
-test("due periods follow five o'clock in Japan across months, years and a leap day", () => {
-  const due = (instant: string) => duePeriods(new Date(instant), "Asia/Tokyo");
-  assert.deepEqual(due("2025-12-31T19:59:59Z"), ["2025-12-24", "2025-12-25", "2025-12-26", "2025-12-27", "2025-12-28", "2025-12-29", "2025-12-30"]);
-  assert.deepEqual(due("2025-12-31T20:00:00Z"), ["2025-12-25", "2025-12-26", "2025-12-27", "2025-12-28", "2025-12-29", "2025-12-30", "2025-12-31", "2025-12"]);
-  assert.ok(due("2026-01-07T19:59:59Z").includes("2025-12"));
-  assert.ok(!due("2026-01-07T20:00:00Z").includes("2025-12"));
-  assert.deepEqual(due("2024-02-29T20:00:00Z").slice(-2), ["2024-02-29", "2024-02"]);
 });
 
 test("long materials keep requests, commits and last replies, then are split", () => {

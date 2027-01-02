@@ -91,7 +91,7 @@ const changes = {
 const moments = ["before the claim", "while the claim resolves the session", "before the claim reads the entries", "after the claim read the entries", "while the prompt is written",
   "after the claim", "after the result arrived", "while saving waits for the period", "before saving reads the entries", "after saving read the entries", "while the text is finished", "after the draft was saved"];
 const [beforeClaim, whileResolving, claimReads, claimRead, whilePrompting, afterClaim, afterResult, whileWaiting, saveReads, saveRead, whileFinishing, afterSaving] = moments;
-const tables = ["report_materials", "report_summaries", "report_runs", "report_revisions", "report_originals", "report_automatic_periods", "report_generators", "workspace_assignments", "project_history", "report_jobs"];
+const tables = ["report_materials", "report_summaries", "report_runs", "report_revisions", "report_originals", "report_outages", "report_generators", "workspace_assignments", "project_history", "report_jobs"];
 const waiting = async f => (await f.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%pg_advisory_xact_lock%'")).rowCount > 0;
 
 /** A connection of its own that holds what the test asks for. */
@@ -420,24 +420,56 @@ test("an extension that always fails ends the draft with that reason, one that r
   let read = async () => [], generate = () => "本文";
   const { f, first } = await world(t, { timing: { tickMs: 10, retryMs: 10 } }, { read: (...args) => read(...args), generate: input => generate(input) });
   await first.materials(more("a", at(day, "10:00")));
-  const end = async () => { const row = await f.settled(clientA, day, await f.draft(clientA, day, "bullets")); return [row.state, row.reason ?? null]; };
+  const end = async () => {
+    const id = await f.draft(clientA, day, "bullets");
+    const row = await f.until(() => f.job(clientA, day, id), job => job.state !== "pending" || job.halted);
+    return [row.state, row.halted ?? null];
+  };
   const mistakes = [() => { throw new TypeError("架空の書き間違い"); }, () => "配列ではない"];
-  for (const mistake of mistakes) { read = async () => mistake(); assert.deepEqual(await end(), ["failed", "extensionReadFailed"]); }
+  for (const mistake of mistakes) { read = async () => mistake(); assert.deepEqual(await end(), ["pending", "extensionReadFailed"]); }
   // What looks like an outage is tried six times before it counts as broken.
   let calls = 0;
   read = async () => { calls++; throw new Error("架空の障害"); };
-  assert.deepEqual(await end(), ["failed", "extensionReadFailed"]);
+  assert.deepEqual(await end(), ["pending", "extensionReadFailed"]);
+  await delay(300);
   assert.equal(calls, 6);
   calls = 0;
   read = async () => { if (++calls < 4) throw new TypeError("fetch failed", { cause: new Error("架空の切断") }); return []; };
   assert.deepEqual(await end(), ["completed", null]);
-  for (const broken of [() => { throw new Error("架空の不具合"); }, () => 1]) { generate = broken; assert.deepEqual(await end(), ["failed", "extensionFailed"]); }
+  let made = 0;
+  for (const broken of [() => { made++; throw new Error("架空の不具合"); }, () => { made++; return 1; }]) { generate = broken; assert.deepEqual(await end(), ["pending", "extensionFailed"]); }
+  await delay(300);
+  assert.equal(made, 2);
+  // A new request takes the place of one that is halted. The last one goes on by itself with the next version.
+  const states = async () => (await f.jobs(clientA, day)).map(job => job.state + (job.halted ? "!" : ""));
+  assert.deepEqual(await states(), ["pending!", "failed", "completed", "failed", "failed", "failed"]);
+  generate = () => "直した本文";
+  f.restart({ tickMs: 10, retryMs: 10 });
+  await f.login();
+  await delay(300);
+  assert.equal((await states())[0], "pending!");
+  f.offered.version = "2";
+  f.restart({ tickMs: 10, retryMs: 10 });
+  await f.login();
+  await f.until(states, all => all[0] === "completed");
   // The service itself may be away for as long as it likes.
   f.upstream.entriesRead = () => { throw new Error("架空の障害"); };
   const id = await f.draft(clientA, day, "bullets");
   const waits = async () => (await f.pool.query("SELECT state,attempts FROM report_jobs WHERE id=$1", [id])).rows[0];
   await f.until(waits, row => row.attempts >= 7);
   assert.equal((await waits()).state, "pending");
+});
+
+test("outages of the time record service are not held against the extension", { timeout: 60_000 }, async t => {
+  let calls = 0, breaks = 0;
+  const { f } = await world(t, { timing: { tickMs: 10, retryMs: 10 } }, { async read() { calls++; if (breaks-- > 0) throw new Error("架空の障害"); return []; } });
+  const row = async id => (await f.pool.query("SELECT state,attempts,faults FROM report_jobs WHERE id=$1", [id])).rows[0];
+  f.upstream.entriesRead = () => { throw new Error("架空の停止"); };
+  const id = await f.draft(clientA, day, "bullets");
+  await f.until(() => row(id), job => job.attempts >= 5);
+  breaks = 1;
+  f.upstream.entriesRead = undefined;
+  assert.equal((await f.settled(clientA, day, id)).state, "completed");
 });
 
 test("every way of writing counts the same time, also of entries without a description and of very long ones", { timeout: 60_000 }, async t => {
@@ -468,7 +500,7 @@ test("every way of writing counts the same time, also of entries without a descr
   assert.equal(days.find(row => row.date === date("06")).seconds, 2 * 86400);
 
   // A correction of the long one changes what an open draft says about the day.
-  const standing = async () => (await (await f.act(clientA, day, bullets, "/standing")).json());
+  const standing = async () => { const { registered, ...rest } = await (await f.act(clientA, day, bullets, "/standing")).json(); return rest; };
   assert.deepEqual(await standing(), { routing: "current", time: "current", deleted: 0 });
   f.upstream.entries[2].end = at(day, "02:00");
   assert.deepEqual(await standing(), { routing: "current", time: "changed", deleted: 0 });
@@ -479,7 +511,7 @@ test("a saved draft tells what has become of its time and materials", { timeout:
   f.upstream.entries = [entryOn(10)];
   await first.materials(more("a", at(date(10), "10:00")), more("b", at(date(10), "11:00")));
   const { id } = await write(f, first, clientA, date(10));
-  const standing = async () => (await (await f.act(clientA, date(10), id, "/standing")).json());
+  const standing = async () => { const { registered, ...rest } = await (await f.act(clientA, date(10), id, "/standing")).json(); return rest; };
   const approve = async moved => (await f.act(clientA, date(10), id, "", { action: "approve", revision: 1, ...(moved && { moved }) })).status;
   const clean = { routing: "current", time: "current", deleted: 0 };
   assert.deepEqual(await standing(), clean);
@@ -506,6 +538,50 @@ test("a saved draft tells what has become of its time and materials", { timeout:
   assert.equal(await approve(), 409);
   assert.equal(await approve(true), 204);
   assert.equal(await sources(), 1);
+});
+
+test("a revision is compared with the time it was brought in line with", { timeout: 60_000 }, async t => {
+  const { f, first } = await world(t);
+  const entry = (n, project, start, end) => ({ id: "00000000-0000-4000-8000-00000000096" + n, project_id: project, type: "work", billable: true, start: at(date(10), start), end: at(date(10), end), description: n === 1 ? "説明" : null });
+  f.upstream.entries = [entry(1, projectA, "09:00", "10:00")];
+  await first.materials(more("a", at(date(10), "10:00")));
+  const { id } = await write(f, first, clientA, date(10));
+  const get = async () => (await f.act(clientA, date(10), id, "/standing")).json();
+  const save = async (revision, body, time, approved = false) => { const response = await f.act(clientA, date(10), id, "", { action: "save", revision, approved, body, ...(time && { time }) }); return response.status === 409 ? [409, await response.text()] : [response.status]; };
+  const approve = async revision => (await f.act(clientA, date(10), id, "", { action: "approve", revision })).status;
+  const changed = JSON.stringify({ code: "timeChanged" });
+  // One is longer now, one is new.
+  f.upstream.entries = [entry(1, projectA, "09:00", "11:00"), entry(2, projectA, "13:00", "14:00")];
+  const { time, registered } = await get();
+  assert.equal(time, "changed");
+  assert.deepEqual(registered, { hours: [{ projectId: projectA, date: date(10), seconds: 3 * 3600 }], entries: f.upstream.entries.map(row => row.id) });
+  for (const wrong of [{ ...registered, hours: [{ ...registered.hours[0], seconds: 1 }] }, { ...registered, hours: [] }, { ...registered, entries: [f.upstream.entries[0].id] }]) assert.deepEqual(await save(1, "合わせた本文", wrong), [409, changed]);
+  for (const malformed of [{}, { ...registered, more: 1 }, { ...registered, entries: [1] }, { ...registered, hours: [{ ...registered.hours[0], seconds: 0 }] }]) assert.equal((await save(1, "合わせた本文", malformed))[0], 400);
+  assert.equal((await f.act(clientA, date(10), id, "")).status, 200);
+  assert.deepEqual(await save(1, "合わせた本文", registered), [204]);
+  assert.equal((await get()).time, "current");
+  // Words alone do not change what it was compared with.
+  assert.deepEqual(await save(2, "言い回しを直した本文"), [204]);
+  assert.equal((await get()).time, "current");
+  assert.equal(await approve(3), 204);
+  // The month reads it, and it is as strict about the next change as about the first one.
+  assert.equal((await write(f, first, clientA, month)).generation.sources.reports, 1);
+  f.upstream.entries = [entry(1, projectA, "09:00", "11:00"), entry(2, projectA, "13:00", "15:00")];
+  assert.equal((await get()).time, "changed");
+  assert.deepEqual(await save(3, "言い回しを直した本文", registered, true), [409, changed]);
+  // The same words can be brought in line too. That is a revision of its own to approve.
+  assert.deepEqual(await save(3, "言い回しを直した本文", (await get()).registered, true), [204]);
+  assert.equal(await approve(4), 204);
+  // What had been described went to another company. No time makes that right.
+  f.upstream.entries = [entry(1, projectB, "09:00", "11:00"), entry(2, projectA, "13:00", "15:00")];
+  assert.deepEqual(await save(4, "B社へ移った後の本文", (await get()).registered, true), [204]);
+  assert.equal((await get()).time, "changed");
+  assert.equal(await approve(5), 409);
+  // Gone is not another company.
+  f.upstream.entries = [entry(2, projectA, "13:00", "15:00")];
+  assert.equal((await get()).time, "current");
+  f.upstream.entriesRead = () => { throw new Error("架空の障害"); };
+  assert.deepEqual(await save(5, "読めない間の本文", registered), [503]);
 });
 
 test("a source that does not answer holds the locks for five seconds at most", { timeout: 60_000 }, async t => {
@@ -594,8 +670,8 @@ test("an extension can ask whether a draft is still about its client", { timeout
 });
 
 test("asking while holding the period neither waits nor blocks saving, starting and assigning", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date(at(date(16), "06:00")) };
-  const { f, first } = await world(t, { timing: { now: () => clock.now, tickMs: 10 } });
+  const now = new Date(at(date(16), "06:00"));
+  const { f, first } = await world(t, { now, timing: { tickMs: 10 } });
   await first.materials(material("a", "A社の作業"), material("m", "移る作業", { workspace: "mover", at: at(date(10), "11:00") }));
   const draft = await write(f, first, clientA, date(10));
   const { rows: [{ scope }] } = await f.pool.query("SELECT scope FROM report_jobs WHERE id=$1", [draft.id]);
@@ -623,8 +699,8 @@ test("asking while holding the period neither waits nor blocks saving, starting 
   const moved = async () => { for (let n = 0; n < 15; n++) await f.assign("mover", n % 2 ? moving : projectB); };
   const saved = async () => { for (let n = 0; n < 4; n++) assert.match((await write(f, first, clientA, date(n % 2 ? 10 : 15))).state, /^(completed|failed)$/); };
   const started = async () => { for (let n = 0; n < 10; n++) {
-    await f.pool.query("DELETE FROM report_automatic_periods");
-    await f.pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'");
+    await f.pool.query("UPDATE report_jobs SET planned_at=NULL WHERE state NOT IN ('planned','skipped')");
+    await f.pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'");
     await delay(30);
   } };
   await Promise.all([asked(), asked(), moved(), saved(), started()]);
@@ -705,18 +781,18 @@ test("the evidence is read by the page and counts what moved", { timeout: 60_000
 });
 
 test("automatic drafts turned off while one is about to start do not start", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date(at(month + "-16", "06:00")) };
-  const { f, first } = await world(t, { timing: { now: () => clock.now, tickMs: 15 } });
+  const now = new Date(at(month + "-16", "06:00"));
+  const { f, first } = await world(t, { now, timing: { tickMs: 15 } });
   const { scope } = await (await f.request("/v1/projects")).json();
   const owner = { ...scope, issuer: f.env.OIDC_ISSUER, subject: f.env.OIDC_OWNER_SUBJECT };
-  const count = async () => (await f.pool.query("SELECT 1 FROM report_jobs")).rowCount;
+  const count = async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL")).rowCount;
   const waits = async () => (await f.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%pg_advisory_xact_lock%'")).rowCount;
   await first.claim();
   await first.materials(material("a", "A社の作業"));
   const db = await holder(t, f);
   await db.query("BEGIN");
   await lockCandidates(db, scopeKey(owner));
-  await f.pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'");
+  await f.pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'");
   await f.pool.query("UPDATE client_extensions SET enabled_at='2020-01-01'");
   await f.pool.query("UPDATE report_generators SET first_at='2020-01-01'");
   // The server has chosen the day and waits for the owner's lock, which the change holds.

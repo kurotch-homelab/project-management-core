@@ -9,7 +9,7 @@ import { month, secondClient } from "../test/extension-fixture.mjs";
 import { day, extensionId, other, reportFixture, target } from "../test/report-fixture.mjs";
 
 test("reviewing, approving and exporting requires the current scope, original and revision", { timeout: 60_000 }, async t => {
-  const { url, reports, clients, config, history, upgrade } = await reportFixture(t, { migrateReview: false });
+  const { url, reports, clients, config, history } = await reportFixture(t);
   const { env, web, origin, upstream } = await ownerFixture(t, [organization, otherOrganization]);
   clients(upstream);
   web.on("request", getRequestListener(createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, config).fetch));
@@ -39,7 +39,6 @@ test("reviewing, approving and exporting requires the current scope, original an
     assert.fail("Original was not committed");
   }
   const id = await generate();
-  await upgrade();
   const path = base + "/" + id;
   const get = (p = path, h = a) => request(p, "GET", undefined, h);
   const post = (change, p = path, h = a) => request(p, "POST", change, h);

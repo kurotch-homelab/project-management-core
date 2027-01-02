@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { at, clientA, clientB, day, extensionId, generationFixture, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
-const settle = pool => pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'");
+const settle = pool => pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'");
 
 /** As if everything had been turned on at that time. */
 async function turnedOn(pool, time = "2020-01-01T00:00:00Z") {
@@ -13,9 +13,9 @@ async function turnedOn(pool, time = "2020-01-01T00:00:00Z") {
 }
 
 test("finished days and months start once, and never over the owner's own draft", { timeout: 90_000 }, async t => {
-  const clock = { now: new Date(at(month + "-16", "04:59")) };
-  const f = await generationFixture(t, { timing: { now: () => clock.now, tickMs: 15 } });
-  const started = async () => (await f.pool.query("SELECT client_id,period,origin,method,state FROM report_jobs ORDER BY created_at,period")).rows;
+  const now = new Date(at(month + "-16", "04:59"));
+  const f = await generationFixture(t, { now, timing: { tickMs: 15 } });
+  const started = async () => (await f.pool.query("SELECT client_id,period,origin,method,state FROM report_jobs WHERE state NOT IN ('planned','skipped') ORDER BY created_at,period")).rows;
   // Ten ticks pass between two looks at the calendar.
   const pause = () => delay(600);
   const pc = await f.device("机のPC");
@@ -28,10 +28,10 @@ test("finished days and months start once, and never over the owner's own draft"
   await pause();
   // Before five the day before yesterday is the latest. Seven days back from it is the 8th.
   assert.deepEqual((await started()).map(row => row.period), [days[1], days[2]]);
-  clock.now = new Date(at(month + "-16", "05:00"));
+  await f.clock(new Date(at(month + "-16", "05:00")));
   await f.until(started, rows => rows.length === 3);
   assert.deepEqual((await started())[2], { client_id: clientA, period: day, origin: "auto", method: "ai", state: "pending" });
-  f.restart({ now: () => clock.now, tickMs: 15 });
+  f.restart({ tickMs: 15 });
   await f.login();
   await pause();
   assert.equal((await started()).length, 3);
@@ -59,11 +59,11 @@ test("finished days and months start once, and never over the owner's own draft"
   const next = new Date(Date.parse(month + "-28T00:00:00Z") + 5 * 86400_000).toISOString().slice(0, 7);
   const lastDay = new Date(Date.parse(next + "-01T00:00:00Z") - 86400_000).toISOString().slice(0, 10);
   await pc.materials(material("last", "月末の作業", { at: at(lastDay, "12:00") }));
-  clock.now = new Date(at(next + "-01", "04:59"));
+  await f.clock(new Date(at(next + "-01", "04:59")));
   await settle(f.pool);
   await pause();
   assert.equal((await started()).length, 4);
-  clock.now = new Date(at(next + "-01", "05:00"));
+  await f.clock(new Date(at(next + "-01", "05:00")));
   await f.until(started, rows => rows.length === 6);
   assert.deepEqual((await started()).slice(4).map(row => row.period).sort(), [month, lastDay]);
   const daily = await f.until(() => pc.claim(), Boolean);
@@ -80,9 +80,9 @@ test("finished days and months start once, and never over the owner's own draft"
 });
 
 test("automatic drafts need settled materials, and stay off where the owner turned them off", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date(at(month + "-16", "06:00")) };
-  const f = await generationFixture(t, { timing: { now: () => clock.now, tickMs: 15 } });
-  const count = async () => (await f.pool.query("SELECT 1 FROM report_jobs")).rowCount;
+  const now = new Date(at(month + "-16", "06:00"));
+  const f = await generationFixture(t, { now, timing: { tickMs: 15 } });
+  const count = async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE state NOT IN ('planned','skipped')")).rowCount;
   const settings = `/v1/report-settings/${clientA}/${extensionId}`;
   assert.equal((await f.request(settings + "/automatic", "PUT", { enabled: false, version: 0 })).status, 204);
   assert.equal((await f.request(settings + "/automatic", "PUT", { enabled: true, version: 0 })).status, 409);
@@ -113,12 +113,12 @@ test("automatic drafts need settled materials, and stay off where the owner turn
 });
 
 test("the first day starts nothing from before, and no day starts more than the limit", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date(at(month + "-16", "06:00")) };
-  const f = await generationFixture(t, { timing: { now: () => clock.now, tickMs: 15 }, env: { REPORT_AUTOMATIC_DAILY_LIMIT: "2" } });
+  const now = new Date(at(month + "-16", "06:00"));
+  const f = await generationFixture(t, { now, timing: { tickMs: 15 }, env: { REPORT_AUTOMATIC_DAILY_LIMIT: "2" } });
   // A second server counts with the first.
-  f.restart({ now: () => clock.now, tickMs: 15 });
+  f.restart({ tickMs: 15 });
   await f.login();
-  const periods = async () => (await f.pool.query("SELECT period FROM report_jobs ORDER BY period")).rows.map(row => row.period);
+  const periods = async () => (await f.pool.query("SELECT period FROM report_jobs WHERE state NOT IN ('planned','skipped') ORDER BY period")).rows.map(row => row.period);
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
   const date = n => `${month}-${n}`;
@@ -137,14 +137,14 @@ test("the first day starts nothing from before, and no day starts more than the 
   assert.deepEqual(await periods(), [date(13), date(14)]);
   // The owner is not limited.
   await f.draft(clientA, date(10));
-  clock.now = new Date(at(date(17), "00:00"));
+  await f.clock(new Date(at(date(17), "00:00")));
   await f.until(periods, rows => rows.length === 4);
   assert.deepEqual(await periods(), [date(10), date(13), date(14), date(15)]);
 
   // The month before the first day is the owner's as well.
   const next = new Date(Date.parse(month + "-28T00:00:00Z") + 5 * 86400_000).toISOString().slice(0, 7);
   await f.pool.query("UPDATE report_generators SET first_at=$1", [at(next + "-01", "00:00")]);
-  clock.now = new Date(at(next + "-01", "05:00"));
+  await f.clock(new Date(at(next + "-01", "05:00")));
   await delay(500);
   assert.equal((await periods()).length, 4);
   await f.pool.query("UPDATE report_generators SET first_at=$1", [new Date(Date.parse(at(next + "-01", "00:00")) - 1000)]);
@@ -152,10 +152,10 @@ test("the first day starts nothing from before, and no day starts more than the 
 });
 
 test("a period that cannot be started waits behind the others and says why", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date(at(month + "-16", "06:00")) };
-  const timing = { now: () => clock.now, tickMs: 15, retryMs: 300 };
+  const now = new Date(at(month + "-16", "06:00"));
+  const timing = { tickMs: 15, retryMs: 300 };
   let broken = true;
-  const f = await generationFixture(t, { timing: { tickMs: 3_600_000 }, reports: { months: (_, client) => { if (broken && client === clientA) throw new Error("架空の障害"); return [month]; } } , enable: false });
+  const f = await generationFixture(t, { now, timing: { tickMs: 3_600_000 }, reports: { months: (_, client) => { if (broken && client === clientA) throw new Error("架空の障害"); return [month]; } } , enable: false });
   broken = false;
   for (const client of [clientA, clientB]) await f.toggle(client, true);
   const pc = await f.device("机のPC");
@@ -169,13 +169,103 @@ test("a period that cannot be started waits behind the others and says why", { t
   broken = true;
   f.restart(timing);
   await f.login();
-  const started = async () => (await f.pool.query("SELECT client_id FROM report_jobs")).rows.map(row => row.client_id);
+  const started = async () => (await f.pool.query("SELECT client_id FROM report_jobs WHERE state NOT IN ('planned','skipped')")).rows.map(row => row.client_id);
   await f.until(started, rows => rows.length > 0);
-  await f.until(async () => (await f.pool.query("SELECT 1 FROM report_automatic_periods WHERE client_id=$1 AND attempts>1", [clientA])).rowCount, count => count === 7);
+  await f.until(async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE state='planned' AND client_id=$1 AND attempts>1", [clientA])).rowCount, count => count === 7);
   assert.deepEqual(await started(), [clientB]);
   const problem = async () => (await (await f.request(`/v1/report-settings/${clientA}/${extensionId}`)).json()).automatic.problem;
   broken = false;
   assert.equal(await problem(), "extensionFailed");
   await f.until(started, rows => rows.length === 8);
   assert.equal(await problem(), undefined);
+});
+
+test("due periods follow five o'clock in Japan across months, years and a leap day", { timeout: 30_000 }, async t => {
+  const { pool } = await generationFixture(t, { enable: false });
+  const due = async at => (await pool.query("SELECT period FROM report_periods($1,'Asia/Tokyo') ORDER BY length(period) DESC,period", [at])).rows.map(row => row.period);
+  assert.deepEqual(await due("2025-12-31T19:59:59Z"), ["2025-12-24", "2025-12-25", "2025-12-26", "2025-12-27", "2025-12-28", "2025-12-29", "2025-12-30"]);
+  assert.deepEqual(await due("2025-12-31T20:00:00Z"), ["2025-12-25", "2025-12-26", "2025-12-27", "2025-12-28", "2025-12-29", "2025-12-30", "2025-12-31", "2025-12"]);
+  assert.ok((await due("2026-01-07T19:59:59Z")).includes("2025-12"));
+  assert.ok(!(await due("2026-01-07T20:00:00Z")).includes("2025-12"));
+  assert.deepEqual((await due("2024-02-29T20:00:00Z")).slice(-2), ["2024-02-29", "2024-02"]);
+  const { rows } = await pool.query("SELECT first,until FROM report_periods('2024-03-02T00:00:00Z','Asia/Tokyo') WHERE period='2024-02'");
+  assert.deepEqual(rows[0], { first: new Date("2024-01-31T15:00:00Z"), until: new Date("2024-02-29T15:00:00Z") });
+});
+
+/** One period that is ready to start. Nothing runs until the test restarts the server. */
+async function ready(t, reports) {
+  const f = await generationFixture(t, { now: new Date(at(month + "-16", "06:00")), timing: { tickMs: 3_600_000 } });
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await pc.materials(material("r1", "作業"));
+  await pc.claim();
+  await turnedOn(f.pool);
+  await settle(f.pool);
+  Object.assign(f.offered, reports);
+  const row = async () => (await f.pool.query(`SELECT state,attempts,faults,halted,reason,worker,round(extract(epoch FROM next_attempt_at-report_clock()))::int AS wait
+    FROM report_jobs WHERE client_id=$1 AND period=$2`, [clientA, day])).rows[0];
+  return { f, row };
+}
+
+test("two servers give a period one try, and it waits as long as one failure asks for", { timeout: 60_000 }, async t => {
+  let calls = 0;
+  const { f, row } = await ready(t, { months: (_, client) => { if (client !== clientA) return []; calls++; throw new Error("架空の障害"); } });
+  for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10_000 });
+  await f.until(row, job => job?.attempts === 1 && !job.worker);
+  await delay(400);
+  const job = await row();
+  assert.deepEqual([calls, job.attempts, job.faults, job.halted, job.reason], [1, 1, { extension: 1 }, [], "extensionFailed"]);
+  assert.ok(job.wait > 5 && job.wait <= 10, String(job.wait));
+});
+
+test("an extension that grants nonsense is asked once for each of its versions", { timeout: 60_000 }, async t => {
+  let calls = 0, months = ["いつか"];
+  const { f, row } = await ready(t, { version: "1", months: (_, client) => { if (client !== clientA) return []; calls++; return months; } });
+  for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10 });
+  await f.until(row, job => job?.halted.length === 1);
+  await delay(400);
+  assert.equal(calls, 1);
+  f.offered.version = "2";
+  months = [month];
+  f.restart({ tickMs: 10, retryMs: 10 });
+  await f.until(row, job => job.state === "pending");
+  assert.deepEqual((await row()).halted, []);
+});
+
+test("while the catalog is away it is asked once and then not before its turn", { timeout: 60_000 }, async t => {
+  const { f, row } = await ready(t, {});
+  f.upstream.fail = true;
+  for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10_000 });
+  const away = async () => (await f.pool.query("SELECT reason,attempts,round(extract(epoch FROM next_attempt_at-report_clock()))::int AS wait FROM report_outages")).rows[0];
+  await f.until(away, Boolean);
+  await delay(200);
+  const before = f.upstream.reads.length;
+  await delay(400);
+  assert.equal(f.upstream.reads.length, before);
+  const { reason, attempts, wait } = await away();
+  assert.deepEqual([reason, attempts, wait > 5 && wait <= 10], ["sourceUnavailable", 1, true]);
+  // The period has not been tried, so nothing is held against it.
+  assert.deepEqual([(await row()).attempts, (await row()).state], [0, "planned"]);
+  f.upstream.fail = false;
+  await f.pool.query("UPDATE report_outages SET next_attempt_at=report_clock()");
+  await f.until(row, job => job.state === "pending");
+});
+
+test("the day of the limit turns at midnight of the database", { timeout: 60_000 }, async t => {
+  const f = await generationFixture(t, { now: new Date(at(month + "-16", "23:58")), timing: { tickMs: 3_600_000 }, env: { REPORT_AUTOMATIC_DAILY_LIMIT: "1" } });
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await pc.materials(...[13, 14, 15].map(n => material("r" + n, "作業", { at: at(`${month}-${n}`, "12:00") })));
+  await pc.claim();
+  await turnedOn(f.pool);
+  await settle(f.pool);
+  const started = async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL")).rowCount;
+  for (let n = 0; n < 2; n++) f.restart({ tickMs: 10 });
+  await f.until(started, count => count === 1);
+  await delay(300);
+  assert.equal(await started(), 1);
+  await f.clock(new Date(at(month + "-17", "00:01")));
+  await f.until(started, count => count === 2);
+  await delay(300);
+  assert.equal(await started(), 2);
 });

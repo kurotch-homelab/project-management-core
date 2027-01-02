@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import type { ExtensionScope } from "../extensions/registry.ts";
 import { validDate } from "../projects/history.ts";
-import { ExtensionFailure, Later } from "./queue.ts";
+import { ExtensionFailure, Later, type Cause } from "./queue.ts";
 
 /** One time entry a text has shown: how to find it again, its project, and all local days it covers. */
 export type EntryRef = [string, string, string[]];
@@ -52,14 +52,18 @@ export interface EntrySource<Session> {
 
 /** Reads once, with all locks held. An extension may have rows of its own. The registered time never comes from it. */
 export async function readEntries<Session extends { scope: ExtensionScope }>(source: EntrySource<Session>, own: OwnRows | undefined, session: Session, period: string,
-  early: readonly string[]): Promise<EntryData> {
+  early: readonly string[], /** Learns what could be read. */ passed: Set<Cause> = new Set()): Promise<EntryData> {
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined, base: EntryData | undefined;
   const reading = (async () => {
     const rows = own && ownRows(own, session.scope, period, controller.signal);
     rows?.catch(() => {});
     try { base = await source.read(session, period, early, controller.signal); } catch { throw new Later("sourceUnavailable"); }
-    return rows ? { ...base, rows: await rows } : base;
+    passed.add("source");
+    if (!rows) return base;
+    const described = await rows;
+    passed.add("extensionRead");
+    return { ...base, rows: described };
   })();
   reading.catch(() => {});
   try {

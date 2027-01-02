@@ -44,6 +44,14 @@ export interface Basis {
   setting: number;
 }
 
+/** The registered time a later revision was checked against. It takes the place of the time in the basis. */
+export interface RevisionTime { records: EntryRef[]; hours: [string, string, number][] }
+
+/** What a revision rests on. What was described in the original stays, because its words may still be there. */
+export function basisOf(basis: unknown, time: RevisionTime | null) {
+  return time && recorded(basis) ? { ...basis, hours: time.hours, records: [...basis.records.filter(([key]) => !key.startsWith("w:")), ...time.records] } : basis;
+}
+
 /** Collects days under a key. */
 export class DaySets {
   readonly #days = new Map<string, Set<string>>();
@@ -83,7 +91,7 @@ export async function readRouting(db: PoolClient, owner: OwnerScope, known?: Rea
   return routingOf([...assignments.values()], known ? histories.filter(row => known.has(row.projectId)) : histories);
 }
 
-const recorded = (basis: unknown): basis is Basis => !!basis && typeof basis === "object" && "format" in basis && basis.format === 3;
+export const recorded = (basis: unknown): basis is Basis => !!basis && typeof basis === "object" && "format" in basis && basis.format === 3;
 
 /** The project that makes material of this workspace and day the client's now, or null if it is not. */
 export function materialProject(workspace: string, day: string, clientId: string, { assignments, memberships }: Routing) {
@@ -125,6 +133,18 @@ export interface DraftStanding {
   time: BasisState | "unavailable";
   /** Materials the owner has deleted since. */
   deleted: number;
+  /** The registered time now, to hand back with a revision that was brought in line with it. */
+  registered?: CheckedTime;
+}
+
+/** Time per project and day without the days that have none, and the IDs of all time entries it was counted from. */
+export interface CheckedTime { hours: { projectId: string; date: string; seconds: number }[]; entries: string[] }
+export const checkedTime = ({ records, hours }: RevisionTime): CheckedTime =>
+  ({ hours: hours.map(([projectId, date, seconds]) => ({ projectId, date, seconds })), entries: records.map(([key]) => key.slice(2)).sort() });
+/** Whatever the order. */
+export function sameTime(given: CheckedTime, now: CheckedTime) {
+  const text = ({ hours, entries }: CheckedTime) => JSON.stringify([hours.map(row => JSON.stringify([row.projectId, row.date, row.seconds])).sort(), [...entries].sort()]);
+  return text(given) === text(now);
 }
 
 /** The materials of these drafts whose text the owner deleted. Expired ones are gone altogether and not among them. */
@@ -134,12 +154,17 @@ export async function deletedMaterials(db: Pool | PoolClient, scope: string, ref
 }
 
 /** For a saved draft, with everything read anew. `hours` counts the present time the same way as when it was written. */
-export async function draftStanding(db: PoolClient, scope: string, clientId: string, basis: unknown, routing: Routing,
-  now: { entries: Entries; hours(basis: Basis): readonly [string, string, number][] } | null): Promise<DraftStanding> {
+export async function draftStanding(db: PoolClient, scope: string, clientId: string, basis: unknown, time: RevisionTime | null, routing: Routing,
+  now: { entries: Entries; time(basis: Basis): RevisionTime } | null): Promise<DraftStanding> {
   if (!recorded(basis)) return { routing: "unknown", time: "unknown", deleted: 0 };
-  const same = now && recordsStand(basis, now.entries) && JSON.stringify(now.hours(basis)) === JSON.stringify(basis.hours);
+  // A checked revision was brought in line with the entries of then. What it had described may be gone since, but not another client's.
+  const stands = now && (time ? recordsStand({ ...basis, records: time.records }, now.entries) && basis.records.every(([key]) => {
+    const entry = now.entries.get(key);
+    return key.startsWith("w:") || !entry || owns(entry.projectId, entry.days, clientId, routing);
+  }) : recordsStand(basis, now.entries));
+  const same = stands && JSON.stringify(now.time(basis).hours) === JSON.stringify((time ?? basis).hours);
   return { routing: basisState(basis, clientId, routing), time: now ? same ? "current" : "changed" : "unavailable",
-    deleted: (await deletedMaterials(db, scope, [...basis.materials, ...basis.inherited])).size };
+    deleted: (await deletedMaterials(db, scope, [...basis.materials, ...basis.inherited])).size, ...(now && { registered: checkedTime(now.time(basis)) }) };
 }
 
 export interface Attempt {
@@ -164,9 +189,9 @@ export async function stillHolds(db: PoolClient, { target, basis, routing, month
   if (count !== ids.length) return false;
   if (!device) return true;
   const { rowCount } = await db.query(`SELECT 1 FROM public.sync_devices d WHERE d.device_id=$1 AND d.revoked_at IS NULL
-    AND (d.expires_at IS NULL OR d.expires_at > clock_timestamp())
+    AND (d.expires_at IS NULL OR d.expires_at > public.report_clock())
     AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM public.report_runs r WHERE r.id=$2 AND r.device_id=d.device_id
-      AND (r.state='received' OR r.state='running' AND r.lease_until > clock_timestamp())))`, [device.id, device.run ?? null]);
+      AND r.state='received'))`, [device.id, device.run ?? null]);
   return rowCount === 1;
 }
 

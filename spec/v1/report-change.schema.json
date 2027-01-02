@@ -29,6 +29,10 @@
           "not": {
             "pattern": "\\u0000"
           }
+        },
+        "time": {
+          "$ref": "./report-generation.schema.json#/$defs/CheckedTime",
+          "description": "この本文を合わせた登録時間。保存と同じ取引で読み直し、違えば timeChanged の 409 で保存しない。以後の照合はこの値と比べる"
         }
       }
     },

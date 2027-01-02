@@ -5,7 +5,7 @@ import test from "node:test";
 import { at, clientA, clientB, day, extensionId, generationFixture, hash, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
 const timeout = 60_000;
-const expireLease = pool => pool.query("UPDATE report_runs SET lease_until=clock_timestamp()-interval '1 second' WHERE state='running'");
+const expireLease = pool => pool.query("UPDATE report_jobs SET worker_until=clock_timestamp()-interval '1 second' WHERE stage='write'");
 
 test("two devices and two companies: one copy of each record, and never a word of the other company", { timeout }, async t => {
   const f = await generationFixture(t);
@@ -260,10 +260,12 @@ test("a text received before a restart becomes one draft, and existing drafts ar
   // The time record service fails just when the text arrives. It is kept, but not used unchecked.
   f.upstream.fail = true;
   assert.equal(await pc.result(run, { text: report("停止をまたいだ本文") }), 204);
-  await f.until(async () => (await f.pool.query("SELECT reason FROM report_jobs WHERE id=$1", [id])).rows[0].reason, reason => reason === "sourceUnavailable");
+  await f.until(async () => (await f.pool.query("SELECT reason,attempts FROM report_outages")).rows[0]?.reason, reason => reason === "sourceUnavailable");
+  // It has not been tried itself. The list says what it waits for.
+  assert.equal((await f.pool.query("SELECT attempts FROM report_jobs WHERE id=$1", [id])).rows[0].attempts, 0);
   assert.equal(await pc.claim(), null);
   f.upstream.fail = false;
-  await f.pool.query("UPDATE report_jobs SET next_attempt_at=clock_timestamp() WHERE id=$1", [id]);
+  await f.pool.query("UPDATE report_outages SET next_attempt_at=clock_timestamp()");
   // Two servers find it at the same time.
   f.restart({ tickMs: 20 });
   f.restart({ tickMs: 20 });
@@ -531,11 +533,31 @@ test("jobs this device cannot do never hide one that it can", { timeout }, async
   // Fifty-five older jobs that both programs of this device have refused.
   await f.pool.query(`INSERT INTO report_jobs (scope,client_id,extension_id,period,id,setting_version,method,created_at)
     SELECT scope,client_id,extension_id,period,gen_random_uuid(),setting_version,method,created_at - n * interval '1 minute' FROM report_jobs, generate_series(1,55) n WHERE id=$1`, [first]);
-  await f.pool.query(`INSERT INTO report_runs (id,scope,client_id,extension_id,job_id,device_id,provider,step,step_digest,final,max_output,basis,summary,lease_digest,lease_until,deadline,state)
-    SELECT gen_random_uuid(),scope,client_id,extension_id,id,$2,program.name,'s','d',true,1,'{}','{}',decode(repeat('00',32),'hex'),now(),now(),'refused'
+  await f.pool.query(`INSERT INTO report_runs (id,scope,client_id,extension_id,job_id,device_id,provider,step,step_digest,final,max_output,basis,summary,lease_digest,deadline,state)
+    SELECT gen_random_uuid(),scope,client_id,extension_id,id,$2,program.name,'s','d',true,1,'{}','{}',decode(repeat('00',32),'hex'),now(),'refused'
     FROM report_jobs, unnest(ARRAY['claude','codex']) AS program(name) WHERE id<>$1`, [first, pc.deviceId]);
   assert.ok(await pc.claim());
   const { rows: [{ job_id }] } = await f.pool.query("SELECT job_id FROM report_runs WHERE state='running'");
   assert.equal(job_id, first);
   assert.ok(await other.claim());
+});
+
+test("a job that is a week old either goes to the device or expires, never both", { timeout }, async t => {
+  const f = await generationFixture(t);
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await pc.materials(material("r1", "作業"));
+  await pc.claim();
+  for (let n = 0; n < 2; n++) f.restart({ tickMs: 5 });
+  await f.login();
+  let given = 0;
+  for (let n = 0; n < 12; n++) {
+    const id = await f.draft(clientA, day);
+    const [run] = await Promise.all([pc.claim(), new Promise(resolve => setTimeout(resolve, 3 * n)).then(() =>
+      f.pool.query("UPDATE report_jobs SET waiting_since=clock_timestamp()-interval '8 days' WHERE id=$1", [id]))]);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    if (run) { given++; assert.equal(await pc.result(run, { text: report("本文") }), 204); assert.equal((await f.settled(clientA, day, id)).state, "completed"); }
+    else assert.equal((await f.settled(clientA, day, id)).generation.reason, "expired");
+  }
+  t.diagnostic(`${given} of 12 went to the device`);
 });

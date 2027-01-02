@@ -28,7 +28,7 @@ export function ReportAutomation({ state, clientName }: { state: ReturnType<type
           {clientName}の日報と月報を自動で作成
         </Toggle>
         {settings.automatic.enabled && settings.automatic.problem && <StatusIndicator type="warning">
-          自動作成を始められない期間があります：{reasonText(settings.automatic.problem)}。時間をおいて再試行します
+          自動作成を始められない期間があります：{reasonText(settings.automatic.problem)}。{settings.automatic.halted ? "拡張機能を更新するか、報告機能を設定し直すと再開します" : "時間をおいて再試行します"}
         </StatusIndicator>}
         <FormField label="優先するAI" description="全取引先に共通です。使えないときは、もう一方で作ります。" controlId={id}>
           <Select controlId={id} disabled={busy} selectedOption={options.find(option => option.value === settings.provider.preferred)!} options={options}

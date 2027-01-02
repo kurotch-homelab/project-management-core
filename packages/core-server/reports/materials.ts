@@ -24,6 +24,11 @@ export interface ReportInput {
 export interface ReportConfiguration {
   months(scope: Readonly<ExtensionScope>, clientId: string): readonly string[];
   /**
+   * Changes with every release of the extension. A draft that failed for good is tried again only when it does. Without
+   * it the source of these functions is compared, which does not show a change in what they call.
+   */
+  version?: string;
+  /**
    * Trusted material source. When omitted, the server reads the owner's completed billable
    * solidtime entries of the selected connection and uses each entry's own description. It is called while the choices
    * of the owner are locked, and given up after five seconds. The registered time is always read from solidtime.

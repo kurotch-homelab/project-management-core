@@ -9,7 +9,7 @@ import type { Entries, EntryData } from "./entries.ts";
 import { hoursOf, registeredTime } from "./time.ts";
 import { routeMaterials, type MaterialRow, type RoutedMaterial, type Unused } from "./routing.ts";
 import type { FinishContext, ReportVersion } from "./sections.ts";
-import { DaySets, deletedMaterials, holds, routed, type Basis, type Routing } from "./standing.ts";
+import { basisOf, DaySets, deletedMaterials, holds, routed, type Basis, type RevisionTime, type Routing } from "./standing.ts";
 import { chunks, fit, materialPieces } from "./selection.ts";
 
 /** What the owner sees about the materials of a draft. */
@@ -83,8 +83,8 @@ interface SavedReport { period: string; version: number; revision: number; body:
 
 /** One text per period: the newest approved one, else the newest. */
 async function savedReports(db: PoolClient, target: ReportTarget, periods: string, values: unknown[]): Promise<SavedReport[]> {
-  const { rows } = await db.query<{ period: string; version: number; revision: number; body: string; approved: boolean; basis: unknown }>(`
-    SELECT o.period, o.version, coalesce(r.revision, 1) AS revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis
+  const { rows } = await db.query<{ period: string; version: number; revision: number; body: string; approved: boolean; basis: unknown; time: RevisionTime | null }>(`
+    SELECT o.period, o.version, coalesce(r.revision, 1) AS revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis, r.time
     FROM public.report_originals o
     JOIN public.report_jobs j ON (j.scope,j.client_id,j.extension_id,j.id) = (o.scope,o.client_id,o.extension_id,o.job_id)
     LEFT JOIN public.report_revisions r ON (r.scope,r.client_id,r.extension_id,r.period,r.original_version)
@@ -92,14 +92,14 @@ async function savedReports(db: PoolClient, target: ReportTarget, periods: strin
     WHERE o.scope=$1 AND o.client_id=$2 AND o.extension_id=$3 AND o.period IN (${periods})
     ORDER BY o.period, (r.approved_at IS NOT NULL) DESC, o.version DESC, r.revision DESC NULLS LAST`, [...params(target), ...values]);
   const byPeriod = new Map<string, SavedReport>();
-  for (const row of rows) if (!byPeriod.has(row.period)) byPeriod.set(row.period, row);
+  for (const row of rows) if (!byPeriod.has(row.period)) byPeriod.set(row.period, { ...row, basis: basisOf(row.basis, row.time) });
   return [...byPeriod.values()];
 }
 
 /** Exactly these versions. The first revision is the original, also while it has no row of its own. */
 export async function reportVersions(db: Pool | PoolClient, target: ReportTarget, versions: readonly ReportVersion[]): Promise<SavedReport[]> {
-  const { rows } = await db.query<SavedReport>(`
-    SELECT o.period, o.version, pin.revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis
+  const { rows } = await db.query<SavedReport & { time: RevisionTime | null }>(`
+    SELECT o.period, o.version, pin.revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis, r.time
     FROM unnest($4::text[], $5::integer[], $6::integer[]) AS pin(period, version, revision)
     JOIN public.report_originals o USING (period, version)
     JOIN public.report_jobs j ON (j.scope,j.client_id,j.extension_id,j.id) = (o.scope,o.client_id,o.extension_id,o.job_id)
@@ -107,7 +107,7 @@ export async function reportVersions(db: Pool | PoolClient, target: ReportTarget
       = (o.scope,o.client_id,o.extension_id,o.period,o.version,pin.revision)
     WHERE o.scope=$1 AND o.client_id=$2 AND o.extension_id=$3 AND (r.revision IS NOT NULL OR pin.revision=1) ORDER BY o.period`,
   [...params(target), versions.map(row => row.date), versions.map(row => row.version), versions.map(row => row.revision)]);
-  return rows;
+  return rows.map(row => ({ ...row, basis: basisOf(row.basis, row.time) }));
 }
 
 /**

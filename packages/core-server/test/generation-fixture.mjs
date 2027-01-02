@@ -29,13 +29,18 @@ export const report = body => `<REPORT>\n${body}\n</REPORT>\n`;
 const migrations = ["projects/001_project_history.sql", "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "sync/003_device_pairing.sql",
   "reports/001_report_drafts.sql", "reports/002_report_revisions.sql", "reports/003_report_generation.sql", "reports/004_report_finishing.sql"];
 
+/** Sets the clock of reports, which goes on from there. It is one function in the database, whatever the servers believe. */
+export const setClock = (pool, now) => pool.query(`CREATE OR REPLACE FUNCTION public.report_clock() RETURNS timestamptz LANGUAGE sql VOLATILE
+  AS $$ SELECT clock_timestamp() + interval '${now ? (now.getTime() - Date.now()) / 1000 : 0} seconds' $$`);
+
 /** Two synthetic companies with a project each, one report extension, and the owner signed in. */
-export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_600_000 }, before, enable = true, serve = app => app, env: extra = {}, database = url => url.href } = {}) {
+export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_600_000 }, before, enable = true, serve = app => app, env: extra = {}, now: moment, database = url => url.href } = {}) {
   const { pool, url } = await extensionDatabase(t);
   for (const migration of migrations) {
     if (migration.endsWith("003_report_generation.sql")) await before?.(pool);
     await pool.query(await readFile(new URL("../" + migration, import.meta.url), "utf8"));
   }
+  if (moment) await setClock(pool, moment);
   const fixture = await ownerFixture(t, [organization]);
   const { env, origin, web, upstream } = fixture;
   upstream.entries = [];
@@ -138,5 +143,6 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
     };
   }
   return { ...fixture, url, ca: await readFile(fixture.certFile, "utf8"), pool, offered, request, view, toggle, draft, jobs, job, settled, until, act, assign, membership, device, path, login,
+    clock: date => setClock(pool, date),
     restart(overrides) { app = start(overrides); } };
 }

@@ -47,7 +47,7 @@ async function server(t, options = {}) {
   /** Nothing is held any more, and no job belongs to a server. */
   async function free() {
     await f.until(() => count(`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype='advisory' AND a.datname=current_database()`), held => held === 0);
-    await f.until(() => count("SELECT 1 FROM report_jobs WHERE worker IS NOT NULL"), held => held === 0);
+    await f.until(() => count("SELECT 1 FROM report_jobs WHERE worker IS NOT NULL AND stage<>'write'"), held => held === 0);
     assert.equal(await count("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='idle in transaction'"), 0);
   }
   return { f, relay, lines, count, interrupted, free };
@@ -93,7 +93,7 @@ test("device requests broken anywhere are refused, and done once when they are r
 
 test("what the server does by itself goes on after a break, and is done once", { timeout: 90_000 }, async t => {
   const now = new Date(at(month + "-16", "06:00"));
-  const { f, count, interrupted, free, lines } = await server(t, { timing: { tickMs: 20, retryMs: 20, now: () => now } });
+  const { f, count, interrupted, free, lines } = await server(t, { now, timing: { tickMs: 20, retryMs: 20 } });
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
   const saved = "INSERT INTO public.report_originals";
@@ -111,7 +111,7 @@ test("what the server does by itself goes on after a break, and is done once", {
       // The answer to the device waits for the same lock, so let it through first.
       f.upstream.fail = true;
       assert.equal(await pc.result(run, { text: report("本文") }), 204);
-      await f.until(async () => (await f.pool.query("SELECT reason FROM report_jobs WHERE id=$1", [id])).rows[0].reason, Boolean);
+      await f.until(async () => (await f.pool.query("SELECT 1 FROM report_outages")).rowCount, Boolean);
       await interrupted(moment, saved, async () => { f.upstream.fail = false; });
     } else assert.equal(await interrupted(moment, saved, () => pc.result(run, { text: report("本文") })), 204);
     await original(id);
@@ -120,9 +120,9 @@ test("what the server does by itself goes on after a break, and is done once", {
   await f.pool.query("UPDATE report_generators SET first_at='2020-01-01'");
   for (const [index, moment] of moments.entries()) await t.test("an automatic start, " + moment, async () => {
     const period = `${month}-${11 + index}`;
-    const started = () => count("SELECT 1 FROM report_jobs WHERE origin='auto' AND period=$1", [period]);
+    const started = () => count("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL AND period=$1", [period]);
     await pc.materials(material("auto" + index, "作業", { at: at(period, "10:00") }));
-    await interrupted(moment, "INSERT INTO public.report_jobs", () => f.pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'"));
+    await interrupted(moment, "started_at=$", () => f.pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'"));
     await f.until(started, Boolean);
     await delay(300);
     assert.equal(await started(), 1);

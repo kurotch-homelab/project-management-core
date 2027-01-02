@@ -24,10 +24,13 @@ const reasons: Record<string, string> = {
   cancelled: "取り消しました",
 };
 
+/** It still goes on by itself, so it is worth another look soon. */
+export const changing = (job: ReportJob) => job.state === "pending" && !job.halted;
+
 export const reasonText = (reason: string | null) => reason && (reasons[reason] ?? reasons.failed);
 
 /** One line for the state of a job. Jobs without a device keep the plain labels. */
-export function jobLabel({ state, generation, reason: failure, retry }: ReportJob): { type: "in-progress" | "pending" | "success" | "error" | "stopped"; text: string } {
+export function jobLabel({ state, generation, reason: failure, retry, halted }: ReportJob): { type: "in-progress" | "pending" | "success" | "error" | "stopped"; text: string } {
   if (state === "completed") return { type: "success", text: "完了" };
   if (state === "denied") return { type: "stopped", text: "利用許可が変更されました" };
   if (state === "failed") {
@@ -35,6 +38,7 @@ export function jobLabel({ state, generation, reason: failure, retry }: ReportJo
     const quiet = generation?.reason === "cancelled" || generation?.reason === "superseded";
     return quiet ? { type: "stopped", text: reason! } : { type: "error", text: reason ? "作成に失敗しました：" + reason : "作成に失敗しました" };
   }
+  if (halted) return { type: "error", text: `止まっています：${reasonText(halted)}。拡張機能を更新すると再開します` };
   const again = retry && `。${new Date(retry.at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}ごろに再試行します`;
   if (!generation && retry) return { type: "pending", text: `待っています：${reasonText(retry.reason)}${again}` };
   if (!generation) return { type: "in-progress", text: "処理中" };

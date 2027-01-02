@@ -305,6 +305,8 @@ for (const [name, file] of generationExamples) {
   assert.equal(ajv.validate("report-generation.schema.json#/$defs/" + name, {...value, extra: true}), false);
 }
 const save = example("reports", "save", "report-change");
+const saveTime = example("reports", "save-time", "report-change");
+assert.equal(ajv.validate("report-change.schema.json", {...saveTime, time: {hours: []}}), false);
 const approve = example("reports", "approve", "report-change");
 const review = example("reports", "review", "report-review");
 assert.equal(review.revisions.at(-1).revision, approve.revision);
@@ -320,7 +322,7 @@ const samples = [
   ["RegistrationReview", reconciliation],
   ["RegistrationConfirmation", example("registration", "confirmation", "registration-confirmation")],
   ["RegistrationReceipt", example("registration", "receipt", "registration-receipt")],
-  ["ReportChange", save], ["ReportChange", approve], ["ReportReview", review],
+  ["ReportChange", save], ["ReportChange", saveTime], ["ReportChange", approve], ["ReportReview", review],
   ["TimeSummary", combined],
   ...reports.map(report => ["CandidateReport", report]),
   ["ReportRequest", example("reports", "request", "report-request")],

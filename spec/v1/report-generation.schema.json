@@ -266,6 +266,10 @@
               "type": "string",
               "minLength": 1,
               "description": "自動作成を始められずに待っている期間がある場合の理由。サーバーが間隔を延ばしながら再試行する"
+            },
+            "halted": {
+              "const": true,
+              "description": "拡張機能の版か、報告機能の設定が変わるまで再試行しない"
             }
           }
         },
@@ -456,6 +460,57 @@
           "type": "integer",
           "minimum": 0,
           "description": "元の素材のうち、本人が削除した件数"
+        },
+        "registered": {
+          "$ref": "#/$defs/CheckedTime",
+          "description": "今の登録時間。本文をこれに合わせた版を保存するときに、そのまま time に渡す。読み取れないときは省く"
+        }
+      }
+    },
+    "CheckedTime": {
+      "type": "object",
+      "description": "登録時間。時間のない日は含まない。並び順は問わない",
+      "additionalProperties": false,
+      "required": [
+        "hours",
+        "entries"
+      ],
+      "properties": {
+        "hours": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "projectId",
+              "date",
+              "seconds"
+            ],
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "date": {
+                "$ref": "./common.schema.json#/$defs/Date"
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        },
+        "entries": {
+          "type": "array",
+          "maxItems": 10000,
+          "description": "数えた時間記録の ID",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     }
