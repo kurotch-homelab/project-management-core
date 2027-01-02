@@ -68,7 +68,14 @@ async function serve(t, root) {
 /** Runs in the page before anything else. Looks in every frame where the menu and the headings are. */
 function watch() {
   const first = new Map();
-  window.layout = { moved: [], seen: first, forget() { first.clear(); this.moved = []; } };
+  window.layout = { moved: [], seen: first, calm: 0 };
+  let waiting = 0;
+  const original = window.fetch;
+  window.fetch = (...request) => {
+    waiting++;
+    window.layout.calm = 0;
+    return original(...request).finally(() => { waiting--; });
+  };
   (function look() {
     const count = new Map();
     for (const element of document.querySelectorAll('nav a, main :is(h1, h2, h3)')) {
@@ -89,9 +96,14 @@ function watch() {
         first.set(key, place);
       }
     }
+    const reading = waiting > 0 || !document.querySelector("main h1") || document.querySelector('main [data-loading="page"]');
+    window.layout.calm = reading ? 0 : window.layout.calm + 1;
     requestAnimationFrame(look);
   })();
 }
+
+/** The page has nothing left to read, and that for some frames, so that everything which follows from it is drawn. */
+const settled = page => page.waitForFunction(() => window.layout.calm > 15);
 
 for (const composition of [null, "late.ts"]) test(`the menu and the headings stay where they first appear (${composition ?? "no extensions"})`, { timeout: 240_000 }, async t => {
   const root = await built(t, composition);
@@ -112,8 +124,12 @@ for (const composition of [null, "late.ts"]) test(`the menu and the headings sta
       await page.goto(origin + "/" + (id === "home" ? "" : "?view=" + id));
       // A narrow screen shows the menu on demand. Open it while the page is still being read.
       if (width === 375) await page.getByRole("button", { name: "メニューを開く" }).press("Enter");
-      const settled = async () => { await page.waitForLoadState("networkidle"); await page.waitForTimeout(composition ? 700 : 150); };
-      await settled();
+      await settled(page);
+      if (composition) {
+        await page.getByText("遅いお知らせ").waitFor({ state: "attached" });
+        await page.getByText("お知らせを表示できません").waitFor({ state: "attached" });
+        await settled(page);
+      }
       const seen = await page.evaluate(() => [...window.layout.seen.keys()]);
       assert.ok(seen.some(key => key.startsWith("h1 ")));
       for (const name of ["ホーム", "報告書の下書き", "MCP連携"]) assert.ok(seen.includes("menu " + name));
@@ -125,7 +141,7 @@ for (const composition of [null, "late.ts"]) test(`the menu and the headings sta
       const loaded = await page.evaluate(() => window.layout.moved);
       // Every page reads again when the owner comes back to it.
       await page.evaluate(() => { window.layout.moved = []; window.dispatchEvent(new Event("focus")); });
-      await settled();
+      await settled(page);
       const again = await page.evaluate(() => window.layout.moved);
       const kept = await page.evaluate(() => scrollY);
       if (composition && id === "home" && mode === "ready") {
@@ -168,15 +184,12 @@ test("time and other answers move nothing on the device page", { timeout: 120_00
     await page.goto(origin + "/?view=devices");
     const headings = page.getByRole("main").getByRole("heading", { level: 2 });
     await headings.filter({ hasText: "作業場所" }).waitFor();
-    await page.waitForLoadState("networkidle");
+    await settled(page);
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     const scrolled = await page.evaluate(() => scrollY);
     async function again(name) {
-      const read = page.waitForResponse("**/v1/projects");
       await page.evaluate(() => { window.layout.moved = []; window.dispatchEvent(new Event("focus")); });
-      await read;
-      await page.waitForLoadState("networkidle");
-      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
+      await settled(page);
       assert.deepEqual([await page.evaluate(() => window.layout.moved), await page.evaluate(() => scrollY)], [[], scrolled], name);
     }
     for (const [name, later] of Object.entries({ "1分": minute, "9分": 9 * minute, "10分": 10 * minute, "59分": 59 * minute, "1時間": hour, "47時間": 47 * hour, "2日": 2 * day,
