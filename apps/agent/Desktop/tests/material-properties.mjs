@@ -80,6 +80,7 @@ for(let i=0;i<480;i++) {
 }
 for (const space of [" ","\t","\u00a0","\u2002","\u2009","\u3000"]) {
   example("password:"+space+"str="+space+"Example7","password:"+space+mark+"="+space+mark);
+  example("password:"+space+"str"+space+":="+space+"Example7","password:"+space+mark+space+":="+space+mark);
   for(const cmd of ["mysqladmin","mysqldump","mysql"])
     example(cmd+space+'-e "a; 日本語 | z" git, café -p Example7',cmd+space+'-e "a; 日本語 | z" git, café -p '+mark);
 }

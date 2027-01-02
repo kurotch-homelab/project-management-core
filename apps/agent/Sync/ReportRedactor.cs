@@ -267,7 +267,7 @@ public static class ReportRedactor
                 if(assignment && close<0) {
                     int typeEnd=j; while(char.IsAsciiLetter(At(s,typeEnd))) typeEnd++;
                     int next=Space(s,typeEnd);
-                    if(typeEnd>j && Assignment(At(s,next)) && At(s,next+1)!='=') {
+                    if(typeEnd>j && Assignment(At(s,next)) && !(At(s,next)=='=' && At(s,next+1)=='=')) {
                         do next++; while(Assignment(At(s,next)));
                         next=Space(s,next); char q=At(s,next);
                         int tail=Quote(q)?Closing(q,++next):ChunkEnd(s,next);
