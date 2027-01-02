@@ -55,5 +55,6 @@ export const extensions: WebExtensions = {
     { id: "example-quiet-banner", load: async () => ({ default: () => null }) },
   ],
   hiddenPages: ["mcp"],
+  deviceAppUrl: "https://example.test/device-app",
   demo: false,
 };

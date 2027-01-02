@@ -158,3 +158,5 @@ html:has(.home-detail[open]) { overflow: hidden; }
     --over: #ff989e;
   }
 }
+.home-candidate { flex-wrap: wrap; }
+.home-candidate-place { flex-basis: 100%; color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }

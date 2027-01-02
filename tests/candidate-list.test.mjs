@@ -7,7 +7,8 @@ const seconds = 60;
 const intervals = Array.from({ length: 45 }, (_, index) => {
   const start = Date.UTC(2025, 11, 24, 11) - index * 600_000;
   const at = time => new Date(time).toISOString().replace(".000Z", "Z");
-  return { start: at(start), end: at(start + seconds * 1000), seconds };
+  return { start: at(start), end: at(start + seconds * 1000), seconds,
+    workspaces: [], projectId: null, allocated: false, open: false };
 });
 
 test("long candidate lists open in steps and unconfirmed registrations carry names", { timeout: 60_000 }, async t => {

@@ -108,7 +108,8 @@ test("owner reviews scoped device observations without changing registered work"
   ]);
   const periods = ["today", "week", "month"];
   assert.deepEqual(periods.map(p => report.periods[p].seconds), [3, 5, 7]);
-  assert.deepEqual(report.periods.today.intervals[0], { start: "2025-12-24T11:00:01Z", end: "2025-12-24T11:00:03Z", seconds: 2 });
+  assert.deepEqual(report.periods.today.intervals[0], { start: "2025-12-24T11:00:01Z", end: "2025-12-24T11:00:03Z", seconds: 2,
+    workspaces: [], projectId: null, allocated: false, open: false });
   assert.deepEqual(periods.map(p => report.periods[p].intervals.length), [2, 3, 4]);
   const summary = await get("/v1/time-summary");
   assert.deepEqual(periods.map(p => summary.periods[p].candidates.seconds), [3, 5, 7]);

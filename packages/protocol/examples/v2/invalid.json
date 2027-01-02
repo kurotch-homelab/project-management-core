@@ -1,0 +1,308 @@
+{
+  "requests": [
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": []
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        null
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a",
+          "capturedAt": "2026-02-02T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "sample-1",
+          "position": 1,
+          "capturedAt": "2026-02-02T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:00:00Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-01T23:59:59Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-03T00:00:01Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-30T00:00:00Z",
+          "end": "2026-03-02T00:10:00Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00.000Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T09:25:30+09:00",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": ""
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": " メモ"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "メモ　"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "demo\nsite"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "demosite"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": null
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "あああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 0,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1.5,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "two words",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    }
+  ],
+  "response": {
+    "protocolVersion": 2,
+    "code": "invalidRequest"
+  },
+  "accepted": [
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-03T00:00:00Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒🗒"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "メモ 2"
+        }
+      ]
+    }
+  ]
+}
