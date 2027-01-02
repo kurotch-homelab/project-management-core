@@ -46,15 +46,17 @@ export async function startDueReports(pool: Pool, providers: ReadonlyMap<string,
     if (!past) break;
     await working(pool, past, () => settle(pool, past, { to: "skipped", reason: null }));
   }
+  // Each period gets one look. What has to wait comes back in a later pass, however long this one takes, so it ends.
+  const { rows: [{ now: begun }] } = await pool.query<{ now: string }>("SELECT public.report_clock()::text AS now");
   // Most of the time nothing is ready. The condition finds that out without asking the time record service.
   const sessions = new Map<string, ReportSession>();
   for (;;) {
-    const ticket = await takeNext(pool, versions, `j.state='planned' AND ${startedToday("j.scope", "at.now", "$3")} < $4 AND NOT ${drafted("j")}
+    const ticket = await takeNext(pool, versions, `j.state='planned' AND j.next_attempt_at <= $5::timestamptz AND ${startedToday("j.scope", "at.now", "$3")} < $4 AND NOT ${drafted("j")}
       AND EXISTS (SELECT 1 FROM public.report_periods(at.now,$3) due JOIN public.client_extensions e ON (e.scope,e.client_id,e.extension_id)=(j.scope,j.client_id,j.extension_id) ${switches}
         WHERE due.period=j.period AND e.enabled AND ${switchedOn}
           AND (EXISTS (SELECT 1 FROM public.report_materials m WHERE m.scope=j.scope AND m.at>=due.first AND m.at<due.until AND m.text IS NOT NULL)
             OR length(j.period)=7 AND EXISTS (SELECT 1 FROM public.report_originals o WHERE (o.scope,o.client_id,o.extension_id)=(j.scope,j.client_id,j.extension_id)
-              AND length(o.period)=10 AND left(o.period,7)=j.period)))`, [timeZone, limit]);
+              AND length(o.period)=10 AND left(o.period,7)=j.period)))`, [timeZone, limit, begun]);
     if (!ticket) return;
     const passed = new Set<Cause>();
     try {

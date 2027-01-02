@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { reportBasisState } from "@project-management/core-server/extensions/host";
 import { createPool } from "../database/index.ts";
-import { blocked, earlierEnded, hang } from "../test/databases.mjs";
+import { blocked, earlierEnded, hang, reached } from "../test/databases.mjs";
 import { readLimitMs } from "./entries.ts";
 import { lockCandidates, scopeKey } from "../sync/scope.ts";
 import { at, clientA, clientB, day, extensionId, generationFixture, hash, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
@@ -35,14 +35,14 @@ async function world(t, options = {}, reports = {}) {
 
 async function write(f, pc, client, period) {
   const id = await f.draft(client, period);
-  for (let n = 0; n < 12; n++) {
+  // The device asks as long as there is something to write. What it returned is saved in the background meanwhile.
+  return reached(async () => {
     const job = await f.job(client, period, id);
     if (job.state !== "pending") return job;
     const run = await pc.claim();
     if (run) assert.equal(await pc.result(run, { text: echo(run.prompt) }), 204);
-    else await delay(10);
-  }
-  return f.settled(client, period, id);
+    return job;
+  }, job => job.state !== "pending");
 }
 
 const words = { id: "00000000-0000-4000-8000-000000000901", project_id: moving, type: "work", billable: true, description: mark + " の説明" };

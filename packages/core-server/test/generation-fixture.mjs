@@ -106,7 +106,12 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
   }
   const job = async (client, period, id) => (await jobs(client, period)).find(row => row.id === id);
   /** Waits for what the server does on its own after a response. */
-  const until = reached;
+  const until = (read, accept = Boolean) => reached(read, accept, async () => {
+    const { rows } = await pool.query("SELECT * FROM report_jobs");
+    const { rows: outages } = await pool.query("SELECT * FROM report_outages");
+    const { rows: runs } = await pool.query("SELECT id,job_id,device_id,state,error FROM report_runs");
+    return JSON.stringify({ jobs: rows.map(({ basis, summary, report_versions, scope, ...row }) => row), outages, runs });
+  });
   const settled = (client, period, id) => until(() => job(client, period, id), row => row.state !== "pending");
   async function act(client, period, id, path_, value) {
     const { headers, version } = await view(client);

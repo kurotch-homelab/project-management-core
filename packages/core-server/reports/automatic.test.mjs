@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hang } from "../test/databases.mjs";
+import { startDueReports } from "./automatic.ts";
 import { at, clientA, clientB, day, extensionId, generationFixture, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
 const settle = pool => pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'");
@@ -140,7 +141,9 @@ test("the first day starts nothing from before, and no day starts more than the 
   await f.pool.query("UPDATE report_generators SET first_at=$1", [at(date(13), "12:00")]);
   await f.until(periods, rows => rows.length === 2);
   await looked(f);
-  assert.deepEqual(await periods(), [date(13), date(14)]);
+  // Two servers start them at once, so at the limit it can be any two of the three.
+  const early = await periods();
+  assert.ok(early.length === 2 && early.every(period => [date(13), date(14), date(15)].includes(period)), String(early));
   // The owner is not limited.
   await f.draft(clientA, date(10));
   await f.clock(new Date(at(date(17), "00:00")));
@@ -275,4 +278,18 @@ test("the day of the limit turns at midnight of the database", { timeout: hang }
   await f.until(started, count => count === 2);
   await looked(f);
   assert.equal(await started(), 2);
+});
+
+test("a pass ends although what it has put off is due again before it is through", { timeout: hang }, async t => {
+  const { f } = await ready(t, {});
+  const { pool } = f, options = { waitMs: 0, retryMs: 1 };
+  const { scope: project } = await (await f.request("/v1/projects")).json();
+  const scope = { ...project, issuer: f.env.OIDC_ISSUER, subject: f.env.OIDC_OWNER_SUBJECT };
+  let asked = 0;
+  // Nothing is ever ready here, and every wait is over at once.
+  const resolve = async () => ({ scope, timeZone: "Asia/Tokyo", clients: [{ id: clientA, name: "A" }, { id: clientB, name: "B" }], projects: [], check() {} });
+  const providers = new Map([[extensionId, { reports: { months: () => { asked++; return []; } } }]]);
+  await startDueReports(pool, providers, new Map([[extensionId, "1"]]), resolve, options);
+  // The one day with materials, for both clients.
+  assert.equal(asked, 2);
 });

@@ -7,15 +7,16 @@ import { createPool } from "../database/index.ts";
  * Ends a run that hangs, for whole tests and for single waits. It is far beyond anything that happens, also on a slow or
  * busy machine, so no result depends on it. What a test expects to happen in time is waited for with `reached`.
  */
-export const hang = 15 * 60_000;
+export const hang = Number(process.env.TEST_HANG_MS ?? 15 * 60_000);
 
 /** Asks until the answer is accepted. */
-export async function reached(read, accept = Boolean) {
+export async function reached(read, accept = Boolean, explain = async () => "") {
   const started = performance.now();
   for (;;) {
     const value = await read();
     if (accept(value)) return value;
-    assert.ok(performance.now() - started < hang, "The expected state was not reached: " + JSON.stringify(value));
+    // A little before the test itself is ended, so that it can still say what it was waiting for.
+    if (performance.now() - started > hang * 0.9) assert.fail(`The expected state was not reached: ${JSON.stringify(value)} ${await explain()}`);
     await delay(10);
   }
 }
