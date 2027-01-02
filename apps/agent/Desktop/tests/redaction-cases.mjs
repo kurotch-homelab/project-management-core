@@ -145,3 +145,20 @@ export function* typedMarkupCases() {
             yield {family:"typed markup",rule:"typed-value",input,expected};
           }
 }
+
+export function* complexTypeCases() {
+  for(const name of ["password","api-key"])
+    for(const [type,expectedType] of [
+      ["String?","String?"],["string | null","string | null"],["Optional[str]","Optional[str]"],
+      ["Dict[str, str]","Dict[str, str]"],["Map<string, Item[]>","Map<string, Item[]>"],
+      ["ns.Type_A! & B*","ns.Type_A! & B*"],["Demo42 (retry)","[伏せ字] (retry)"],
+      ["Demo42, next","[伏せ字], next"],["int32","[伏せ字]"]
+    ])
+      for(const space of [""," "]) for(const quote of ['"', "'", "\x60"])
+        for(const text of ["Example42","another phrase"]) {
+          const input=name+": "+type+space+"="+space+quote+text+quote;
+          const expected=name+": "+expectedType+space+"="+space+quote+"[伏せ字]"+quote;
+          assert.equal(referenceExample(input,name.length).expected,expected,input);
+          yield {family:"complex type",rule:"complex-type",input,expected};
+        }
+}

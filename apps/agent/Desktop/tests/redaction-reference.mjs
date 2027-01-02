@@ -147,6 +147,22 @@ function decision(line, nameEnd, element=false, select=()=>true) {
       }
     }
   }
+  if(assigned) {
+    const rest=line.slice(candidate.start);
+    const typed=rest.match(/^((?:[a-zA-Z0-9_,<>()[\]|?&* "'\x60」』”’»›]|\.(?! )|!(?!=))+)=(?![=>]) */u);
+    if(typed) {
+      const rhs=candidate.start+typed[0].length, close=enclosure(line,rhs);
+      if(close && /["'\x60「『“‘«‹]/u.test(line[rhs])) {
+        const right=value(line,rhs+1,close);
+        if(right) {
+          const firstEnd=Math.min(candidate.end,candidate.start+typed[1].length);
+          const first=line.slice(candidate.start,firstEnd);
+          return {rule:"complex-type",span:/[0-9 ]/u.test(first) && !isLiteral(first)?{start:candidate.start,end:firstEnd}:undefined,
+            extra:isLiteral(right.text)?undefined:right};
+        }
+      }
+    }
+  }
   if (isLiteral(candidate.text)) return {rule:"literal"};
   if (!assigned && alpha.test(candidate.text)) return {rule:"weak-word"};
   return {rule:"value",span:candidate};

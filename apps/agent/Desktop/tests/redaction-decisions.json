@@ -414,5 +414,25 @@
   [
     "password: str = field <b>Later42</b>",
     "password: str = [伏せ字] <b>Later42</b>"
+  ],
+  [
+    "password: String? = X7",
+    "password: [伏せ字]? = X7"
+  ],
+  [
+    "password: String? == \"X\"",
+    "password: [伏せ字]? == \"X\""
+  ],
+  [
+    "password: String? => \"X\"",
+    "password: [伏せ字]? => \"X\""
+  ],
+  [
+    "password: String. next = \"X\"",
+    "password: [伏せ字]. next = \"X\""
+  ],
+  [
+    "password: String 日本語 = \"X\"",
+    "password: [伏せ字] 日本語 = \"X\""
   ]
 ]

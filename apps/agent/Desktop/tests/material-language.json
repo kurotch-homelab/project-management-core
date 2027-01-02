@@ -832,14 +832,14 @@
   [
     "shape",
     "password: Optional[str] = \"SYNTHETIC1\"",
-    "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "password: [伏せ字]] = \"SYNTHETIC1\""
+    "型に続く引用符内の値を伏せる。",
+    "password: Optional[str] = \"[伏せ字]\""
   ],
   [
     "shape",
     "password: string | null = \"SYNTHETIC1\"",
-    "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "password: [伏せ字] | null = \"SYNTHETIC1\""
+    "型に続く引用符内の値を伏せる。",
+    "password: string | null = \"[伏せ字]\""
   ],
   [
     "shape",
@@ -1098,5 +1098,11 @@
   [
     "hide",
     "SecretAbCdEFgH987654321SYNTHexampleLONG"
+  ],
+  [
+    "shape",
+    "password: string | sk_live_ExampleExample = \"X\"",
+    "型の途中で個別に検出した資格情報も伏せる。",
+    "password: string | [伏せ字] = \"[伏せ字]\""
   ]
 ]

@@ -345,6 +345,25 @@ public static class ReportRedactor
             int colon=text.IndexOf(':');
             return !(colon>0 && colon<text.Length-1 && text[..colon].All(char.IsAsciiDigit) && text[(colon+1)..].All(char.IsAsciiDigit));
         }
+        // Later names in the same run share its first non-type character.
+        int typeRunStart=-1,typeRunEnd=-1;
+        int QuotedTypeAssignment(int start) {
+            if(start<typeRunStart || start>typeRunEnd) {
+                typeRunStart=start;
+                int i=start;
+                for(;i<s.Length;i+=Width(i)) {
+                    char c=Symbol(i);
+                    if(c=='.' && At(s,i+1)==' ' || c=='!' && At(s,i+1)=='=') break;
+                    if(!char.IsAsciiLetterOrDigit(c) && !"_.,<>[]()|?!&* ".Contains(c) &&
+                        !Quote(c) && !"」』”’»›".Contains(c)) break;
+                }
+                typeRunEnd=i;
+            }
+            int op=typeRunEnd;
+            if(op<=start || At(s,op)!='=' || At(s,op+1) is '=' or '>') return -1;
+            int rhs=Space(s,op+1);
+            return (Quote(Symbol(rhs)) || "「『“‘«‹".Contains(Symbol(rhs))) && OpeningAt(rhs)==Opening.Value ? op : -1;
+        }
         void Decide(string name,int at,bool assigned,ValueSource source=ValueSource.Named,string user="",int enclosingEnd=-1,bool separated=true) {
             if(source==ValueSource.AttachedPassword && (at>=s.Length || char.IsWhiteSpace(s[at]) || Symbol(at) is '/' or '\\')) return;
             if(source==ValueSource.StandaloneScheme && OperatorWidth(at)>0) return;
@@ -390,6 +409,24 @@ public static class ReportRedactor
                             continue;
                         }
                         if(sequence) { Sequence(name,rhs); return; }
+                    }
+                }
+                if(!terminal && assigned && QuotedTypeAssignment(v.Start) is var equals && equals>=0) {
+                    int rhs=Space(s,equals+1);
+                    if(NextValue(ref rhs,ref assigned,true,out sequence,out var right)) {
+                        int firstEnd=Math.Min(v.End,equals);
+                        string first=s[v.Start..firstEnd];
+                        if(!Literal(name,first) && (first.Any(char.IsAsciiDigit) || first.Contains(' ') || Opaque(first)))
+                            Replace(v.Start,firstEnd);
+                        // Preserve independent redactions between the type's first word and its assignment.
+                        string middle=s[firstEnd..equals];
+                        if(middle.Length>0) {
+                            string cleaned=Line(middle,place);
+                            if(cleaned!=middle) Replace(firstEnd,equals,_=>cleaned);
+                        }
+                        v=right;
+                        terminal=true;
+                        continue;
                     }
                 }
                 if(!Literal(name,value) && (assigned || !value.All(char.IsAsciiLetter))) Replace(v.Start,v.End);
