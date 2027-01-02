@@ -8,7 +8,7 @@ import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { labels } from "../projects/names";
 import { useSite } from "../shell/context";
-import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
+import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { useExtensionDirectory, type ExtensionView } from "../src/useExtensionDirectory";
 import { ReportDrafts } from "./ReportDrafts";
 import { ReportMaterials } from "./ReportMaterials";
@@ -53,7 +53,8 @@ export function ReportDraftsPage() {
   return <ContentLayout header={<Header variant="h1" description="取引先と期間を選び、日報・月報の下書きを作成、修正、承認、出力します。"
     actions={<Button iconName="refresh" disabled={busy} onClick={() => void load()}>再読み込み</Button>}>報告書の下書き</Header>}>
     <SpaceBetween size="l">
-      {message && <Alert type={view ? "info" : "warning"} action={!view && <ConnectionsLink>接続を確認</ConnectionsLink>}>{message}</Alert>}
+      <Notice>{view && message && <Alert type="info">{message}</Alert>}</Notice>
+      {!view && message && <Alert type="warning" action={<ConnectionsLink>接続を確認</ConnectionsLink>}>{message}</Alert>}
       <RefusedReports edits={edits} />
       {busy && <Container><Loading>報告書の設定を確認中</Loading></Container>}
       {signedOut && <Container><SignedOut>報告書を表示するには、本人確認のためログインしてください。</SignedOut></Container>}

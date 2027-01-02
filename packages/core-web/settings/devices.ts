@@ -10,12 +10,6 @@ const talking = 15 * minute;
 const quiet = 3 * day;
 const expiring = 30 * day;
 
-export const platforms = { windows: "Windows", macos: "macOS" } as const;
-
-export function deviceName({ name, number }: Pick<Device, "name" | "number">) {
-  return name ?? `端末 ${number}`;
-}
-
 export function ago(instant: string, now: number) {
   const minutes = Math.floor(Math.max(0, now - Date.parse(instant)) / minute);
   if (minutes < 1) return "たった今";

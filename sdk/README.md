@@ -46,9 +46,10 @@ export const extensions: WebExtensions = {
 ```
 
 - 各ファイルは部品を `default` で公開します。ページと接続は `{ setUnsaved(dirty: boolean): void }` を受け取り、未保存の入力があるあいだ `true` を渡します。
-- ページは `/?view=<id>` で開きます。`section` は `work`、`clients`、`billing`、`reports`、`settings` のどれかです。ページは `ContentLayout` と `Header variant="h1"` を描き、接続は枠と見出しを除いた中身だけを描きます。お知らせは何も表示しないとき `null` を返せます。
+- ページは `/?view=<id>` で開きます。`section` は `work`、`clients`、`billing`、`reports`、`settings` のどれかです。ページは `ContentLayout` と `Header variant="h1"` を描き、接続は枠と見出しを除いた中身だけを描きます。お知らせは画面の下端に出ます。何も表示しないときは `null` を返せます。後から出ても伸びても、本文は動きません。
+- ページと接続は、読み込み中に `@project-management/core-web/states` の `Loading` を出します。枠はそれが消えるまで下の部分を表示しないので、見出しが後から動きません。本人が開いた部分の読み込みには `<Loading asked>` を使うと、下の部分が残ります。
 - `id` は英小文字で始まる 40 文字以内の英小文字・数字・ハイフンです。本体のページ、`settings`、追加したほかの項目と重複できません。不正な ID と重複は、画面に原因を表示して停止します。
-- `hiddenPages` のページはメニュー、アドレス、本体内のリンクから外れます。`home` と、ログイン後に戻る `connections` は隠せません。`report-drafts` は、報告書に対応した拡張機能をサーバーに導入したときだけメニューに出ます。`demo: false` でデモのリンクとアドレスを外します。
+- `hiddenPages` のページはメニュー、アドレス、本体内のリンクから外れます。`home` と、ログイン後に戻る `connections` は隠せません。`report-drafts` は拡張機能の有無にかかわらずメニューに出ます。報告書を使わない構成では `hiddenPages` に加えます。`demo: false` でデモのリンクとアドレスを外します。
 - `deviceAppUrl` は任意です。端末アプリの配布ページを https のアドレスか `/` で始まるパスで指定すると、「端末を追加」の手順にリンクが出ます。省略すると「アプリは配布元から入れてください」と表示します。
 - 同一オリジンの `/?view=...` へのリンクは、枠が再読み込みなしで開きます。`@project-management/core-web/states` の `Loading`、`EmptyState`、`SignedOut` を使うと、本体と同じ状態表示になります。
 

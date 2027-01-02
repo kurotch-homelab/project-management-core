@@ -137,7 +137,7 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   const deviceToken = randomBytes(32).toString("base64url");
   const scope = directory.scope;
   await db.query(`INSERT INTO sync_devices (device_id, credential_digest, owner_issuer, owner_subject,
-    connection_id, organization_id, user_id, member_id, display_number) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1)`,
+    connection_id, organization_id, user_id, member_id, display_number, name, platform, registered_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1,'自宅のPC','windows','2025-12-01T00:00:00Z')`,
     ["sample-device", createHash("sha256").update(deviceToken).digest(), f.issuer, env.OIDC_OWNER_SUBJECT,
       scope.connectionId, scope.organizationId, scope.userId, scope.memberId]);
   const get = async path => {
@@ -158,7 +158,7 @@ test("owner permits and revokes a scoped MCP reader", { timeout: 90_000 }, async
   assert.equal(sync.status, 200);
   const report = await get("/v1/candidates");
   assert.equal(report.periods.today.seconds, 1);
-  assert.equal(report.devices.length, 1);
+  assert.deepEqual(report.devices.map(({ name, platform, registeredAt }) => [name, platform, registeredAt]), [["自宅のPC", "windows", "2025-12-01T00:00:00Z"]]);
   assert.deepEqual((await get(withDetails)).candidateReport, report);
   assert.ok(!Object.hasOwn(await get(withDetails + "&clientId=" + clientId), "candidateReport"));
   assert.deepEqual(await compare("unattributed"), before);

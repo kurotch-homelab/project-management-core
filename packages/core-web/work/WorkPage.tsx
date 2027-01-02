@@ -10,7 +10,7 @@ import Header from "@cloudscape-design/components/header";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { useSite } from "../shell/context";
 import { DetailPanel } from "../src/DetailPanel";
-import { EmptyState } from "../src/states";
+import { EmptyState, Loading } from "../src/states";
 import { UnattributedNotice } from "./UnattributedNotice";
 import { duration, estimate } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
@@ -176,7 +176,7 @@ function MonthList({ month, adjustOnly, source, asked, onAnswered }: {
       </p>}
       {data && <UnattributedNotice time={data.unattributed} month={month} source={source} />}
       {asked !== null && data && !client && <Alert type="info">{source.clientName?.(asked) ?? asked}の稼働は {month} の一覧にありません。</Alert>}
-      {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
+      {!data ? (!failed || refreshing) && <Loading>稼働一覧を読み込み中</Loading>
         : !data.clients.length ? <EmptyState title="この月のデータはありません。">別の対象月を選んでください。</EmptyState>
         : !visible?.length ? <EmptyState title="要調整のクライアントはありません。">「要調整」を外すと、すべての取引先が並びます。</EmptyState>
         : <ul className="home-list">{visible.map((item) => (

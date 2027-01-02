@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExtensionDirectory } from "@project-management/core-server";
-import { noteReports, noteSession } from "../shell/context";
+import { noteSession } from "../shell/context";
 
 export type ExtensionView = ExtensionDirectory & { stamp: string | null };
 const endpoint = "/v1/extensions";
@@ -69,7 +69,6 @@ export function useExtensionDirectory(options: Options) {
       if (!response.ok) throw new Error();
       const data: ExtensionDirectory = await response.json();
       if (controller.signal.aborted) return;
-      noteReports(data.extensions.some(item => item.reports));
       noteSession(response.status);
       const next = { ...data, stamp: response.headers.get("Extension-View-Scope") };
       latest.current.onRead?.(next);

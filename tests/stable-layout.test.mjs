@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import test from "node:test";
+import { chromium } from "playwright-core";
+
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const example = async name => JSON.parse(await readFile("spec/v1/examples/" + name));
+const scope = { memberId: "member-self", organizationId: "demo-org", connectionId: "demo-source" };
+const registration = await example("registration/status.json");
+const contracts = await example("contracts/response.json");
+const answers = {
+  "/v1/settings": { organizations: ["demo-org"], organizationId: "demo-org" },
+  "/v1/time-summary": await example("summary/with-candidates.json"),
+  "/v1/monthly-contracts": contracts,
+  "/v1/projects": await example("projects/directory.json"),
+  "/v1/registration": { ...registration, scope: { ...registration.scope, ...scope } },
+  "/v1/extensions": await example("extensions/directory.json"),
+  "/v1/devices": await example("devices/directory.json"),
+  "/v1/workspaces": await example("devices/workspaces.json"),
+  "/v1/settings/mail": await example("mail/preferences.json"),
+  "/v1/mcp-settings": await example("mcp/settings.json"),
+  "/v1/report-materials": await example("reports/material-workspaces.json"),
+  "/v1/report-settings/a/report-example": await example("reports/settings.json"),
+  "/v1/reports/a/report-example/2025-12": await example("reports/generation.json"),
+};
+const pages = ["home", "work", "candidates", "projects", "report-drafts", "connections", "devices", "extensions", "mail", "mcp"];
+/** Answers arrive one after another, in an order that differs from the order of the questions. */
+const delays = [180, 60, 240, 120, 30];
+
+async function built(t, composition) {
+  if (!composition) return "apps/web/dist";
+  const { build } = await import("vite");
+  const outDir = await mkdtemp(join(tmpdir(), "composed-web-"));
+  t.after(() => rm(outDir, { recursive: true, force: true }));
+  await build({ root: "apps/web", logLevel: "error", build: { outDir, emptyOutDir: true }, plugins: [{
+    name: "synthetic-composition", enforce: "pre",
+    resolveId: (id, importer) => id === "./extensions" && importer?.replaceAll("\\", "/").includes("apps/web/src/")
+      ? resolve("tests/composition", composition) : null,
+  }] });
+  return outDir;
+}
+
+async function serve(t, root) {
+  const state = { mode: "ready", extensions: answers["/v1/extensions"] };
+  let asked = 0;
+  const server = createServer(async (req, res) => {
+    const { pathname } = new URL(req.url, "http://localhost");
+    if (pathname.startsWith("/v1/") || pathname === "/api/health") {
+      await new Promise(done => setTimeout(done, delays[asked++ % delays.length]));
+      if (pathname === "/api/health") return res.end("ok");
+      const body = pathname === "/v1/extensions" ? state.extensions : answers[pathname];
+      const status = state.mode === "guest" ? 401 : state.mode === "failed" || !body ? 503 : 200;
+      return res.writeHead(status, { "Content-Type": "application/json", ETag: '"synthetic"', "Contract-Edit-Scope": "0".repeat(64),
+        "Extension-View-Scope": "synthetic", "Project-View-Scope": "synthetic" }).end(JSON.stringify(status === 200 ? body : { code: "unavailable" }));
+    }
+    const body = await readFile(join(root, pathname === "/" ? "index.html" : pathname)).catch(() => null);
+    if (!body) return res.writeHead(404).end();
+    res.setHeader("Content-Type", types[extname(pathname)] ?? types[".html"]).end(body);
+  });
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise(done => { server.close(done); server.closeAllConnections(); }));
+  return { state, origin: "http://127.0.0.1:" + server.address().port };
+}
+
+/** Runs in the page before anything else. Looks in every frame where the menu and the headings are. */
+function watch() {
+  const first = new Map();
+  window.layout = { moved: [], seen: first, forget() { first.clear(); this.moved = []; } };
+  (function look() {
+    const count = new Map();
+    for (const element of document.querySelectorAll('nav a, main :is(h1, h2, h3)')) {
+      const { x, y } = element.getBoundingClientRect();
+      // The component library keeps copies far outside the screen to measure them.
+      if (x < -1000 || element.closest("dialog") || !element.checkVisibility({ visibilityProperty: true })) continue;
+      const menu = element.closest('nav[aria-label="メニュー"]');
+      const name = (!element.matches("a") ? element.localName : menu ? "menu" : "breadcrumb") + " " + element.textContent;
+      const nth = count.get(name) ?? 0;
+      count.set(name, nth + 1);
+      const key = name + (nth ? ` #${nth + 1}` : "");
+      // The menu and the narrow bar of the breadcrumb stay on the screen while the page scrolls. The headings move with the page.
+      const scrolled = menu || (element.matches("a") && innerWidth < 689) ? 0 : scrollY;
+      const place = [Math.round(x), Math.round(y + scrolled)];
+      if (!first.has(key)) first.set(key, place);
+      else if (String(first.get(key)) !== String(place)) {
+        window.layout.moved.push(`${key}: ${first.get(key)} -> ${place}`);
+        first.set(key, place);
+      }
+    }
+    requestAnimationFrame(look);
+  })();
+}
+
+for (const composition of [null, "late.ts"]) test(`the menu and the headings stay where they first appear (${composition ?? "no extensions"})`, { timeout: 240_000 }, async t => {
+  const root = await built(t, composition);
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH,
+    // A scrollbar that takes room is the usual one on Windows. Playwright hides it otherwise.
+    ignoreDefaultArgs: ["--hide-scrollbars"] });
+  t.after(() => browser.close());
+  for (const width of [1280, 375]) for (const mode of ["ready", "failed", "guest"]) await t.test(`${width}px, ${mode}`, { concurrency: 6 }, async t => {
+    const { state, origin } = await serve(t, root);
+    state.mode = mode;
+    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "ja-JP" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(8000);
+    await context.addInitScript(watch);
+    const ids = [...pages, ...(composition ? ["example-reports"] : [])];
+    await Promise.all(ids.map(id => t.test(id, async () => {
+      const page = await context.newPage();
+      await page.goto(origin + "/" + (id === "home" ? "" : "?view=" + id));
+      // A narrow screen shows the menu on demand. Open it while the page is still being read.
+      if (width === 375) await page.getByRole("button", { name: "メニューを開く" }).press("Enter");
+      const settled = async () => { await page.waitForLoadState("networkidle"); await page.waitForTimeout(composition ? 700 : 150); };
+      await settled();
+      const seen = await page.evaluate(() => [...window.layout.seen.keys()]);
+      assert.ok(seen.some(key => key.startsWith("h1 ")));
+      for (const name of ["ホーム", "報告書の下書き", "MCP連携"]) assert.ok(seen.includes("menu " + name));
+      // Look at the end of the page, as an owner does who comes back to it.
+      if (width === 375) await page.getByRole("button", { name: "メニューを閉じる" }).press("Enter");
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      const scrolled = await page.evaluate(() => scrollY);
+      assert.ok(mode !== "ready" || id !== "home" || scrolled > 0);
+      const loaded = await page.evaluate(() => window.layout.moved);
+      // Every page reads again when the owner comes back to it.
+      await page.evaluate(() => { window.layout.moved = []; window.dispatchEvent(new Event("focus")); });
+      await settled();
+      const again = await page.evaluate(() => window.layout.moved);
+      const kept = await page.evaluate(() => scrollY);
+      if (composition && id === "home" && mode === "ready") {
+        // Notices lie over the end of the screen, but never over what has the focus.
+        const hidden = await page.evaluate(() => [...document.querySelectorAll(".shell-page :is(button, a)")].filter(element => {
+          scrollTo(0, 0);
+          element.focus();
+          return element.getBoundingClientRect().bottom > document.querySelector(".shell-notices").getBoundingClientRect().top + 1;
+        }).map(element => element.textContent));
+        assert.deepEqual(hidden, []);
+      }
+      await page.close();
+      assert.deepEqual({ loaded, again, kept }, { loaded: [], again: [], kept: scrolled });
+    })));
+  });
+});

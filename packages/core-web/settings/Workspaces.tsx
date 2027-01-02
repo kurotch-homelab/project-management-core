@@ -31,7 +31,7 @@ export function Workspaces({ workspaces, directory, format, reload, signedOut }:
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     // A read that began before a change was saved would undo it on the screen.
-    if (waiting.current) return;
+    if (waiting.current || workspaces.some(row => row.version < (versions.current.get(row.workspace) ?? 0))) return;
     versions.current = new Map(workspaces.map(row => [row.workspace, row.version]));
     setChanged(new Map());
   }, [workspaces]);

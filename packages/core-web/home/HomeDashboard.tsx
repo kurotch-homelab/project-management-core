@@ -13,7 +13,7 @@ import { EmptyState, Loading } from "../src/states";
 import { CandidateRows, Details, type Selection } from "./Details";
 import { candidatesIn, duration, summary as exampleSummary, type Client } from "./demo";
 import { CandidatePanel, CandidateRows as OwnerCandidateRows, CandidateStatus, type CandidateReport } from "../candidates/Candidates";
-import { PendingRegistrations, useRegistration } from "../candidates/Registration";
+import { PendingRegistrations, RegistrationCheck, useRegistration } from "../candidates/Registration";
 import { ClientDetails } from "../work/WorkPage";
 import { periods, type HomeSummary, type Period, type PeriodSummary } from "./summary";
 import { demoWorkSource } from "../work/demo";
@@ -197,6 +197,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
             <OwnerCandidateRows rows={candidateReport.periods.month.intervals.slice(0, 3)} timeZone={candidateReport.context.timeZone} names={source}
               onSelect={id => setOwnerSelection({ id })} />)}
           <CandidateStatus report={candidateReport} retry={retryCandidates} />
+          <RegistrationCheck report={candidateReport} status={registration} />
           <PendingRegistrations status={registration} timeZone={summary.context.timeZone} names={source} />
         </Container>}
         {example && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>

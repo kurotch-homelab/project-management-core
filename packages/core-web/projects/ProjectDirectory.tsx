@@ -15,7 +15,7 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import type { ProjectChange, ProjectDirectory as Directory } from "@project-management/core-server/projects";
 import { sameScope } from "@project-management/core-server/projects/history";
 import { noteSession, useUnsaved } from "../shell/context";
-import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
+import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { BulkConfirmation, type BulkKind } from "./BulkConfirmation";
 import { clientName, isDate, joined, projectNames, unconfirmed } from "./names";
 import "./projects.css";
@@ -293,7 +293,7 @@ export function ProjectDirectory() {
   return <><ContentLayout header={<Header variant="h1" description="時間を取引先別に集計するため、案件ごとの取引先と期間を確定します。"
     actions={<Button iconName="refresh" ref={reloadButton} disabled={loading} onClick={() => refresh("")}>再読み込み</Button>}>案件の所属</Header>}>
     <div className="project-directory">
-    {!loading && !error && message && <Alert type="info">{message}</Alert>}
+    <Notice>{!loading && !error && message && <Alert type="info">{message}</Alert>}</Notice>
     {error && !editing && !bulk && <Alert type="error" action={<ConnectionsLink>接続を確認</ConnectionsLink>}>{error}</Alert>}
     {loading && <Container><Loading>案件を読み込み中</Loading></Container>}
     {problem === "guest" && <Container><SignedOut>案件を表示するには、本人確認のためログインしてください。</SignedOut></Container>}

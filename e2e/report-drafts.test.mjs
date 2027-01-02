@@ -316,7 +316,7 @@ test("report drafts have a page of their own", { timeout: 90_000 }, async t => {
   reports.months = months;
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-  // Without an extension that offers reports there is no menu entry, and the address explains why.
+  // The menu does not depend on the extensions. Without one that offers reports the page explains what is missing.
   delete config.installed.find(item => item.reports).reports;
   await page.goto(fixture.origin + "/?view=report-drafts");
   await page.getByText("報告書に対応した拡張機能が導入されていません。").waitFor();
@@ -324,7 +324,7 @@ test("report drafts have a page of their own", { timeout: 90_000 }, async t => {
   await toggle.press("Enter");
   const menu = page.getByRole("navigation", { name: "メニュー" });
   await menu.getByRole("link", { name: "クライアント別の拡張機能" }).waitFor();
-  assert.equal(await menu.getByRole("link", { name: "報告書の下書き" }).count(), 0);
+  assert.equal(await menu.getByRole("link", { name: "報告書の下書き" }).count(), 1);
 });
 
 test("unsaved report text is given up only after a question", { timeout: 90_000 }, async t => {

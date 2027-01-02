@@ -136,7 +136,7 @@ function Evidence({ url, headers, moved, restarted }: { url: string; headers: Re
         {row.kind && `　${kinds[row.kind]}`}　{row.workspace}</Box>
       {row.text === null ? <p>この素材は消去済みです。</p> : <p>{row.text}</p>}
     </li>)}</ol>
-    {busy && <Loading>元の素材を読み込み中</Loading>}
+    {busy && <Loading asked>元の素材を読み込み中</Loading>}
     {total !== null && rows.length < total && !busy && !message && <div className="shown-more">
       <Button onClick={() => void load(rows.length)}>さらに表示</Button><span>{total}件のうち{rows.length}件を表示中</span></div>}
   </SpaceBetween></section>;
