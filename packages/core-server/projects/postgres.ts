@@ -1,5 +1,6 @@
 import { Kysely, PostgresDialect, sql, type ColumnType } from "kysely";
 import type { Pool, PoolClient } from "pg";
+import { scopeKey } from "../sync/scope.ts";
 import { checkChange, ProjectError, validScope, type ProjectScope, type ProjectStore } from "./history.ts";
 
 interface HistoryRow {
@@ -28,7 +29,8 @@ export async function listProjectHistories(reader: Pool | PoolClient, scope: Pro
   return rows.map(row => ({ ...row, version: Number(row.version) }));
 }
 
-export function createProjectHistoryStore(pool: Pool): ProjectStore & { close(): Promise<void> } {
+/** With the signed-in owner, a change waits for everything that is being decided from the present memberships. */
+export function createProjectHistoryStore(pool: Pool, owner?: { issuer: string; subject: string }): ProjectStore & { close(): Promise<void> } {
   const db = new Kysely<{ project_history: HistoryRow }>({ dialect: new PostgresDialect({ pool }) }).withSchema("public");
   return {
     list: scope => listProjectHistories(pool, scope),
@@ -38,6 +40,8 @@ export function createProjectHistoryStore(pool: Pool): ProjectStore & { close():
       const projectKey = { ...key(scope), project_id: change.projectId };
       const point = JSON.stringify({ [from]: clientId });
       await db.transaction().execute(async transaction => {
+        // Reports and registrations that checked the membership are saved before it changes.
+        if (owner) await sql`SELECT pg_advisory_xact_lock(hashtextextended(${scopeKey({ ...scope, ...owner })}, 0))`.execute(transaction);
         checkAccess?.();
         const write = version === 0
           ? transaction.insertInto("project_history").values({ ...projectKey, version: 1, changes: point })

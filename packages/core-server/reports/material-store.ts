@@ -5,6 +5,7 @@ import { scopeColumns } from "../sync/scope.ts";
 import { transaction } from "../sync/transaction.ts";
 import { extensionScopeKey, type ExtensionScope } from "../extensions/registry.ts";
 import { clip, plain, redact } from "./redact.ts";
+import { lockOwner } from "./standing.ts";
 
 export interface DeviceMaterial {
   materialId: string;
@@ -82,8 +83,10 @@ export async function listMaterialWorkspaces(pool: Pool, scope: string): Promise
 }
 
 /** Removes the texts with everything in progress that may contain them. Saved drafts belong to the owner and stay. */
-export async function deleteMaterials(pool: Pool, scope: string, workspace: string) {
+export async function deleteMaterials(pool: Pool, owner: ExtensionScope, workspace: string) {
+  const scope = extensionScopeKey(owner);
   return await transaction(pool, async db => {
+    await lockOwner(db, owner);
     const { rowCount } = await db.query(
       "UPDATE public.report_materials SET text = NULL WHERE scope = $1 AND workspace = $2 AND text IS NOT NULL", [scope, workspace]);
     if (rowCount) {

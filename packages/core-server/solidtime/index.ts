@@ -226,8 +226,8 @@ export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
   });
   const work = rows.filter(row => row.kind === "work" && row.billable === true && row.projectId !== null && row.end !== null && row.start < row.end);
   const materials = work.filter(row => typeof row.description === "string" && row.description.trim() !== "");
-  return { ...identity, work: work.map(({ projectId, start, end }) => ({ projectId: projectId!, start, end: end! })), materials: materials.map(({ projectId, start, end, description }) =>
-    ({ projectId: projectId!, start, end: end!, text: description! })) };
+  return { ...identity, work: work.map(({ projectId, start, end }) => ({ projectId: projectId!, start, end: end! })), materials: materials.map(({ id, projectId, start, end, description }) =>
+    ({ id, projectId: projectId!, start, end: end!, text: description! })) };
 }
 
 /** The upstream refused the entry: nothing was created, so the caller may ask again. */

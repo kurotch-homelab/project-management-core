@@ -1,15 +1,13 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type { Pool, PoolClient } from "pg";
 import type { ExtensionScope } from "../extensions/registry.ts";
-import { indexMemberships, type ProjectMembership } from "../projects/membership.ts";
-import { readWorkspaceAssignments } from "../sync/workspaces.ts";
 import { selectMaterials, type ReportConfiguration } from "./materials.ts";
 import type { ReportTarget } from "./postgres.ts";
 import { generalInstructions, limits, promptDigest, reportPrompt, summaryPrompt, type ReportPromptContext } from "./prompts.ts";
 import { clip, plain, redact } from "./redact.ts";
-import { basisHolds, clientSeconds, emptyBasis, routeMaterials, type Assignments, type Basis, type MaterialRow,
-  type Memberships, type RoutedMaterial, type Unused } from "./routing.ts";
+import { clientSeconds, routeMaterials, type MaterialRow, type RoutedMaterial, type Unused } from "./routing.ts";
 import type { FinishContext, ReportVersion } from "./sections.ts";
+import { reusable, RouteSet, type Basis, type Routing, type UsedReport } from "./standing.ts";
 import { chunks, fit, materialPieces } from "./selection.ts";
 
 /** What the owner sees about the materials of a draft. */
@@ -32,7 +30,11 @@ export interface PlanInput {
   projectName(id: string): string;
   timeZone: string;
   reports: ReportConfiguration;
-  memberships: readonly ProjectMembership[];
+  /** Read under the lock of the owner, which the caller keeps until the text is handed out. */
+  routing: Routing;
+  /** The months this client is granted now. */
+  months: readonly string[];
+  setting: number;
   /** The daily reports chosen when this monthly report was first planned. */
   versions?: readonly ReportVersion[] | null;
   /** Rows of the trusted material source, and completed billable intervals. */
@@ -60,18 +62,18 @@ export function periodRange(period: string, timeZone: string) {
 }
 
 export async function routedMaterials(db: PoolClient, scope: string, clientId: string, period: string, timeZone: string,
-  assignments: Assignments, memberships: Memberships) {
+  { assignments, memberships }: Routing) {
   const { from, until } = periodRange(period, timeZone);
   const { rows } = await db.query<MaterialRow & { receivedAt: Date }>(`SELECT id, workspace, at, kind, session, received_at AS "receivedAt"
     FROM public.report_materials WHERE scope=$1 AND at>=$2 AND at<$3 AND text IS NOT NULL ORDER BY at, id`, [scope, from, until]);
   return routeMaterials(rows, clientId, timeZone, assignments, memberships);
 }
 
-interface SavedReport { period: string; version: number; revision: number; body: string; approved: boolean; basis: Basis | null }
+interface SavedReport { period: string; version: number; revision: number; body: string; approved: boolean; basis: unknown }
 
 /** One text per period: the newest approved one, else the newest. */
 async function savedReports(db: PoolClient, target: ReportTarget, periods: string, values: unknown[]): Promise<SavedReport[]> {
-  const { rows } = await db.query<{ period: string; version: number; revision: number; body: string; approved: boolean; basis: Basis | null }>(`
+  const { rows } = await db.query<{ period: string; version: number; revision: number; body: string; approved: boolean; basis: unknown }>(`
     SELECT o.period, o.version, coalesce(r.revision, 1) AS revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis
     FROM public.report_originals o
     JOIN public.report_jobs j ON (j.scope,j.client_id,j.extension_id,j.id) = (o.scope,o.client_id,o.extension_id,o.job_id)
@@ -98,12 +100,12 @@ export async function reportVersions(db: Pool | PoolClient, target: ReportTarget
   return rows;
 }
 
-/** Daily reports of a month that can stand in for its materials. One whose materials have moved to another client cannot. */
-export async function usableReports(db: PoolClient, target: ReportTarget, month: string, assignments: Assignments, memberships: Memberships,
+/** Daily reports of a month that can stand in for its materials. */
+export async function usableReports(db: PoolClient, target: ReportTarget, month: string, routing: Routing, months: readonly string[],
   versions?: readonly ReportVersion[] | null) {
   const saved = versions ? await reportVersions(db, target, versions) : await savedReports(db, target, `SELECT period FROM public.report_originals WHERE ${jobKey}
     AND length(period)=10 AND left(period,7)=$4`, [month]);
-  return saved.filter(report => !report.basis || basisHolds(report.basis, target.clientId, assignments, memberships));
+  return saved.filter((report): report is SavedReport & { basis: Basis } => reusable(report.basis, target.clientId, routing, report.period, months));
 }
 
 /**
@@ -111,20 +113,19 @@ export async function usableReports(db: PoolClient, target: ReportTarget, month:
  * exact prompt, so a changed assignment makes only the affected ones again.
  */
 export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> {
-  const { target, scope, clientName, projectName, timeZone, reports } = input;
+  const { target, scope, clientName, projectName, timeZone, reports, routing, months } = input;
   const { clientId, period } = target;
   const { monthly, first, end } = periodRange(period, timeZone);
-  const assignments = await readWorkspaceAssignments(db, scope);
-  const memberships = indexMemberships(input.memberships);
-  const routed = await routedMaterials(db, target.scope, clientId, period, timeZone, assignments, memberships);
-  const described = selectMaterials(scope, clientId, period, timeZone, input.memberships, input.rows).input.materials.map(row => {
+  const routed = await routedMaterials(db, target.scope, clientId, period, timeZone, routing);
+  const selected = selectMaterials(scope, clientId, period, timeZone, [...routing.memberships.values()].flat(), input.rows);
+  const described = selected.input.materials.map((row, index) => {
     const start = Temporal.Instant.from(row.start).toZonedDateTimeISO(timeZone).toPlainDate();
     const last = Temporal.Instant.from(row.end).subtract({ nanoseconds: 1 }).toZonedDateTimeISO(timeZone).toPlainDate();
     const days = [start.toString()];
     for (let day = start; Temporal.PlainDate.compare(day, last) < 0;) days.push((day = day.add({ days: 1 })).toString());
-    return { projectId: row.projectId, text: clip(redact(plain(row.text), "（パス）"), 4000), days };
+    return { record: selected.records[index], projectId: row.projectId, text: clip(redact(plain(row.text), "（パス）"), 4000), days };
   });
-  const daily = new Map((monthly ? await usableReports(db, target, period, assignments, memberships, input.versions) : []).map(report => [report.period, report]));
+  const daily = new Map((monthly ? await usableReports(db, target, period, routing, months, input.versions) : []).map(report => [report.period, report]));
   const chosen = [...daily.values()].map(({ period: date, version, revision }) => ({ date, version, revision }));
   const versions = input.versions ?? chosen;
 
@@ -132,9 +133,18 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   const entries = described.filter(row => !daily.has(row.days[0]));
   const sources: ReportSources = { materials: used.length, entries: entries.length, reports: daily.size, omitted: 0,
     workspaces: [...new Set(used.map(row => row.workspace))].sort(), unused: routed.unused };
-  const basis = emptyBasis();
+  const own = new RouteSet(), fromReports = new RouteSet(), lineage = new RouteSet();
+  const materials: Basis["materials"] = [], inherited: Basis["inherited"] = [], records: Basis["records"] = [];
+  const readReports: UsedReport[] = [];
+  /** A report brings along everything it was made from, and everything that had shaped its words. */
+  function readReport({ period, version, revision, basis }: SavedReport & { basis: Basis }, use: UsedReport["use"]) {
+    readReports.push({ period, version, revision, use });
+    fromReports.merge(basis.own);
+    (period.length === 7 ? fromReports : lineage).merge(basis.reports);
+    lineage.merge(basis.lineage);
+  }
 
-  const seconds = clientSeconds(input.work, clientId, first.toString(), end.toString(), timeZone, memberships);
+  const seconds = clientSeconds(input.work, clientId, first.toString(), end.toString(), timeZone, routing.memberships);
   const activity = new Map([...seconds].map(([id, days]) => [id, new Map(days)]));
   function active(id: string, day: string) {
     // A note can begin before the period or a saved report can mention another day.
@@ -145,9 +155,11 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   for (const row of used) active(row.projectId, row.day);
   for (const row of entries) for (const day of row.days) active(row.projectId, day);
   for (const { basis: saved } of daily.values()) {
-    for (const [, , id, day] of [...saved?.materials ?? [], ...saved?.inherited ?? []]) active(id, day);
-    for (const [id, day] of saved?.entries ?? []) active(id, day);
+    for (const [, id, days] of saved.own.materials) for (const day of days) active(id, day);
+    for (const [id, days] of saved.own.work) for (const day of days) active(id, day);
   }
+  // The prompt names every project with its time, so each of them has to stay with the client.
+  for (const [id, days] of activity) own.work(id, ...days.keys());
   const projects = [...activity].map(([id, days]) => ({ id, name: projectName(id), seconds: [...days.values()].reduce((sum, value) => sum + value, 0),
     days: [...days].map(([date, value]) => ({ date, seconds: value })).sort((a, b) => a.date < b.date ? -1 : 1) }))
     .sort((a, b) => b.seconds - a.seconds || (a.id < b.id ? -1 : 1));
@@ -156,6 +168,14 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   const label = (id: string) => order ? `P${order.indexOf(id) + 1} ${projectName(id)}` : projectName(id);
 
   async function write(step: string, prompt: string, final: boolean, maxOutput: number): Promise<Plan & { kind: "text" }> {
+    const routes = [own, fromReports].map(set => set.routes());
+    const workspaces = new Set(routes.flatMap(set => set.materials.map(([workspace]) => workspace)));
+    const projects = new Set(routes.flatMap(set => [...set.materials.map(([, id]) => id), ...set.work.map(([id]) => id)]));
+    const basis: Basis = { format: 2, owner: { issuer: scope.issuer, subject: scope.subject, connectionId: scope.connectionId, organizationId: scope.organizationId,
+      userId: scope.userId, memberId: scope.memberId }, materials, inherited, records, own: routes[0], reports: routes[1], lineage: lineage.routes(), used: readReports,
+      assignments: Object.fromEntries([...workspaces].map(workspace => [workspace, routing.assignments.get(workspace)?.version ?? 0])),
+      projects: Object.fromEntries([...projects].map(id => [id, routing.projectVersions.get(id) ?? 0])), setting: input.setting,
+      months: [...new Set([period, ...readReports.map(report => report.period)].map(value => value.slice(0, 7)))].sort() };
     return { kind: "text", final, step, prompt, digest: promptDigest(prompt), maxOutput, basis, sources, versions };
   }
   /** The text that answers the prompt, or the step that has to write it first. */
@@ -186,8 +206,14 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     const pieces = materialPieces(shown, notes, label, timeZone);
     const { parts, omitted, kept } = fit(pieces);
     const ids = new Set(kept.map(index => pieces[index].id));
-    for (const row of shown) if (ids.has(row.id)) basis.materials.push([row.id, row.workspace, row.projectId, row.day]);
-    for (const note of notes) for (const date of note.days) basis.entries.push([note.projectId, date]);
+    for (const row of shown) if (ids.has(row.id)) {
+      materials.push([row.id, row.workspace, row.projectId, row.day]);
+      own.material(row.workspace, row.projectId, row.day);
+    }
+    for (const note of notes) {
+      records.push([note.record, note.projectId, note.days]);
+      own.work(note.projectId, ...note.days);
+    }
     sources.omitted += omitted;
     return summaries(day, `${day} の記録`, parts);
   }
@@ -201,17 +227,15 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
       const day = date.toString();
       const report = daily.get(day);
       if (report) {
-        if (report.basis) {
-          basis.inherited.push(...report.basis.materials, ...report.basis.inherited);
-          basis.entries.push(...report.basis.entries);
-        }
+        readReport(report, "material");
+        inherited.push(...report.basis.materials, ...report.basis.inherited);
         days.push(`【${day} の日報】\n${report.body}`);
         continue;
       }
       let gathered = await gather(day);
       if (typeof gathered !== "string") return gathered;
       if (!gathered) continue;
-      if (used.some(row => row.day === day)) gathered = await summary(day, `${day} の記録`, gathered);
+      gathered = await summary(day, `${day} の記録`, gathered);
       if (typeof gathered !== "string") return gathered;
       days.push(`【${day} の記録の要約】\n${gathered}`);
     }
@@ -225,8 +249,10 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     : `SELECT DISTINCT period FROM public.report_revisions WHERE ${jobKey} AND approved_at IS NOT NULL
        AND length(period)=10 AND period<$4 ORDER BY period DESC LIMIT 12`,
   [monthly ? first.subtract({ months: 1 }).toString().slice(0, 7) : period]))
-    .filter(report => report.approved && (!report.basis || basisHolds(report.basis, clientId, assignments, memberships)));
-  const samples = approved.reverse().slice(0, monthly ? 1 : 3).map(report => clip(report.body, limits.sample));
+    .filter((report): report is SavedReport & { basis: Basis } => report.approved && reusable(report.basis, clientId, routing, report.period, months))
+    .reverse().slice(0, monthly ? 1 : 3);
+  for (const report of approved) readReport(report, "sample");
+  const samples = approved.map(report => clip(report.body, limits.sample));
   const context: ReportPromptContext = { clientId, clientName, period, kind: monthly ? "monthly" : "daily", projects, samples,
     reports: [...daily.values()].map(({ period: date, body, approved }) => ({ date, body, approved })),
     instructions: generalInstructions(monthly ? "monthly" : "daily", !!order) };
@@ -235,22 +261,20 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     context: { ...context, reports: context.reports.map(report => ({ ...report, body: "" })) } } }) };
 }
 
-/** Whether a text made from this basis may still be used for the client. Deleted materials count as gone. */
-export async function basisCurrent(db: PoolClient, target: ReportTarget, scope: ExtensionScope, basis: Basis, memberships: readonly ProjectMembership[]) {
-  const ids = basis.materials.map(([id]) => id);
-  const { rows: [{ count }] } = await db.query<{ count: number }>(
-    "SELECT count(*)::int AS count FROM public.report_materials WHERE scope=$1 AND id=ANY($2) AND text IS NOT NULL", [target.scope, ids]);
-  return count === new Set(ids).size &&
-    basisHolds(basis, target.clientId, await readWorkspaceAssignments(db, scope), indexMemberships(memberships));
-}
-
-/** The projects and days of bullets, so a later monthly report can check them. */
-export function entryBasis(materials: readonly { projectId: string; start: string; end: string }[], timeZone: string): Basis {
-  const basis = emptyBasis();
-  for (const row of materials) {
+/** What bullets were made from. */
+export function bulletBasis(owner: ExtensionScope, period: string, setting: number, timeZone: string, routing: Routing,
+  { input: { materials }, records }: Pick<ReturnType<typeof selectMaterials>, "input" | "records">): Basis {
+  const own = new RouteSet();
+  const rows = materials.map((row, index): Basis["records"][number] => {
     const last = Temporal.Instant.from(row.end).subtract({ nanoseconds: 1 }).toZonedDateTimeISO(timeZone).toPlainDate();
+    const days: string[] = [];
     for (let day = Temporal.Instant.from(row.start).toZonedDateTimeISO(timeZone).toPlainDate();
-      Temporal.PlainDate.compare(day, last) <= 0; day = day.add({ days: 1 })) basis.entries.push([row.projectId, day.toString()]);
-  }
-  return basis;
+      Temporal.PlainDate.compare(day, last) <= 0; day = day.add({ days: 1 })) days.push(day.toString());
+    own.work(row.projectId, ...days);
+    return [records[index], row.projectId, days];
+  });
+  const { issuer, subject, connectionId, organizationId, userId, memberId } = owner;
+  return { format: 2, owner: { issuer, subject, connectionId, organizationId, userId, memberId }, materials: [], inherited: [], records: rows,
+    own: own.routes(), reports: { materials: [], work: [] }, lineage: { materials: [], work: [] }, used: [], assignments: {},
+    projects: Object.fromEntries(rows.map(([, id]) => [id, routing.projectVersions.get(id) ?? 0])), setting, months: [period.slice(0, 7)] };
 }

@@ -24,7 +24,7 @@ export const hash = text => createHash("sha256").update(text).digest("hex");
 /** A material whose ID, like a real one, depends on the record and not on the device. */
 export const material = (record, text, extra = {}) => ({ materialId: hash(record), workspace: "app-a", at: at(day, "10:00"), kind: "request",
   session: hash("session-1"), text, ...extra });
-export const report = body => `前置き\n<REPORT>\n${body}\n</REPORT>\n`;
+export const report = body => `<REPORT>\n${body}\n</REPORT>\n`;
 
 const migrations = ["projects/001_project_history.sql", "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "sync/003_device_pairing.sql",
   "reports/001_report_drafts.sql", "reports/002_report_revisions.sql", "reports/003_report_generation.sql", "reports/004_report_finishing.sql"];
@@ -136,6 +136,6 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
       revoke: () => request(`/v1/devices/${deviceId}/revoke`, "POST", {}),
     };
   }
-  return { ...fixture, ca: await readFile(fixture.certFile, "utf8"), pool, offered, request, view, toggle, draft, jobs, job, settled, until, act, assign, membership, device, path, login,
+  return { ...fixture, url, ca: await readFile(fixture.certFile, "utf8"), pool, offered, request, view, toggle, draft, jobs, job, settled, until, act, assign, membership, device, path, login,
     restart(overrides) { app = start(overrides); } };
 }

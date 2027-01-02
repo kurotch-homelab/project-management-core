@@ -6,13 +6,12 @@ import { lockAuthorizedDevice, sha256, type AuthorizedDevice } from "../sync/aut
 import { transaction } from "../sync/transaction.ts";
 import { deviceOwner } from "./material-store.ts";
 import { reportMonths, type ReportConfiguration } from "./materials.ts";
-import { basisCurrent, planNext, reportVersions, type Plan, type ReportSources } from "./plan.ts";
+import { planNext, reportVersions, type ReportSources } from "./plan.ts";
 import { completeJob, discardRuns, jobKey, lockPeriod, lockSetting, refused, targetParams, workerFree, workerLease,
   type ReportProvider, type ReportTarget } from "./postgres.ts";
-import { extractReport } from "./redact.ts";
-import type { Basis } from "./routing.ts";
 import type { ReportSession } from "./routes.ts";
-import { finishReport, splitSections, type FinishContext, type ReportVersion } from "./sections.ts";
+import { finishReport, readReport, splitSections, type FinishContext, type ReportVersion } from "./sections.ts";
+import { lockOwner, readRouting, stillHolds, type Basis } from "./standing.ts";
 
 export type RunError = "notInstalled" | "notSignedIn" | "limitReached" | "timeout" | "failed";
 export type RunResult = { text: string } | { error: RunError };
@@ -27,7 +26,9 @@ export interface ReportProviderEntry {
 /** Not possible at the moment. The job waits and is tried again. */
 class Later extends Error {
   readonly reason: string | null;
-  constructor(reason: string | null) { super(reason ?? undefined); this.reason = reason; }
+  /** Nothing has to recover first. */
+  readonly atOnce: boolean;
+  constructor(reason: string | null, atOnce = reason === "changed") { super(reason ?? undefined); this.reason = reason; this.atOnce = atOnce; }
 }
 
 type Job = ReportTarget & { id: string; version: number; worker: string };
@@ -37,9 +38,12 @@ const jobOf = (row: JobRow, worker = ""): Job => ({ scope: row.scope, clientId: 
 const args = (job: Job) => [...targetParams(job), job.id];
 const jobColumns = "scope,client_id,extension_id,period,id,setting_version";
 const runOfJob = "(r.scope,r.client_id,r.extension_id,r.job_id)=(j.scope,j.client_id,j.extension_id,j.id)";
+const revoked = "EXISTS (SELECT 1 FROM public.sync_devices d WHERE d.device_id=r.device_id AND d.revoked_at IS NOT NULL)";
 const leaseTime = "interval '3 minutes'";
 // The device stops after 15 minutes. One more lets it report that.
 const longestRun = "interval '16 minutes'";
+/** Times a text is written again because the owner changed something. It does not count as a failure. */
+const mostRewrites = 10;
 const longestWait = "interval '7 days'";
 
 export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, ReportProviderEntry>, resolve: () => Promise<ReportSession>) {
@@ -49,11 +53,13 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     if (!provider) throw new Later("sourceUnavailable");
     let session: ReportSession;
     try { session = await resolve(); } catch { throw new Later("sourceUnavailable"); }
+    /** The months granted now. */
     function authorize() {
       try { session.check(); } catch { throw new Later("connectionChanged"); }
       if (extensionScopeKey(session.scope) !== job.scope) throw new Later("connectionChanged");
-      if (!session.clients.some(client => client.id === job.clientId) ||
-          !reportMonths(provider!.reports, session.scope, job.clientId).includes(job.period.slice(0, 7))) throw new HTTPException(403);
+      const months = reportMonths(provider!.reports, session.scope, job.clientId);
+      if (!session.clients.some(client => client.id === job.clientId) || !months.includes(job.period.slice(0, 7))) throw new HTTPException(403);
+      return months;
     }
     authorize();
     return { provider, session, authorize };
@@ -79,8 +85,8 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       if (!(error instanceof Later) && typeof (error as { code?: unknown }).code === "string") error = new Later("sourceUnavailable");
       if (refused(error)) await end(db, job, "denied", null);
       else if (error instanceof Later) {
-        await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,reason=$6,retry_at=clock_timestamp()+interval '1 minute'
-          WHERE ${jobKey}`, [...args(job), error.reason]);
+        await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,reason=$6,
+          retry_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '1 minute' END WHERE ${jobKey}`, [...args(job), error.reason, error.atOnce]);
       } else await end(db, job, "failed", "failed");
       return true;
     });
@@ -105,17 +111,20 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       [job.scope, job.clientId, job.extensionId, job.id, step]);
       if (count >= 2) return end(db, job, "failed", error);
     }
-    await db.query(`UPDATE public.report_jobs SET reason=$6 WHERE ${jobKey}`, [...args(job), error]);
+    await db.query(`UPDATE public.report_jobs SET reason=$6,worker=NULL,worker_until=NULL WHERE ${jobKey}`, [...args(job), error]);
   }
 
-  /** Gives back the jobs of devices that stopped extending their lease. */
+  /** Gives back the jobs of devices that stopped extending their lease, or that the owner does not trust any more. */
   async function lapse() {
     const { rows } = await pool.query<{ run: string } & JobRow>(`SELECT r.id AS run,${jobColumns.split(",").map(c => "j." + c).join(",")}
       FROM public.report_runs r JOIN public.report_jobs j ON ${runOfJob}
-      WHERE r.state='running' AND r.lease_until <= clock_timestamp()`);
+      WHERE r.state='running' AND (r.lease_until <= clock_timestamp() OR ${revoked})`);
     for (const row of rows) await transaction(pool, async db => {
       const job = jobOf(row);
       const { rows: [current] } = await db.query<{ state: string }>(`SELECT state FROM public.report_jobs WHERE ${jobKey} FOR UPDATE`, args(job));
+      // The owner withdrew the device. That is not a failure of the job.
+      const { rowCount: withdrawn } = await db.query(`UPDATE public.report_runs r SET state='discarded',context=NULL WHERE id=$1 AND state='running' AND ${revoked}`, [row.run]);
+      if (withdrawn) return true;
       const { rows: [run] } = await db.query<{ step: string }>(`UPDATE public.report_runs SET state='lapsed',error='interrupted',context=NULL
         WHERE id=$1 AND state='running' AND lease_until <= clock_timestamp() RETURNING step`, [row.run]);
       if (run && current.state === "pending") await afterFailure(db, job, run.step, "interrupted", "lapsed");
@@ -148,47 +157,44 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     return null;
   }
 
-  async function plan(job: Job) {
+  /**
+   * Chooses what belongs to the client, writes the prompt and hands it out in one transaction. The owner's choices
+   * cannot change between the selection and the lease. Null when another server or request was faster.
+   */
+  async function handOut(job: Job, device: AuthorizedDevice, cli: ReportProvider) {
     const { provider, session, authorize } = await open(job);
     let data;
     try { data = await provider.read(session, job.period); } catch { throw new Later("sourceUnavailable"); }
-    authorize();
-    const db = await pool.connect();
-    try {
-      await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-      const names = new Map(session.projects.map(project => [project.id, project.name]));
-      const { rows: [{ versions }] } = await db.query<{ versions: ReportVersion[] | null }>(`SELECT report_versions AS versions FROM public.report_jobs WHERE ${jobKey}`, args(job));
-      return await planNext(db, { versions, target: job, scope: session.scope, clientName: session.clients.find(c => c.id === job.clientId)!.name,
-        projectName: id => names.get(id) ?? "名前を確認できない案件", timeZone: session.timeZone, reports: provider.reports,
-        memberships: await session.memberships(db), ...data });
-    } finally {
-      await db.query("ROLLBACK").catch(() => {});
-      db.release();
-    }
-  }
-
-  /** Writes the lease after everything was checked once more in the same transaction. */
-  async function lease(job: Job, device: AuthorizedDevice, provider: ReportProvider, next: Plan & { kind: "text" }) {
-    const { session, authorize } = await open(job);
+    const names = new Map(session.projects.map(project => [project.id, project.name]));
     const secret = randomBytes(32).toString("base64url");
     const jobId = randomUUID();
-    const saved = await transaction(pool, async db => {
+    return await transaction(pool, async db => {
+      await lockOwner(db, session.scope);
       await checkSetting(db, job);
       if (!await holds(db, job)) return undefined;
-      if (await lockAuthorizedDevice(db, device) === undefined) throw new Later(null);
-      if (!await basisCurrent(db, job, session.scope, next.basis, await session.memberships(db))) throw new Later("changed");
-      authorize();
+      if (await lockAuthorizedDevice(db, device) === undefined) throw new Later(null, true);
+      const routing = await readRouting(db, session.scope, new Set(names.keys()));
+      const { rows: [{ versions }] } = await db.query<{ versions: ReportVersion[] | null }>(`SELECT report_versions AS versions FROM public.report_jobs WHERE ${jobKey}`, args(job));
+      const next = await planNext(db, { versions, target: job, scope: session.scope, clientName: session.clients.find(c => c.id === job.clientId)!.name,
+        projectName: id => names.get(id) ?? "名前を確認できない案件", timeZone: session.timeZone, reports: provider.reports,
+        routing, months: authorize(), setting: job.version, ...data });
+      // The extension can have taken its time over the format. Permissions of the process have no lock.
+      if (next.kind === "text" && !await stillHolds(db, job, next.basis, routing, authorize())) throw new Later("changed");
+      if (next.kind === "empty") {
+        await end(db, job, "failed", "noMaterials");
+        await db.query(`UPDATE public.report_jobs SET summary=$6 WHERE ${jobKey}`, [...args(job), JSON.stringify(next.sources)]);
+        return { empty: true as const };
+      }
       await db.query(`INSERT INTO public.report_runs (id,scope,client_id,extension_id,job_id,device_id,provider,step,step_digest,final,
           max_output,basis,summary,lease_digest,context,lease_until,deadline)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,clock_timestamp()+${leaseTime},clock_timestamp()+${longestRun})`,
-      [jobId, job.scope, job.clientId, job.extensionId, job.id, device.deviceId, provider, next.step, next.digest, next.final,
+      [jobId, job.scope, job.clientId, job.extensionId, job.id, device.deviceId, cli, next.step, next.digest, next.final,
         next.maxOutput, JSON.stringify(next.basis), JSON.stringify(next.sources), sha256(secret),
         next.finish ? JSON.stringify(next.finish) : null]);
       await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,retry_at=NULL,reason=NULL,summary=$6,
           report_versions=coalesce(report_versions,$7) WHERE ${jobKey}`, [...args(job), JSON.stringify(next.sources), JSON.stringify(next.versions)]);
-      return true;
-    });
-    return saved ? { jobId, lease: secret, provider, prompt: next.prompt, maxOutputChars: next.maxOutput } : null;
+      return { jobId, lease: secret, provider: cli, prompt: next.prompt, maxOutputChars: next.maxOutput };
+    }) ?? null;
   }
 
   /** The next text this device should write, or null. */
@@ -206,24 +212,13 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       if (!taken) return null;
       const { job, provider } = taken;
       try {
-        const next = await plan(job);
-        if (next.kind === "empty") {
-          await transaction(pool, async db => {
-            if (await holds(db, job)) {
-              await end(db, job, "failed", "noMaterials");
-              await db.query(`UPDATE public.report_jobs SET summary=$6 WHERE ${jobKey}`, [...args(job), JSON.stringify(next.sources)]);
-            }
-            return true;
-          });
-          continue;
-        }
-        const leased = await lease(job, device, provider, next);
-        if (leased) return leased;
+        const handed = await handOut(job, device, provider);
+        if (handed && !("empty" in handed)) return handed;
       } catch (error) {
         // A second request of the same device won the lease in the meantime.
         const busy = (error as { code?: string }).code === "23505";
         await release(job, busy ? new Later(null) : error);
-        if (busy) return null;
+        if (busy || (error instanceof Later && error.reason === null)) return null;
       }
     }
     return null;
@@ -240,21 +235,20 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     return rowCount === 1;
   }
 
-  /** Checks the text, and lets the extension finish the one that becomes a draft. */
-  function readText(run: { extension_id: string; final: boolean; max_output: number; context: FinishContext | null }, text: string): { body: string | null; error: string | null } {
-    const body = extractReport(text, run.max_output);
-    if (body === null) return { body, error: "invalidOutput" };
-    const finish = run.final ? providers.get(run.extension_id)?.reports.finish : undefined;
+  /** Lets the extension finish a text whose sources were checked in this transaction. Null if it cannot. */
+  async function finished(db: PoolClient, job: Job, body: string, context: FinishContext | null) {
+    const finish = providers.get(job.extensionId)?.reports.finish;
     // The server was replaced by one that finishes, or no longer finishes, texts written like this.
-    if (!finish !== !run.context) return { body: null, error: "finishFailed" };
-    if (!finish || !run.context) return { body, error: null };
-    const parts = splitSections(body, run.context.order);
-    if (!parts) return { body: null, error: "invalidOutput" };
-    const finished = finishReport(finish, run.context, parts);
-    return { body: finished, error: finished === null ? "finishFailed" : null };
+    if (!finish !== !context) return null;
+    if (!finish || !context) return body;
+    const parts = splitSections(body, context.order);
+    if (!parts) return null;
+    const bodies = new Map((await reportVersions(db, job, context.versions)).map(row => [row.period, row.body]));
+    const reports = context.context.reports.map(report => ({ ...report, body: bodies.get(report.date)! }));
+    return finishReport(finish, { ...context, context: { ...context.context, reports } }, parts);
   }
 
-  /** Saves what a device returned. The final text is checked against the current assignments before it becomes a draft. */
+  /** Keeps what a device returned. Nobody sees a final text before its sources were checked again. */
   async function result(device: AuthorizedDevice, id: string, secret: string, value: RunResult) {
     const digest = createHash("sha256").update(JSON.stringify("text" in value ? ["text", value.text] : ["error", value.error])).digest();
     const { rows: [found] } = await pool.query<JobRow & { final: boolean; max_output: number; answered: boolean; context: FinishContext | null }>(
@@ -263,12 +257,9 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     [id, device.deviceId, sha256(secret)]);
     if (!found) return false;
     const job = jobOf(found);
-    if (found.context && "text" in value) {
-      const { context, versions } = found.context;
-      const bodies = new Map((await reportVersions(pool, job, versions)).map(row => [row.period, row.body]));
-      found.context = { ...found.context, context: { ...context, reports: context.reports.map(report => ({ ...report, body: bodies.get(report.date)! })) } };
-    }
-    const written = "error" in value ? { body: null, error: value.error } : found.answered ? { body: null, error: null } : readText(found, value.text);
+const body = "text" in value && !found.answered ? readReport(value.text, found.max_output) : null;
+    const written = "error" in value ? { body: null, error: value.error as string }
+      : found.answered || (body !== null && (!found.context || splitSections(body, found.context.order))) ? { body, error: null } : { body: null, error: "invalidOutput" };
     let received = false;
     const accepted = await transaction(pool, async db => {
       let enabled = true;
@@ -281,7 +272,7 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       if (run.state !== "running" || !run.live || current.state !== "pending" || !enabled) return false;
       const { body, error } = written;
       const state = error === null ? run.final ? "received" : "completed" : ["notInstalled", "notSignedIn", "limitReached"].includes(error) ? "refused" : "failed";
-      await db.query("UPDATE public.report_runs SET state=$2,error=$3,result_digest=$4,output=$5,context=NULL WHERE id=$1",
+      await db.query("UPDATE public.report_runs SET state=$2,error=$3,result_digest=$4,output=$5,context=CASE WHEN $2='received' THEN context END WHERE id=$1",
         [id, state, error, digest, state === "received" ? body : null]);
       if (state === "completed") {
         await db.query(`INSERT INTO public.report_summaries (scope,client_id,extension_id,prompt_digest,body) VALUES ($1,$2,$3,$4,$5)
@@ -310,38 +301,56 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
   }
 
   async function finish(job: Job) {
-    const { session, authorize } = await open(job);
+    const { provider, session, authorize } = await open(job);
+    const { rows: [preview] } = await pool.query<{ records: Basis["records"] | null }>(`SELECT basis->'records' AS records FROM public.report_runs
+      WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND job_id=$4 AND state='received'`, [job.scope, job.clientId, job.extensionId, job.id]);
+    let rows: readonly unknown[] | undefined;
+    if (preview?.records?.some(([id]) => id !== null)) {
+      try { ({ rows } = await provider.read(session, job.period)); } catch { throw new Later("sourceUnavailable"); }
+    }
     await transaction(pool, async db => {
+      await lockOwner(db, session.scope);
       await checkSetting(db, job);
       if (!await holds(db, job)) return true;
-      const { rows: [run] } = await db.query<{ id: string; output: string; basis: Basis; summary: ReportSources; provider: ReportProvider }>(
-        `SELECT id,output,basis,summary,provider FROM public.report_runs
-         WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND job_id=$4 AND state='received' FOR UPDATE`, [job.scope, job.clientId, job.extensionId, job.id]);
+      const { rows: [run] } = await db.query<{ id: string; step: string; output: string; basis: Basis; summary: ReportSources; provider: ReportProvider; context: FinishContext | null; registered: boolean }>(
+        `SELECT id,step,output,basis,summary,provider,context,EXISTS (SELECT 1 FROM public.sync_devices d WHERE d.device_id=r.device_id
+           AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > clock_timestamp())) AS registered
+         FROM public.report_runs r WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND job_id=$4 AND state='received' FOR UPDATE`,
+        [job.scope, job.clientId, job.extensionId, job.id]);
       if (!run) {
         await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL WHERE ${jobKey}`, args(job));
         return true;
       }
-      const current = await basisCurrent(db, job, session.scope, run.basis, await session.memberships(db));
-      authorize();
-      if (!current) {
-        // Something in the text may belong to another client now. Write it again from what remains.
+      const routing = await readRouting(db, session.scope);
+      const rewrite = async () => {
+        // Something in the text may belong to another client now, or the device is no longer trusted. Write it again.
         await discardRuns(db, job, job.id);
         const { rows: [{ count }] } = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM public.report_runs
           WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND job_id=$4 AND state='discarded'`, [job.scope, job.clientId, job.extensionId, job.id]);
-        if (count >= 5) await end(db, job, "failed", "changed");
+        if (count >= mostRewrites) await end(db, job, "failed", "changed");
         else await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,reason='changed' WHERE ${jobKey}`, args(job));
         return true;
-      }
+      };
+      if (!run.registered || !await stillHolds(db, job, run.basis, routing, authorize(), rows)) return rewrite();
       await lockPeriod(db, job);
       const { rowCount: replaced } = await db.query(`SELECT 1 FROM public.report_jobs j JOIN public.report_originals o
           ON (o.scope,o.client_id,o.extension_id,o.period)=(j.scope,j.client_id,j.extension_id,j.period)
         WHERE j.scope=$1 AND j.client_id=$2 AND j.extension_id=$3 AND j.period=$4 AND j.id=$5 AND j.origin='auto' LIMIT 1`, args(job));
       if (replaced) { await end(db, job, "failed", "superseded"); return true; }
-      const { summary: sources, basis, provider, output: body } = run;
+      const body = await finished(db, job, run.output, run.context);
+      // Grants are code of the extension and have no lock. Ask once more after its other code has run.
+      const granted = authorize();
+      if (!run.basis.months.every(month => granted.includes(month))) return rewrite();
+      if (body === null) {
+        await db.query("UPDATE public.report_runs SET state='failed',error='finishFailed',output=NULL,context=NULL WHERE id=$1", [run.id]);
+        await afterFailure(db, job, run.step, "finishFailed", "failed");
+        return true;
+      }
+      const { summary: sources, basis, provider } = run;
       await completeJob(db, job, job.id, { body, basis, provider, sources,
         included: sources.materials - sources.omitted + sources.entries + sources.reports,
         excluded: sources.omitted + sources.unused.reduce((sum, row) => sum + row.count, 0) });
-      await db.query("UPDATE public.report_runs SET state='completed',output=NULL WHERE id=$1", [run.id]);
+      await db.query("UPDATE public.report_runs SET state='completed',output=NULL,context=NULL WHERE id=$1", [run.id]);
       return true;
     });
   }
