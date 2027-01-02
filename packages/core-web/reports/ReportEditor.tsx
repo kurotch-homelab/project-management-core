@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReportEdits } from "./useReportEdits";
+import Box from "@cloudscape-design/components/box";
+import Modal from "@cloudscape-design/components/modal";
 import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
 import SpaceBetween from "@cloudscape-design/components/space-between";
@@ -31,6 +33,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
   const [body, setBody] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
+  const [asked, setAsked] = useState(false);
   const active = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => active.current?.abort(), []);
   const request = useCallback(async (path: string, signal: AbortSignal, change?: ReportChange) => {
@@ -91,7 +94,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
     else edits.set(extensionId, { stamp, version, period, jobId, originalVersion, revision: latest.revision, approvedAt: latest.approvedAt, body: value });
   }
 
-  async function act(action: "save" | "approve" | "export") {
+  async function act(action: "save" | "approve" | "export", moved = false) {
     if (active.current || !review?.current || !latest || (action !== "save" && dirty)) return;
     const op = new AbortController();
     active.current = op;
@@ -116,7 +119,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
           return;
         }
       } else {
-        const change: ReportChange = action === "save" ? { action, revision, approved: !!latest.approvedAt, body } : { action, revision };
+        const change: ReportChange = action === "save" ? { action, revision, approved: !!latest.approvedAt, body } : { action, revision, ...(moved && { moved: true as const }) };
         response = await request(url, op.signal, change);
         if (response.ok && !op.signal.aborted) {
           active.current = null;
@@ -142,6 +145,13 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
     <h3 style={{ overflowWrap: "anywhere" }}>{client}　{period}　原本 {originalVersion}</h3>
     {message && <p role="status">{message}</p>}
     {!review && <Button disabled={busy} onClick={() => void load()}>本文と履歴を再取得</Button>}
+    <Modal visible={asked} onDismiss={() => setAsked(false)} header="割り当てが変わった下書きを承認しますか" closeAriaLabel="閉じる"
+      footer={<Box float="right"><SpaceBetween direction="horizontal" size="xs">
+        <Button onClick={() => setAsked(false)}>やめる</Button>
+        <Button variant="primary" onClick={() => { setAsked(false); void act("approve", true); }}>確認したので承認</Button>
+      </SpaceBetween></Box>}>
+      <p>作成後に、元の素材の割り当てか案件の所属が変わりました。{client}に出してよい内容だけかを確認してください。作り直すと、今の割り当てで書き直します。</p>
+    </Modal>
     {review && latest && <>
       {review.current ? <>
         <FormField label={`報告書本文（${latest.revision} 版）`} controlId={controlId}>
@@ -152,7 +162,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
           : `本文 ${latest.revision} 版　${latest.approvedAt ? "承認済み" : "未承認"}`}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <Button disabled={busy || !dirty || !body.trim()} onClick={() => void act("save")}>修正を保存</Button>
-          <Button disabled={busy || dirty || !!latest.approvedAt} onClick={() => void act("approve")}>この版を承認</Button>
+          <Button disabled={busy || dirty || !!latest.approvedAt} onClick={() => { if (review.moved) setAsked(true); else void act("approve"); }}>この版を承認</Button>
           <Button disabled={busy || dirty || !latest.approvedAt} onClick={() => void act("export")}>Markdownを出力</Button>
         </div>
       </> : <>

@@ -1,0 +1,97 @@
+{
+  "jobs": [
+    {
+      "id": "10000000-0000-4000-8000-000000000004",
+      "state": "pending",
+      "original": null,
+      "generation": {
+        "origin": "owner",
+        "progress": "generating",
+        "reason": null,
+        "provider": "claude",
+        "device": 1,
+        "steps": 0,
+        "sources": {
+          "materials": 3,
+          "entries": 1,
+          "reports": 0,
+          "omitted": 0,
+          "workspaces": [
+            "sample-app"
+          ],
+          "unused": [
+            {
+              "workspace": "scratch",
+              "reason": "unassigned",
+              "count": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000003",
+      "state": "failed",
+      "original": null,
+      "generation": {
+        "origin": "owner",
+        "progress": null,
+        "reason": "notSignedIn",
+        "provider": null,
+        "device": null,
+        "steps": 0,
+        "sources": {
+          "materials": 3,
+          "entries": 1,
+          "reports": 0,
+          "omitted": 0,
+          "workspaces": [
+            "sample-app"
+          ],
+          "unused": [
+            {
+              "workspace": "scratch",
+              "reason": "unassigned",
+              "count": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000002",
+      "state": "completed",
+      "original": {
+        "version": 1,
+        "included": 4,
+        "excluded": 1,
+        "body": "# 2025-12-01 日報\n\n- 完了：設計を確認"
+      },
+      "generation": {
+        "origin": "auto",
+        "progress": null,
+        "reason": null,
+        "provider": "claude",
+        "device": null,
+        "steps": 0,
+        "sources": {
+          "materials": 3,
+          "entries": 1,
+          "reports": 0,
+          "omitted": 0,
+          "workspaces": [
+            "sample-app"
+          ],
+          "unused": [
+            {
+              "workspace": "scratch",
+              "reason": "unassigned",
+              "count": 1
+            }
+          ]
+        }
+      },
+      "moved": true
+    }
+  ]
+}

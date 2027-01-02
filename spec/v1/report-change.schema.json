@@ -47,6 +47,10 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 2147483647
+        },
+        "moved": {
+          "const": true,
+          "description": "割り当てが変わったことを本人が確認した"
         }
       }
     }

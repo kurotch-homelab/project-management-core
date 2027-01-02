@@ -44,8 +44,8 @@ test("a report without its own reader uses completed billable solidtime descript
     if (job?.state === "pending") await delay(20);
     else break;
   }
-  // Only 01, 04 are complete, billable and described. 04 falls on another day and counts as excluded.
-  assert.deepEqual(job.original, { version: 1, included: 1, excluded: 1, body: "作業 01" });
+  // Only 01, 04 are complete, billable and described. 04 falls on another day and is not even read.
+  assert.deepEqual(job.original, { version: 1, included: 1, excluded: 0, body: "作業 01" });
   assert.deepEqual(inputs.map(input => input.materials.map(row => row.text)), [["作業 01"]]);
   assert.ok(upstream.reads.some(path => path.endsWith("/time-entries")));
 });

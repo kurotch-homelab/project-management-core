@@ -93,7 +93,7 @@ v1 の観測は補間せず、単独での結果はこれまでと同じにな�
 
 `/v1/devices` と `/v1/workspaces` は、本人セッションで選択中の接続の端末と作業場所を扱う。[形式](devices.schema.json)、[端末の一覧](examples/devices/directory.json)、[登録コード](examples/devices/pairing.json)、[作業場所の一覧](examples/devices/workspaces.json)を収録する。端末がコードで登録する側の仕様は[端末の登録と同期](../../packages/protocol/README.md)、保存と失敗時の動作は[サーバーの説明](../../packages/core-server/sync/README.md)にある。
 
-コードは発行の応答にだけ含まれ、後から読み出せない。作業場所の保存は読んだ版と照合し、違えば 409 を返して上書きしない。案件に割り当てられるのは、選択中の接続にある案件だけである。
+コードは発行の応答にだけ含まれ、後から読み出せない。作業場所の一覧には、時間の記録がなく報告書の素材だけがある場所も含み、`firstCapture` と `latestCapture` は両方の記録から求める。作業場所の保存は読んだ版と照合し、違えば 409 を返して上書きしない。案件に割り当てられるのは、選択中の接続にある案件だけである。
 
 ## クライアントと対象月の契約
 
@@ -155,3 +155,7 @@ sh spec/v1/verify.sh
 ```
 
 初回の依存取得には npm レジストリまたはキャッシュを使う。スクリプトは一時ディレクトリで公開の検証用依存を準備し、OpenAPI と外部 JSON Schema から TypeScript 型を生成する。クライアントの読み取り、契約更新の型、公開 JSON 応答のリテラルを strict モードで検査し、Ajv で正常例と不正例を検証する。期待値は元の記録から再計算する。API・DB・外部拡張の起動は不要。
+
+## 端末が書く報告書の下書き
+
+下書きの作成で `method` に `ai` を指定すると、本人の端末が文章を作る。省略時は `bullets`（箇条書き）。端末で作る依頼だけ、履歴に `generation` が付く。[形式](report-generation.schema.json)、[履歴の例](examples/reports/generation.json)、[元の素材](examples/reports/evidence.json)、[設定](examples/reports/settings.json)。`reason` は失敗または待ち直しの理由で、知らない値は「作れなかった」として扱う。素材の本文を返すのは、本人セッションの `materials` だけ。ページの `version` が前と違えば、割り当てか所属が変わったか、素材が消えているので、表示済みの素材を捨てて `offset=0` から読み直す。

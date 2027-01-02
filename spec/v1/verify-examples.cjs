@@ -294,6 +294,16 @@ const reportHistory = example("reports", "history", "report-history");
 const original = reportHistory.jobs[0].original;
 assert.equal(ajv.validate("report-history.schema.json", {jobs: [{...reportHistory.jobs[0], state: "failed", original}]}), false);
 assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), materials: []}), false);
+const generated = example("reports", "generation", "report-history");
+assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), method: "ai"}), true);
+assert.equal(ajv.validate("report-request.schema.json", {...read("examples/reports/request.json"), method: "other"}), false);
+const generationExamples = [["Evidence", "evidence"], ["Settings", "settings"], ["AutomaticUpdate", "automatic-update"], ["ProviderUpdate", "provider-update"],
+  ["Action", "action"], ["Workspaces", "material-workspaces"], ["Deletion", "material-deletion"], ["Deleted", "material-deleted"]];
+for (const [name, file] of generationExamples) {
+  const value = read(`examples/reports/${file}.json`);
+  assert.ok(ajv.validate("report-generation.schema.json#/$defs/" + name, value), ajv.errorsText());
+  assert.equal(ajv.validate("report-generation.schema.json#/$defs/" + name, {...value, extra: true}), false);
+}
 const save = example("reports", "save", "report-change");
 const approve = example("reports", "approve", "report-change");
 const review = example("reports", "review", "report-review");
@@ -315,7 +325,7 @@ const samples = [
   ...reports.map(report => ["CandidateReport", report]),
   ["ReportRequest", example("reports", "request", "report-request")],
   ["ReportReceipt", example("reports", "receipt", "report-receipt")],
-  ["ReportHistory", reportHistory],
+  ["ReportHistory", reportHistory], ["ReportHistory", generated],
   ["MailPreferences", example("mail", "preferences", "mail-preferences")],
   ["MailUpdate", example("mail", "update", "mail-update")],
   ["ExtensionDirectory", extensionDirectory],

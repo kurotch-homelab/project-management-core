@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { ExtensionSurface } from "@project-management/extension-api";
+import { lockCandidates, scopeKey, type OwnerScope } from "../sync/scope.ts";
 
 export interface ExtensionHistory {
   id: string;
@@ -34,9 +35,11 @@ export function extensionStore(pool: Pool) {
     }
   }
   function locked<T>(target: Target,
-    operation: (db: PoolClient, args: string[], setting: Setting) => Promise<T>) {
+    operation: (db: PoolClient, args: string[], setting: Setting) => Promise<T>, owner?: OwnerScope) {
     const args = [target.scope, target.clientId, target.extensionId];
     return transaction("BEGIN", async db => {
+      // A permission changes only between decisions that depend on it.
+      if (owner) await lockCandidates(db, scopeKey(owner));
       await db.query(`INSERT INTO public.client_extensions (scope,client_id,extension_id)
         VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, args);
       const { rows } = await db.query<Setting>(
@@ -72,7 +75,7 @@ export function extensionStore(pool: Pool) {
         return { settings: new Map(settings.rows.map(row => [row.id, row])), history: history.rows };
       });
     },
-    update(target: Target, enabled: boolean, version: number, check: () => void) {
+    update(target: Target, enabled: boolean, version: number, check: () => void, owner: OwnerScope) {
       return locked(target, async (db, args, current) => {
         check();
         if (version !== current.version) return false;
@@ -80,7 +83,7 @@ export function extensionStore(pool: Pool) {
           `UPDATE public.client_extensions SET enabled=$4,version=version+1 WHERE ${key}`, [...args, enabled]);
         check();
         return true;
-      });
+      }, owner);
     },
     async run(target: Target, operation: ExtensionOperation, check: () => void, prepare: Prepare) {
       const starting = "jobId" in operation;
