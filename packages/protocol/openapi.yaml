@@ -51,6 +51,8 @@ paths:
                 oneOf:
                   - $ref: './sync.schema.json#/$defs/EventConflict'
                   - $ref: './sync-v2.schema.json#/$defs/EventConflict'
+        '413':
+          description: 本文が 4 MiB を超えた。本文なし
         '422':
           description: 指定の通信版に未対応。応答の protocolVersion は最新の対応版。1 は v1 だけに対応する旧サーバーの応答
           content:
@@ -80,7 +82,7 @@ paths:
               schema:
                 $ref: './sync-v2.schema.json#/$defs/Registered'
         '200':
-          description: 同じコードと同じダイジェストの再送。結果は 201 と同じ
+          description: 同じコードと同じダイジェストの再送。201 と同じ登録を返し、receivedThrough は現在の連続受領位置
           content:
             application/json:
               schema:

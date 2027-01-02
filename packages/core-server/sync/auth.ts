@@ -41,6 +41,7 @@ export function jsonContent(c: Context) {
 
 /** The body as text, or null once it exceeds the limit. The rest is not kept. */
 export async function readText(c: Context, maxBytes: number): Promise<string | null> {
+  if (Number(c.req.header("Content-Length") ?? 0) > maxBytes) return null;
   const reader = c.req.raw.body?.getReader();
   if (!reader) return "";
   const chunks: Uint8Array[] = [];

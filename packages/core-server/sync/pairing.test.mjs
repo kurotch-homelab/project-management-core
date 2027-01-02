@@ -8,6 +8,8 @@ import { disposableDatabase } from "../test/databases.mjs";
 import { organization, otherOrganization, ownerFixture, projectId } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
 import { registrationBudget } from "./routes.ts";
+import { readScopedActivity } from "./activity.ts";
+import { findCandidates } from "@project-management/domain/candidates";
 
 const example = async name => JSON.parse(await readFile(new URL(`../../protocol/examples/v2/${name}.json`, import.meta.url), "utf8"));
 const sha = text => createHash("sha256").update(text).digest();
@@ -163,6 +165,9 @@ test("a code registers one device, and a lost reply is recovered by the same req
     assert.deepEqual([again.status, again.body], [200, created.body]);
   }
 
+  assert.equal((await post("/v1/device-events", { protocolVersion: 2, deviceId, events: [interval(1, 1), interval(2, 2)] }, secret)).status, 200);
+  assert.deepEqual((await post("/v1/device-registrations", request)).body, { ...created.body, receivedThrough: 2 });
+
   const refused = [registration(code, credential()), registration("0000-0000-0000-0000-0000", secret), registration("7K3M-9QRT", secret)];
   await pool.query("UPDATE device_pairings SET expires_at = clock_timestamp()");
   refused.push(request);
@@ -179,7 +184,7 @@ test("a code registers one device, and a lost reply is recovered by the same req
     .then(r => [r.status, r.text]), [204, ""]);
   const { body: { devices } } = await call("/v1/devices");
   assert.deepEqual(devices.map(d => [d.number, d.name, d.platform, d.appVersion, d.pending, d.latestCapture, d.revokedAt]),
-    [[1, "作業用PC", "windows", "0.9.0", 12, null, null], [2, "ノートPC", "macos", null, null, null, null]]);
+    [[1, "作業用PC", "windows", "0.9.0", 12, "2026-02-02T00:03:00Z", null], [2, "ノートPC", "macos", null, null, null, null]]);
   assert.equal(devices[0].expiresAt, until);
   for (const text of [logged(), JSON.stringify(devices)]) {
     for (const value of [plain, code, secret, request.credentialSha256]) assert.ok(!text.includes(value));
@@ -385,4 +390,33 @@ test("workspaces are assigned on the version the owner saw, within one connectio
   }
   assert.deepEqual((await pool.query("SELECT * FROM device_pairings")).rows, before.rows);
   assert.ok(origin);
+});
+
+test("the days of a read have the same candidates whatever range was read", async t => {
+  const { pool, pair, receiver } = await fixture(t);
+  const post = receiver();
+  const secret = credential();
+  const { body: { deviceId } } = await post("/v1/device-registrations", registration((await pair()).code, secret));
+  // One project works on for six days without a pause, and another joins on the last one.
+  const at = (date, time = "00:00:00") => `2025-12-${date}T${time}Z`;
+  const rows = [["17", "site-a"], ["18", "site-a"], ["19", "site-a"], ["20", "site-a"], ["21", "site-a"], ["22", "site-a"], ["22", "site-b"]];
+  const events = rows.map(([date, workspace], index) => ({ eventId: "day-" + index, position: index + 1, workspace, start: at(date, "15:00:00"), end: at(Number(date) + 1, "15:00:00") }));
+  events.push({ eventId: "bridge", position: 8, workspace: "site-b", start: at("23", "15:29:00"), end: at("23", "15:40:00") });
+  assert.equal((await post("/v1/device-events", { protocolVersion: 2, deviceId, events }, secret)).body.receivedThrough, 8);
+  const { rows: [scope] } = await pool.query("SELECT * FROM sync_devices");
+  const context = { connectionId: scope.connection_id, organizationId: scope.organization_id, memberId: scope.member_id,
+    asOf: at("25", "03:00:00"), timeZone: "Asia/Tokyo", weekStartsOn: "monday" };
+  const read = async (startDate, endDateExclusive) => {
+    const activity = await readScopedActivity(pool, { issuer: scope.owner_issuer, subject: scope.owner_subject, userId: scope.user_id }, context, { startDate, endDateExclusive });
+    return findCandidates(context, activity, []);
+  };
+  const on23 = list => list.filter(row => row.start >= at("22", "15:00:00") && row.end <= at("23", "15:00:00"));
+  const expected = on23(await read("2025-12-18", "2025-12-25"));
+  assert.deepEqual(expected.map(row => [row.start, row.end, row.workspaces, row.allocated]),
+    [[at("22", "15:00:00"), at("23", "03:00:00"), ["site-a"], true], [at("23", "03:00:00"), at("23", "15:00:00"), ["site-b"], true]]);
+  for (const range of [["2025-12-23", "2025-12-25"], ["2025-12-23", "2025-12-24"], ["2025-12-21", "2025-12-24"]]) assert.deepEqual(on23(await read(...range)), expected);
+  const next = list => list.filter(row => row.start >= at("23", "15:00:00"));
+  // The pause of 29 minutes after midnight is bridged although its other side belongs to the day before.
+  assert.deepEqual(next(await read("2025-12-24", "2025-12-25")).map(row => [row.start, row.end]), [[at("23", "15:00:00"), at("23", "15:40:00")]]);
+  assert.deepEqual(next(await read("2025-12-24", "2025-12-25")), next(await read("2025-12-18", "2025-12-25")));
 });
