@@ -1,0 +1,73 @@
+{
+  "otherCredential": "Hx4dHBsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA",
+  "pairing": {
+    "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+    "expiresAt": "2026-02-02T00:10:00Z"
+  },
+  "response": {
+    "protocolVersion": 2,
+    "code": "codeInvalid"
+  },
+  "steps": [
+    {
+      "reason": "発行していないコード",
+      "at": "2026-02-02T00:00:00Z",
+      "request": {
+        "protocolVersion": 2,
+        "code": "0000-0000-0000-0000-0000",
+        "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+        "name": "自宅のPC",
+        "platform": "windows"
+      },
+      "status": 410
+    },
+    {
+      "reason": "コードの形になっていない",
+      "at": "2026-02-02T00:00:00Z",
+      "request": {
+        "protocolVersion": 2,
+        "code": "7K3M-9QRT",
+        "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+        "name": "自宅のPC",
+        "platform": "windows"
+      },
+      "status": 410
+    },
+    {
+      "reason": "最初の登録",
+      "at": "2026-02-02T00:01:00Z",
+      "request": {
+        "protocolVersion": 2,
+        "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+        "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+        "name": "自宅のPC",
+        "platform": "windows"
+      },
+      "status": 201
+    },
+    {
+      "reason": "使用済みのコードに別の資格情報",
+      "at": "2026-02-02T00:02:00Z",
+      "request": {
+        "protocolVersion": 2,
+        "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+        "credentialSha256": "84f526b11f33a5377fc742d89b4af002c75f12fe80d3f811e409c36b401bc677",
+        "name": "自宅のPC",
+        "platform": "windows"
+      },
+      "status": 410
+    },
+    {
+      "reason": "期限になったコードの再送",
+      "at": "2026-02-02T00:10:00Z",
+      "request": {
+        "protocolVersion": 2,
+        "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+        "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+        "name": "自宅のPC",
+        "platform": "windows"
+      },
+      "status": 410
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "original": {
+    "protocolVersion": 2,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "interval-1",
+        "position": 1,
+        "start": "2026-02-02T00:00:00Z",
+        "end": "2026-02-02T00:25:30Z",
+        "workspace": "example.test/demo/site-a"
+      }
+    ]
+  },
+  "requests": [
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-3",
+          "position": 3,
+          "start": "2026-02-02T01:10:00Z",
+          "end": "2026-02-02T01:10:01Z",
+          "workspace": "メモ"
+        },
+        {
+          "eventId": "interval-other",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-3",
+          "position": 3,
+          "start": "2026-02-02T01:10:00Z",
+          "end": "2026-02-02T01:10:01Z",
+          "workspace": "メモ"
+        },
+        {
+          "eventId": "interval-1",
+          "position": 2,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-3",
+          "position": 3,
+          "start": "2026-02-02T01:10:00Z",
+          "end": "2026-02-02T01:10:01Z",
+          "workspace": "メモ"
+        },
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:01Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-3",
+          "position": 3,
+          "start": "2026-02-02T01:10:00Z",
+          "end": "2026-02-02T01:10:01Z",
+          "workspace": "メモ"
+        },
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:31Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-3",
+          "position": 3,
+          "start": "2026-02-02T01:10:00Z",
+          "end": "2026-02-02T01:10:01Z",
+          "workspace": "メモ"
+        },
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/Site-A"
+        }
+      ]
+    }
+  ],
+  "response": {
+    "protocolVersion": 2,
+    "code": "eventConflict"
+  }
+}

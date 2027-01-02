@@ -1,0 +1,36 @@
+{
+  "previousCredential": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "credential": "Hx4dHBsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA",
+  "before": {
+    "protocolVersion": 2,
+    "deviceId": "demo-device",
+    "number": 1,
+    "expiresAt": "2027-02-02T00:01:00Z",
+    "receivedThrough": 3
+  },
+  "pairing": {
+    "code": "2C4D-6F8G-AHJK-5MNP-3QRS",
+    "expiresAt": "2026-12-20T00:10:00Z",
+    "deviceId": "demo-device"
+  },
+  "steps": [
+    {
+      "at": "2026-12-20T00:01:00Z",
+      "request": {
+        "protocolVersion": 2,
+        "code": "2C4D-6F8G-AHJK-5MNP-3QRS",
+        "credentialSha256": "84f526b11f33a5377fc742d89b4af002c75f12fe80d3f811e409c36b401bc677",
+        "name": "自宅のPC",
+        "platform": "windows"
+      },
+      "status": 201,
+      "response": {
+        "protocolVersion": 2,
+        "deviceId": "demo-device",
+        "number": 1,
+        "expiresAt": "2027-12-20T00:01:00Z",
+        "receivedThrough": 3
+      }
+    }
+  ]
+}

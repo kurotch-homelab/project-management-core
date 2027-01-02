@@ -1,0 +1,26 @@
+{
+  "requests": [
+    {
+      "protocolVersion": 0,
+      "deviceId": "demo-device",
+      "events": [
+        {
+          "eventId": "interval-1",
+          "position": 1,
+          "start": "2026-02-02T00:00:00Z",
+          "end": "2026-02-02T00:25:30Z",
+          "workspace": "example.test/demo/site-a"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 3,
+      "deviceId": "demo-device",
+      "events": null
+    }
+  ],
+  "response": {
+    "protocolVersion": 2,
+    "code": "unsupportedVersion"
+  }
+}
