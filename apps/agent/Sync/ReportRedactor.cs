@@ -345,7 +345,9 @@ public static class ReportRedactor
             int colon=text.IndexOf(':');
             return !(colon>0 && colon<text.Length-1 && text[..colon].All(char.IsAsciiDigit) && text[(colon+1)..].All(char.IsAsciiDigit));
         }
-        int QuotedTypeAssignment(int at) {
+        int QuotedTypeAssignment(int at,out int bareNameEnd) {
+            bareNameEnd=-1;
+            int firstNameEnd=-1;
             static bool NameStart(char c) => char.IsAsciiLetter(c) || c=='_';
             var closes=new Stack<char>();
             while(NameStart(At(s,at))) {
@@ -355,6 +357,7 @@ public static class ReportRedactor
                     if(At(s,at)!='.' || !NameStart(At(s,at+1))) break;
                     at++;
                 }while(true);
+                if(firstNameEnd<0) firstNameEnd=at;
                 bool next=false;
                 while(!next) {
                     char c=At(s,at);
@@ -369,7 +372,10 @@ public static class ReportRedactor
                     at=Space(s,at);
                     if(At(s,at) is '|' or '&') {
                         int operand=Space(s,at+1);
-                        if(NameStart(At(s,operand))) {at=operand;next=true;continue;}
+                        if(NameStart(At(s,operand))) {
+                            if(stop==firstNameEnd) bareNameEnd=stop;
+                            at=operand;next=true;continue;
+                        }
                         if(s[at]=='&' && at==stop) {at++;continue;}
                         return -1;
                     }
@@ -401,11 +407,14 @@ public static class ReportRedactor
                 return;
             }
             if(!Selected(source,user,OpeningAt(at)==Opening.Value,s[v.Start..v.End],v.End)) return;
+            int bareEnd=-1;
+            int equals=assigned && typeStart>=0?QuotedTypeAssignment(typeStart,out bareEnd):-1;
+            bool ambiguous=equals>=0 && bareEnd>=0;
             while(true) {
                 string value=s[v.Start..v.End];
                 bool scheme=value.Equals("Basic",StringComparison.OrdinalIgnoreCase) || value.Equals("Bearer",StringComparison.OrdinalIgnoreCase) || name.TrimStart('-').Equals("authorization",StringComparison.OrdinalIgnoreCase) && value.All(char.IsAsciiLetter);
                 int afterScheme=scheme?SkipNameClosings(v.End):v.End;
-                if(!terminal && !readScheme && scheme && At(s,afterScheme)==' ') {
+                if(!terminal && !ambiguous && !readScheme && scheme && At(s,afterScheme)==' ') {
                     at=Space(s,afterScheme);
                     assigned=true;
                     if(at>=s.Length || OperatorWidth(at)>0) return;
@@ -416,7 +425,7 @@ public static class ReportRedactor
                     readScheme=true;
                     continue;
                 }
-                if(!terminal && (!v.Quoted || value.All(char.IsAsciiLetter))) {
+                if(!terminal && !ambiguous && (!v.Quoted || value.All(char.IsAsciiLetter))) {
                     int type=v.Quoted?v.Next:v.Start;
                     if(!v.Quoted) while(char.IsAsciiLetter(At(s,type))) type++;
                     int op=Space(s,SkipNameClosings(type)),width=OperatorWidth(op);
@@ -435,19 +444,23 @@ public static class ReportRedactor
                         if(sequence) { Sequence(name,rhs); return; }
                     }
                 }
-                if(!terminal && !readScheme && assigned && typeStart>=0 && QuotedTypeAssignment(typeStart) is var equals && equals>=0) {
+                if(!terminal && !readScheme && equals>=0) {
                     int rhs=Space(s,equals+1);
                     if(NextValue(ref rhs,ref assigned,true,out sequence,out var right)) {
-                        int firstEnd=Math.Min(v.End,equals);
-                        string first=s[v.Start..firstEnd];
-                        if(!Literal(name,first) && (first.Any(char.IsAsciiDigit) || first.Contains(' ') || Opaque(first)))
-                            Replace(v.Start,firstEnd);
+                        int firstEnd=ambiguous?bareEnd:Math.Min(v.End,equals);
+                        if(ambiguous) Replace(typeStart,bareEnd);
+                        else {
+                            string first=s[v.Start..firstEnd];
+                            if(!Literal(name,first) && (first.Any(char.IsAsciiDigit) || first.Contains(' ') || Opaque(first)))
+                                Replace(v.Start,firstEnd);
+                        }
                         // Preserve independent redactions between the type's first word and its assignment.
                         string middle=s[firstEnd..equals];
                         if(middle.Length>0) {
                             string cleaned=Line(middle,place);
                             if(cleaned!=middle) Replace(firstEnd,equals,_=>cleaned);
                         }
+                        if(ambiguous) {Replace(right.Start,right.End);return;}
                         v=right;
                         terminal=true;
                         continue;

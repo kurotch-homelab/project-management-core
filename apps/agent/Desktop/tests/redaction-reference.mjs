@@ -108,6 +108,63 @@ function decision(line, nameEnd, element=false, select=()=>true) {
   let assigned = flag || /[=:：]/u.test(gap);
   let candidate = value(line, at, close);
   if (!candidate || !select(candidate,close)) return {rule:"no-value"};
+  function complex(ambiguousOnly) {
+    const initial=line.slice(afterNameClosings(line,nameEnd)).match(/^ *[:：] */u);
+    if(assigned && initial) {
+      const type=/[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*/iy;
+      const start=afterNameClosings(line,nameEnd)+initial[0].length;
+      let index=start,bareEnd=-1;
+      const spaces=()=>{while(line[index]===" ")index++;};
+      function expression(){
+        const first=index===start;
+        type.lastIndex=index;
+        if(!type.exec(line))return false;
+        const nameEnd=index=type.lastIndex;
+        while("[<(".includes(line[index]??" ")) {
+          const close=({"[":"]","<":">","(":")"})[line[index++]];
+          spaces();
+          if(close!=="]" || line[index]!==close) {
+            if(!expression())return false;
+            spaces();
+            while(line[index]===","){index++;spaces();if(!expression())return false;spaces();}
+          }
+          if(line[index++]!==close)return false;
+        }
+        while(/[?!*]/.test(line[index]??" "))index++;
+        const end=index;spaces();
+        if(line[index]==="|" || line[index]==="&") {
+          const suffix=line[index]==="&" && end===index;
+          index++;const after=index;spaces();
+          if(/[a-z_]/i.test(line[index]??" ")) {
+            if(first && nameEnd===end)bareEnd=nameEnd;
+            return expression();
+          }
+          if(!suffix)return false;
+          index=after;
+        }
+        return true;
+      }
+      if(expression()) {
+        index=afterNameClosings(line,index);spaces();
+        const equals=index;
+        const single=line[index++]==="=" && !/[=>]/.test(line[index]??" ");
+        spaces();
+        const rhs=index, close=single && enclosure(line,rhs);
+        if(close && /["'\x60「『“‘«‹]/u.test(line[rhs])) {
+          const right=value(line,rhs+1,close);
+          if(right && bareEnd>=0) return {rule:"ambiguous-type",span:{start,end:bareEnd},extra:right};
+          if(right && !ambiguousOnly) {
+            const firstEnd=Math.min(candidate.end,equals);
+            const first=line.slice(candidate.start,firstEnd);
+            return {rule:"complex-type",span:/[0-9 ]/u.test(first) && !isLiteral(first)?{start:candidate.start,end:firstEnd}:undefined,
+              extra:isLiteral(right.text)?undefined:right};
+          }
+        }
+      }
+    }
+  }
+  const ambiguous=complex(true);
+  if(ambiguous)return ambiguous;
   const scheme=/^(?:Basic|Bearer)$/i.test(candidate.text) || /(?:^|[^\w])authorization$/i.test(line.slice(0,nameEnd)) && alpha.test(candidate.text);
   const afterScheme=scheme?afterNameClosings(line,candidate.end):candidate.end;
   if(scheme && line[afterScheme]===" ") {
@@ -147,53 +204,8 @@ function decision(line, nameEnd, element=false, select=()=>true) {
       }
     }
   }
-  const colon=line.slice(afterNameClosings(line,nameEnd),candidate.start).trim();
-  if(assigned && /^[：:]$/.test(colon)) {
-    const type=/[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*/iy;
-    let index=candidate.start;
-    const spaces=()=>{while(line[index]===" ")index++;};
-    function expression(){
-      type.lastIndex=index;
-      if(!type.exec(line))return false;
-      index=type.lastIndex;
-      while("[<(".includes(line[index]??" ")) {
-        const close=({"[":"]","<":">","(":")"})[line[index++]];
-        spaces();
-        if(close!=="]" || line[index]!==close) {
-          if(!expression())return false;
-          spaces();
-          while(line[index]===","){index++;spaces();if(!expression())return false;spaces();}
-        }
-        if(line[index++]!==close)return false;
-      }
-      while(/[?!*]/.test(line[index]??" "))index++;
-      const end=index;spaces();
-      if(line[index]==="|" || line[index]==="&") {
-        const suffix=line[index]==="&" && end===index;
-        index++;const after=index;spaces();
-        if(/[a-z_]/i.test(line[index]??" "))return expression();
-        if(!suffix)return false;
-        index=after;
-      }
-      return true;
-    }
-    if(expression()) {
-      index=afterNameClosings(line,index);spaces();
-      const equals=index;
-      const single=line[index++]==="=" && !/[=>]/.test(line[index]??" ");
-      spaces();
-      const rhs=index, close=single && enclosure(line,rhs);
-      if(close && /["'\x60「『“‘«‹]/u.test(line[rhs])) {
-        const right=value(line,rhs+1,close);
-        if(right) {
-          const firstEnd=Math.min(candidate.end,equals);
-          const first=line.slice(candidate.start,firstEnd);
-          return {rule:"complex-type",span:/[0-9 ]/u.test(first) && !isLiteral(first)?{start:candidate.start,end:firstEnd}:undefined,
-            extra:isLiteral(right.text)?undefined:right};
-        }
-      }
-    }
-  }
+  const typed=complex(false);
+  if(typed)return typed;
   if (isLiteral(candidate.text)) return {rule:"literal"};
   if (!assigned && alpha.test(candidate.text)) return {rule:"weak-word"};
   return {rule:"value",span:candidate};

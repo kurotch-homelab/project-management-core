@@ -839,7 +839,7 @@
     "shape",
     "password: string | null = \"SYNTHETIC1\"",
     "型に続く引用符内の値を伏せる。",
-    "password: string | null = \"[伏せ字]\""
+    "password: [伏せ字] | null = \"[伏せ字]\""
   ],
   [
     "shape",
@@ -1103,6 +1103,6 @@
     "shape",
     "password: string | sk_live_ExampleExample = \"X\"",
     "型の途中で個別に検出した資格情報も伏せる。",
-    "password: string | [伏せ字] = \"[伏せ字]\""
+    "password: [伏せ字] | [伏せ字] = \"[伏せ字]\""
   ]
 ]

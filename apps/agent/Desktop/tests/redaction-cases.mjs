@@ -149,7 +149,7 @@ export function* typedMarkupCases() {
 export function* complexTypeCases() {
   for(const name of ["password","api-key"])
     for(const [type,expectedType] of [
-      ["String?","String?"],["string | null","string | null"],["Optional[str]","Optional[str]"],
+      ["String?","String?"],["string | null","[伏せ字] | null"],["_ | user","[伏せ字] | user"],["ns.Name & user","[伏せ字] & user"],["hunterpass&user","[伏せ字]&user"],["hunterpass | user","[伏せ字] | user"],["String? | null","String? | null"],["Optional[str]&user","Optional[str]&user"],["Optional[str]","Optional[str]"],
       ["Dict[str, str]","Dict[str, str]"],["Map<string, Item[]>","Map<string, Item[]>"],
       ["ns.Type_A! & B*","ns.Type_A! & B*"],["Demo42 (retry)","[伏せ字] (retry)"],
       ["Demo42, next","[伏せ字], next"],["int32","[伏せ字]"]
@@ -167,10 +167,12 @@ export function* adjacentFieldCases(){
   for(const name of ["DB_PASSWORD","password","API_KEY"])
     for(const gap of ["=",": ","： "])
       for(const secret of ["hunterpass","Example42","Example#pass"])
-        for(const between of [" DB_HOST",", host"," (retry)","; next"])
+        for(const between of [" DB_HOST",", host"," (retry)","; next"," | user"," & user"])
           for(const quote of ['"',"'"]) {
             const input=name+gap+secret+between+"="+quote+"db1"+quote;
-            const expected=input.replace(secret,"[伏せ字]");
+            let expected=input.replace(secret,"[伏せ字]");
+            if(gap!=="=" && /^[a-z][a-z0-9]*$/i.test(secret) && /^ [|&]/.test(between))
+              expected=expected.replace("db1","[伏せ字]");
             assert.equal(referenceExample(input,name.length).expected,expected,input);
             yield {family:"adjacent field",input,expected,secret};
           }
