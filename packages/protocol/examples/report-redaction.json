@@ -225,7 +225,7 @@
   },
   {
     "input": "/docs/setup.html",
-    "expected": "作業場所"
+    "expected": "/docs/setup.html"
   },
   {
     "input": "vscode://file/Users/example/a",

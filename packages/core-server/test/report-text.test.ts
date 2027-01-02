@@ -35,6 +35,7 @@ test("secrets and absolute paths are hidden, and ordinary sentences stay", () =>
 test("only the marked report is taken from the output, without anything that loads or runs", () => {
   assert.equal(extractReport("考え中 <REPORT>古い</REPORT>\n<REPORT>\n# 題\r\n- a\u0007\u202e\n</REPORT> 以上", 100), "# 題\n- a");
   for (const output of ["", "本文", "<REPORT>開いたまま", "</REPORT><REPORT>", "<REPORT> \n </REPORT>", `<REPORT>${"a".repeat(101)}</REPORT>`]) assert.equal(extractReport(output, 100), null);
+  assert.equal(extractReport("<REPORT>入力 pass<!-- removed -->word=sample-value を変更</REPORT>", 100), "入力 password=[伏せ字] を変更");
   const body = extractReport("<REPORT>![画像](https://example.test/?q=1) ![x][y] <img src=x> <IFRAME> [a](javascript:alert) [b](https://example.test) <!-- 隠し --> Map<String> /home/example/a</REPORT>", 1000);
   assert.equal(body, "画像 x &lt;img src=x> &lt;IFRAME> [a](#) [b](https://example.test)  Map<String> （パス）");
   assert.equal(plain("a\u0000b\tc\ud800d\r\ne"), "ab\tcd\ne");

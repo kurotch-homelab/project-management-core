@@ -54,7 +54,7 @@ internal static partial class Program
     static async Task ReviewInputs()
     {
         foreach (var example in Example("report-redaction").AsArray())
-            Check(ReportMaterials.Clean((string)example!["input"]!, "作業場所") == (string)example["expected"]!, "Device redaction matches shared examples");
+            Check(ReportRedactor.Inline((string)example!["input"]!, "作業場所") == (string)example["expected"]!, "Device redaction matches shared examples");
         var directory = Directory.CreateTempSubdirectory("agent-input-review-");
         var previous = CultureInfo.CurrentCulture;
         try

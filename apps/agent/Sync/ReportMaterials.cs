@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using static ProjectManagement.Agent.Sync.ActivityCollector;
 
@@ -14,80 +13,73 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
     public string DeferredMessage => collector.DeferredMessage;
     readonly Dictionary<string, (long, long)> checkedFiles = [];
     public void Reset() { checkedFiles.Clear(); profile.Run("DELETE FROM material_cursors; DELETE FROM resolved_ranges WHERE file LIKE 'material-%'"); }
-    static readonly TimeSpan MatchLimit = TimeSpan.FromSeconds(2);
-    static readonly JsonElement Rules = ReadRules();
-    static JsonElement ReadRules()
-    {
-        using var stream = typeof(ReportMaterials).Assembly.GetManifestResourceStream("ReportRedactionRules")!;
-        using var document = JsonDocument.Parse(stream);
-        return document.RootElement.Clone();
-    }
-    static Regex Pattern(string text, string flags = "") => new(text.Replace("{space}", S(Rules, "space"), StringComparison.Ordinal),
-        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ECMAScript |
-        (flags.Contains('i') ? RegexOptions.IgnoreCase : RegexOptions.None) |
-        (flags.Contains('m') ? RegexOptions.Multiline : RegexOptions.None), MatchLimit);
-    static readonly (Regex Pattern, string Replacement)[] Secrets = Rules.GetProperty("secrets").EnumerateArray()
-        .Select(rule => (Pattern(S(rule, "pattern"), S(rule, "flags")), S(rule, "replacement"))).ToArray();
-    static readonly Regex[] LocalPaths = Rules.GetProperty("localPaths").EnumerateArray()
-        .Select(rule => Pattern(rule.GetString()!, "i")).ToArray();
-    static readonly Regex PathCandidate = Pattern(S(Rules, "pathCandidate"));
-    static readonly Regex LocalRoot = Pattern(S(Rules, "localRoot"), "i");
-    static readonly Regex ApiRoute = Pattern(@"^/(?:api|v\d+)(?:/|$)", "i");
-    static readonly Regex Extension = Pattern(@"\.[a-zA-Z0-9_]{1,12}$");
-    static bool Japanese(char c) => c is >= 'ぁ' and <= 'ヿ' or >= '㐀' and <= '鿿' or '々';
-
     public static string Clean(string text, string workspace)
     {
-        try
-        {
-            foreach (var (pattern, replacement) in Secrets) text = pattern.Replace(text, replacement);
-            foreach (var pattern in LocalPaths) text = pattern.Replace(text, _ => workspace);
-            var clean = PathCandidate.Replace(text, m =>
-            {
-                if (!m.Groups[2].Success) return m.Value;
-                var path = m.Groups[2].Value;
-                if (LocalRoot.IsMatch(path)) return m.Value[..^path.Length] + workspace;
-                if (m.Groups[1].Success || ApiRoute.IsMatch(path) || m.Index > 0 && Japanese(text[m.Index - 1])) return m.Value;
-                return path.Count(c => c == '/') >= 3 || Extension.IsMatch(path) ? workspace : m.Value;
-            }).Trim();
-            // Clip only after masking. A cut inside a private key or a credential must never expose either fragment.
-            if (clean.Length <= 4000 || clean.EnumerateRunes().Take(4001).Count() <= 4000) return clean;
-            return string.Concat(clean.EnumerateRunes().Take(3000)) + "\n［省略］\n" + string.Concat(clean.EnumerateRunes().TakeLast(900));
-        }
-        catch (RegexMatchTimeoutException) { return "［長いため省略］"; }
+        var clean = ReportRedactor.Material(text, workspace).Trim();
+        if (clean.Length <= 4000 || clean.EnumerateRunes().Take(4001).Count() <= 4000) return clean;
+        return string.Concat(clean.EnumerateRunes().Take(3000)) + "\n［省略］\n" + string.Concat(clean.EnumerateRunes().TakeLast(900));
     }
-    static readonly Regex Envelope = new(@"(?:\G[ \t]*|^[ \t]*|(?=<system-reminder>))<(?<name>bash-(?:input|stdout|stderr)|user-prompt-submit-hook|task-notification|system-reminder|(?:local-command-(?:stdout|stderr|output|caveat)|command-(?:name|args|message)|guardian_[\w-]+)|ide_opened_file|environment_context|permissions instructions|skills_instructions|INSTRUCTIONS|turn_aborted|subagent_notification)(?=[\s>])[^>\n]*>", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchLimit);
-    static readonly Regex AutomaticHeading = new(@"^[ \t]*(?:\A# AGENTS\.md\b|\[Request interrupted by user|──── From:|\[Agent mail\.|This session is being continued\b|You are working inside [^\n]*dispatched worker)", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchLimit);
-    static string HumanText(string input)
+    static readonly HashSet<string> Wrappers = new(StringComparer.OrdinalIgnoreCase)
     {
-        var text = input;
+        "bash-input", "bash-stdout", "bash-stderr", "user-prompt-submit-hook", "task-notification",
+        "system-reminder", "local-command-stdout", "local-command-stderr", "local-command-output",
+        "local-command-caveat", "command-name", "command-args", "command-message", "ide_opened_file",
+        "environment_context", "permissions instructions", "skills_instructions", "instructions",
+        "turn_aborted", "subagent_notification"
+    };
+    static readonly string[] AutomaticHeadings = ["[Request interrupted by user", "──── From:", "[Agent mail.", "This session is being continued"];
+    static string HumanText(string text)
+    {
         var kept = new StringBuilder();
-        int start = 0;
-        while (Envelope.Match(text, start) is { Success: true } match)
+        var stack = new Stack<string>();
+        bool atMargin = true;
+        int copy = 0;
+        for (int i = 0; i < text.Length;)
         {
-            kept.Append(text.AsSpan(start, match.Index - start));
-            var name = match.Groups["name"].Value;
-            var close = "</" + name + ">";
-            var cursor = match.Index + match.Length;
-            var depth = 1;
-            while (depth > 0)
+            char c = text[i];
+            if (c == '\n') { atMargin = true; i++; continue; }
+            if (atMargin && c is ' ' or '\t') { i++; continue; }
+            if (atMargin && stack.Count == 0 && (i == 0 && text.StartsWith("# AGENTS.md", StringComparison.OrdinalIgnoreCase)
+                || AutomaticHeadings.Any(h => text.AsSpan(i).StartsWith(h, StringComparison.OrdinalIgnoreCase))
+                || text.AsSpan(i).StartsWith("You are working inside ", StringComparison.OrdinalIgnoreCase)
+                && text.AsSpan(i, (text.IndexOf('\n', i) is var line && line >= 0 ? line : text.Length) - i)
+                    .Contains("dispatched worker", StringComparison.OrdinalIgnoreCase)))
             {
-                var end = text.IndexOf(close, cursor, StringComparison.OrdinalIgnoreCase);
-                if (end < 0) { cursor = text.Length; break; }
-                var nested = Envelope.Match(text, cursor, end - cursor);
-                if (nested.Success && nested.Index < end)
-                {
-                    if (nested.Groups["name"].Value.Equals(name, StringComparison.OrdinalIgnoreCase)) depth++;
-                    cursor = nested.Index + nested.Length;
-                }
-                else { depth--; cursor = end + close.Length; }
+                kept.Append(text.AsSpan(copy, i - copy));
+                return kept.ToString().Trim();
             }
-            start = cursor;
+            if (c == '<' && (atMargin || stack.Count > 0 || text.AsSpan(i).StartsWith("<system-reminder>", StringComparison.OrdinalIgnoreCase)))
+            {
+                int start = i + 1;
+                bool close = start < text.Length && text[start] == '/';
+                if (close) start++;
+                int end = start;
+                while (end < text.Length && end-start < 64 && (char.IsAsciiLetterOrDigit(text[end]) || text[end] is '-' or '_')) end++;
+                if (text.AsSpan(start).StartsWith("permissions instructions", StringComparison.OrdinalIgnoreCase)) end = start + "permissions instructions".Length;
+                var name = text[start..end];
+                if (end < text.Length && (text[end] == '>' || char.IsWhiteSpace(text[end])) &&
+                    (Wrappers.Contains(name) || name.StartsWith("guardian_", StringComparison.OrdinalIgnoreCase)))
+                {
+                    while (end < text.Length && text[end] is not ('>' or '\n')) end++;
+                    if (!close)
+                    {
+                        if (stack.Count == 0) kept.Append(text.AsSpan(copy, i-copy));
+                        stack.Push(name);
+                    }
+                    else if (stack.TryPeek(out var open) && name.Equals(open, StringComparison.OrdinalIgnoreCase))
+                        stack.Pop();
+                    else { atMargin = false; i++; continue; }
+                    i = end < text.Length && text[end] == '>' ? end+1 : end;
+                    if (stack.Count == 0) copy = i;
+                    atMargin = true;
+                    continue;
+                }
+            }
+            atMargin = false;
+            i++;
         }
-        kept.Append(text.AsSpan(start));
-        var result = kept.ToString();
-        var heading = AutomaticHeading.Match(result);
-        return (heading.Success ? result[..heading.Index] : result).Trim();
+        if (stack.Count == 0) kept.Append(text.AsSpan(copy));
+        return kept.ToString().Trim();
     }
     static string JoinHuman(IEnumerable<string> blocks)
     {

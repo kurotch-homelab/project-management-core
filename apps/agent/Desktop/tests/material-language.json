@@ -1,0 +1,1042 @@
+[
+  [
+    "hide",
+    "ghp_SYNTHETIC0123456789SYNTHETIC012345"
+  ],
+  [
+    "hide",
+    "Authorization: Bearer SYNTHETIC0123456789"
+  ],
+  [
+    "hide",
+    "curl -H \"X-Api-Key: SYNTHETIC1\" https://x.test"
+  ],
+  [
+    "hide",
+    "SMTP_PASS=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "MYSQL_PASS=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "DB_PASSWORD=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "mysql -u root -pSYNTHETIC1 app"
+  ],
+  [
+    "hide",
+    "curl -s -u user:SYNTHETIC1 https://x.test"
+  ],
+  [
+    "hide",
+    "curl --user user:SYNTHETIC1 https://x.test"
+  ],
+  [
+    "hide",
+    "{\\\"password\\\": \\\"SYNTHETIC1\\\"}"
+  ],
+  [
+    "hide",
+    "redis://:SYNTHETIC1@cache.test:6379"
+  ],
+  [
+    "hide",
+    "https://x.test/cb?access_token=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_password=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "spring.datasource.hikari.long.long.long.long.long.long.long.long.long.password=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "token = \"SYNTHETIC1 value\""
+  ],
+  [
+    "hide",
+    "client_secret: SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "ASIASYNTHETIC0123456"
+  ],
+  [
+    "hide",
+    "xoxb-SYNTHETIC-0123456789"
+  ],
+  [
+    "hide",
+    "AIzaSYNTHETIC0123456789012345678901234"
+  ],
+  [
+    "hide",
+    "-----BEGIN RSA PRIVATE KEY-----\nSYNTHETIC1\n-----END RSA PRIVATE KEY-----"
+  ],
+  [
+    "hide",
+    "max_tokens_secret=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "Server=x;Password=SYNTHETIC1;"
+  ],
+  [
+    "hide",
+    "sshpass -p SYNTHETIC1 ssh x"
+  ],
+  [
+    "hide",
+    "set-cookie: sid=SYNTHETIC1; Path=/"
+  ],
+  [
+    "hide",
+    "delete /Users/SYNTHETIC/work/a.log"
+  ],
+  [
+    "hide",
+    "Delete /home/SYNTHETIC/tmp/x して"
+  ],
+  [
+    "hide",
+    "put /home/SYNTHETIC/.ssh/id を置く"
+  ],
+  [
+    "hide",
+    "Patch /etc/SYNTHETIC/app.conf"
+  ],
+  [
+    "hide",
+    "ファイルは/home/SYNTHETIC/a.txtです"
+  ],
+  [
+    "hide",
+    "/Users/SYNTHETIC"
+  ],
+  [
+    "hide",
+    "C:\\Users\\SYNTHETIC\\a.txt"
+  ],
+  [
+    "hide",
+    "c:/Users/SYNTHETIC/a b/c.txt"
+  ],
+  [
+    "hide",
+    "\\\\server\\share\\SYNTHETIC\\a.txt"
+  ],
+  [
+    "hide",
+    "file:///Users/SYNTHETIC/a"
+  ],
+  [
+    "hide",
+    "(/var/log/SYNTHETIC.log)"
+  ],
+  [
+    "hide",
+    "`/opt/SYNTHETIC/bin`"
+  ],
+  [
+    "hide",
+    "/mnt/c/Users/SYNTHETIC/x"
+  ],
+  [
+    "hide",
+    "PATH=/usr/local/SYNTHETIC/bin:/home/SYNTHETIC/bin"
+  ],
+  [
+    "hide",
+    "~/SYNTHETIC/x は対象外"
+  ],
+  [
+    "hide",
+    "cat /root/SYNTHETIC/x"
+  ],
+  [
+    "hide",
+    "https://x.test/ と /home/SYNTHETIC/y"
+  ],
+  [
+    "hide",
+    "vscode://file/Users/SYNTHETIC/x"
+  ],
+  [
+    "hide",
+    "http://x.test,/home/SYNTHETIC/y"
+  ],
+  [
+    "keep",
+    "作成/更新/削除/一覧 の画面を直す"
+  ],
+  [
+    "keep",
+    "日報/月報の画面を直す"
+  ],
+  [
+    "keep",
+    "/projects/123/edit を開く"
+  ],
+  [
+    "keep",
+    "/reports/2026-01/daily/draft が落ちる"
+  ],
+  [
+    "keep",
+    "/docs/setup.html を開く"
+  ],
+  [
+    "keep",
+    "GET /v1/reports/a を直す"
+  ],
+  [
+    "keep",
+    "</div> を閉じる"
+  ],
+  [
+    "keep",
+    "// コメントを消す"
+  ],
+  [
+    "keep",
+    "1/2/3 の順"
+  ],
+  [
+    "keep",
+    "2026/01/02 に対応"
+  ],
+  [
+    "keep",
+    "and/or"
+  ],
+  [
+    "keep",
+    "入力/出力/確認/承認の順に進む"
+  ],
+  [
+    "keep",
+    "src/app/a.ts を直す"
+  ],
+  [
+    "keep",
+    "./scripts/run.sh を実行"
+  ],
+  [
+    "keep",
+    "token の上限"
+  ],
+  [
+    "keep",
+    "トークンは必要です"
+  ],
+  [
+    "keep",
+    "password reset の画面"
+  ],
+  [
+    "keep",
+    "secret: 秘密の扱い"
+  ],
+  [
+    "keep",
+    "basic end-to-end test"
+  ],
+  [
+    "keep",
+    "Bearer authentication"
+  ],
+  [
+    "keep",
+    "https://example.test/a/b/c.html"
+  ],
+  [
+    "keep",
+    "passwordField = required にする"
+  ],
+  [
+    "keep",
+    "tokenizer = bert-base を使う"
+  ],
+  [
+    "keep",
+    "max_output_tokens: 4096"
+  ],
+  [
+    "keep",
+    "tokens: 12000"
+  ],
+  [
+    "keep",
+    "パスワードは8文字以上"
+  ],
+  [
+    "keep",
+    "api_key の名前を変える"
+  ],
+  [
+    "keep",
+    "C: と D: の容量"
+  ],
+  [
+    "keep",
+    "A/B テスト"
+  ],
+  [
+    "keep",
+    "key: value"
+  ],
+  [
+    "keep",
+    "password is required と表示する"
+  ],
+  [
+    "keep",
+    "/settings"
+  ],
+  [
+    "keep",
+    "/a/b"
+  ],
+  [
+    "hide",
+    "Delete the file /Users/SYNTHETIC/a.log"
+  ],
+  [
+    "hide",
+    "open /home/SYNTHETIC/x"
+  ],
+  [
+    "hide",
+    "GET /home/SYNTHETIC/x"
+  ],
+  [
+    "hide",
+    "GET  /Users/SYNTHETIC/a"
+  ],
+  [
+    "hide",
+    "(GET /home/SYNTHETIC/x)"
+  ],
+  [
+    "hide",
+    "ログは/home/SYNTHETIC/x"
+  ],
+  [
+    "hide",
+    "「/Users/SYNTHETIC/a」"
+  ],
+  [
+    "hide",
+    "cp /tmp/SYNTHETIC/a /home/SYNTHETIC/b"
+  ],
+  [
+    "hide",
+    "PATH=/usr/bin/x:/home/SYNTHETIC/bin"
+  ],
+  [
+    "hide",
+    "scp host:/home/SYNTHETIC/x ."
+  ],
+  [
+    "hide",
+    "at run (/Users/SYNTHETIC/app/a.js:10:5)"
+  ],
+  [
+    "hide",
+    "C:\\Users\\SYNTHETIC\\src\\a.cs:line 20"
+  ],
+  [
+    "hide",
+    "\\\\wsl$\\Ubuntu\\home\\SYNTHETIC\\x"
+  ],
+  [
+    "hide",
+    "\"C:\\\\Users\\\\SYNTHETIC\\\\a.txt\""
+  ],
+  [
+    "hide",
+    "D:/work/SYNTHETIC/a"
+  ],
+  [
+    "hide",
+    "/Library/Application/SYNTHETIC/x"
+  ],
+  [
+    "hide",
+    "cd /Users/SYNTHETIC && ls"
+  ],
+  [
+    "hide",
+    "[a](/Users/SYNTHETIC/a.md)"
+  ],
+  [
+    "hide",
+    "**/home/SYNTHETIC/a**"
+  ],
+  [
+    "hide",
+    "http://example.test:3000、/home/SYNTHETIC/x"
+  ],
+  [
+    "hide",
+    "--config=/home/SYNTHETIC/c.yml"
+  ],
+  [
+    "hide",
+    "-v /home/SYNTHETIC/d:/app"
+  ],
+  [
+    "hide",
+    "MAIL_PASS: SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "PASS=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "export API_KEY=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "api-key: SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "\"password\":\"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "\\\"api_key\\\":\\\"SYNTHETIC1\\\""
+  ],
+  [
+    "hide",
+    "{\\\"a\\\":1,\\\"clientSecret\\\":\\\"SYNTHETIC1\\\",\\\"b\\\":2}"
+  ],
+  [
+    "hide",
+    "password='SYNTHETIC1 two'"
+  ],
+  [
+    "hide",
+    "password: \"SYNTHETIC1, two\""
+  ],
+  [
+    "hide",
+    "DB_PASSWORD=\"SYNTHETIC1&two\""
+  ],
+  [
+    "hide",
+    "PASSWORD=SYNTHETIC1\nUSER=a"
+  ],
+  [
+    "hide",
+    "  password: SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "Password = SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "passwordは関係ないが password=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "AWS_SESSION_TOKEN=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "NPM_TOKEN: SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "token=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "secret: 1SYN"
+  ],
+  [
+    "hide",
+    "docker run -e DB_PASS=SYNTHETIC1 x"
+  ],
+  [
+    "hide",
+    "set PASSWORD=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "$env:SMTP_PASS=\"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "ENCRYPTION_KEY=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "signing_key: SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "AccountName=a;AccountKey=SYNTHETIC1==;"
+  ],
+  [
+    "hide",
+    "jdbc:mysql://h/db?user=a&password=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "Pwd=SYNTHETIC1;"
+  ],
+  [
+    "hide",
+    "secrets.password => SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "app.api-key=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "SECRET_KEY_BASE=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "password=SYNTHETIC1。次に"
+  ],
+  [
+    "hide",
+    "password=SYNTHETIC1)"
+  ],
+  [
+    "hide",
+    "Bearer SYNTHETICabcdefghijkl0123456"
+  ],
+  [
+    "hide",
+    "curl -H \"Authorization: Bearer SYNTHETIC1\" x"
+  ],
+  [
+    "hide",
+    "\"Authorization\": \"Basic SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "\\\"Authorization\\\": \\\"Bearer SYNTHETIC0123\\\""
+  ],
+  [
+    "hide",
+    "authorization=Bearer SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "sk-ant-api03-SYNTHETIC012345678"
+  ],
+  [
+    "hide",
+    "sk-proj-SYNTHETIC0123456789"
+  ],
+  [
+    "hide",
+    "鍵はghp_SYNTHETIC0123456789SYNTHETIC012345です"
+  ],
+  [
+    "hide",
+    "github_pat_SYNTHETIC0123456789_abcdef"
+  ],
+  [
+    "hide",
+    "sk_test_SYNTHETIC0123"
+  ],
+  [
+    "hide",
+    "eyJSYNTHETIC0.eyJSYNTHETIC1.SYNTHETICsig"
+  ],
+  [
+    "hide",
+    "postgres://app:SYNTHETIC1@db:5432/x"
+  ],
+  [
+    "hide",
+    "https://SYNTHETIC1@example.test/a/b.git"
+  ],
+  [
+    "hide",
+    "mongodb+srv://u:SYNTHETIC1@h/x"
+  ],
+  [
+    "hide",
+    "amqp://u:SYNTHETIC1%40x@h"
+  ],
+  [
+    "hide",
+    "\"private_key\": \"-----BEGIN PRIVATE KEY-----\\nSYNTHETIC1\\n-----END PRIVATE KEY-----\\n\""
+  ],
+  [
+    "hide",
+    "-----BEGIN EC PRIVATE KEY-----\nSYNTHETIC1\nSYNTHETIC2"
+  ],
+  [
+    "hide",
+    "-----BEGIN PGP PRIVATE KEY BLOCK-----\nSYNTHETIC1\n-----END PGP PRIVATE KEY BLOCK-----"
+  ],
+  [
+    "hide",
+    "API_TOKENS=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "access_tokens: [\"SYNTHETIC1\"]"
+  ],
+  [
+    "hide",
+    "tokens=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "password := \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "const password: string = \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "if password == \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "<password>SYNTHETIC1</password>"
+  ],
+  [
+    "hide",
+    "password：SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "passwordField=SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "postgres://u:p@SYNTHETIC1@db/x"
+  ],
+  [
+    "hide",
+    "mysqldump -u a -pSYNTHETIC1"
+  ],
+  [
+    "hide",
+    "docker login -u a -p SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "は/app/SYNTHETIC/a/b.ts"
+  ],
+  [
+    "hide",
+    "cursor://file/Users/SYNTHETIC/a"
+  ],
+  [
+    "hide",
+    "/Users/A B/c d/SYNTHETIC.txt"
+  ],
+  [
+    "hide",
+    "cat /Library/SYNTHETIC"
+  ],
+  [
+    "keep",
+    "GET /users/42 が 500 を返す"
+  ],
+  [
+    "keep",
+    "/users/42/edit を開く"
+  ],
+  [
+    "keep",
+    "POST /data/import を直す"
+  ],
+  [
+    "keep",
+    "/media/upload を追加"
+  ],
+  [
+    "keep",
+    "curl -u オプションを説明"
+  ],
+  [
+    "keep",
+    "mysql -u root -p でつなぐ"
+  ],
+  [
+    "keep",
+    "token: 必要"
+  ],
+  [
+    "keep",
+    "secret is not needed"
+  ],
+  [
+    "keep",
+    "password を忘れた: 再設定へ"
+  ],
+  [
+    "keep",
+    "accessToken を取得する処理"
+  ],
+  [
+    "keep",
+    "passkey = 有効"
+  ],
+  [
+    "keep",
+    "bypass=true"
+  ],
+  [
+    "keep",
+    "compass: 北"
+  ],
+  [
+    "keep",
+    "tests pass: 20"
+  ],
+  [
+    "keep",
+    "pass=1, fail=0"
+  ],
+  [
+    "keep",
+    "secretary: Aさん"
+  ],
+  [
+    "keep",
+    "</Users/>"
+  ],
+  [
+    "keep",
+    "http://example.test:3000/users/1"
+  ],
+  [
+    "keep",
+    "認証は password: string 型"
+  ],
+  [
+    "keep",
+    "password is not set"
+  ],
+  [
+    "hide",
+    "password: SYNTHETICabc="
+  ],
+  [
+    "hide",
+    "  password: SYNTHETICabc=="
+  ],
+  [
+    "hide",
+    "apiVersion: v1\nkind: Secret\ndata:\n  password: SYNTHETICabc=\n  token: SYNTHETICdef=="
+  ],
+  [
+    "hide",
+    "api_key: SYNTHETICabc=="
+  ],
+  [
+    "hide",
+    "AccountKey: SYNTHETICabc=="
+  ],
+  [
+    "hide",
+    "secret: SYNTHETIC_a=b"
+  ],
+  [
+    "hide",
+    "token: SYNTHETIC="
+  ],
+  [
+    "hide",
+    "\"password\": \"SYNTHETICabc=\""
+  ],
+  [
+    "hide",
+    "password=SYNTHETICabc=="
+  ],
+  [
+    "hide",
+    "password = SYNTHETICabc="
+  ],
+  [
+    "hide",
+    "secret_key: SYNTHETICabc+/="
+  ],
+  [
+    "hide",
+    "client_secret: SYNTHETICabc= # memo"
+  ],
+  [
+    "hide",
+    "パスワード password: SYNTHETICabc="
+  ],
+  [
+    "hide",
+    "let password: String = \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "password: str = \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "password: Optional[str] = \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "password: string | null = \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "password?: string = \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "private password: string = 'SYNTHETIC1';"
+  ],
+  [
+    "hide",
+    "password === \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "password != \"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "password:=\"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "API_TOKENS=SYNTHETIC1,SYNTHETIC2"
+  ],
+  [
+    "hide",
+    "tokens: [\"SYNTHETIC1\",\"SYNTHETIC2\"]"
+  ],
+  [
+    "hide",
+    "tokens = [\n  \"SYNTHETIC1\",\n  \"SYNTHETIC2\"\n]"
+  ],
+  [
+    "hide",
+    "tokens: [SYNTHETIC1, SYNTHETIC2]"
+  ],
+  [
+    "hide",
+    "tokens: [\"SYNTHETIC1\""
+  ],
+  [
+    "hide",
+    "<Password>SYNTHETIC1</Password>"
+  ],
+  [
+    "hide",
+    "token： SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "password=>SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "{password:'SYNTHETIC1'}"
+  ],
+  [
+    "hide",
+    "password:SYNTHETIC1"
+  ],
+  [
+    "hide",
+    "password=\\\"SYNTHETIC1\\\""
+  ],
+  [
+    "hide",
+    "access_token=SYNTHETIC1&x=1"
+  ],
+  [
+    "hide",
+    "GITHUB_TOKENS: SYNTHETIC1"
+  ],
+  [
+    "keep",
+    "max_tokens=4096に変更"
+  ],
+  [
+    "keep",
+    "tokens: 12000件"
+  ],
+  [
+    "keep",
+    "max_tokens: 4096。次に"
+  ],
+  [
+    "keep",
+    "tokens=4096 と tokens=8192"
+  ],
+  [
+    "keep",
+    "tokens: 1.5M"
+  ],
+  [
+    "keep",
+    "input_tokens: 12,345"
+  ],
+  [
+    "keep",
+    "tokens: 0"
+  ],
+  [
+    "keep",
+    "tokens: null"
+  ],
+  [
+    "keep",
+    "tokenCount = 1200"
+  ],
+  [
+    "keep",
+    "password：必須"
+  ],
+  [
+    "keep",
+    "token：必要です"
+  ],
+  [
+    "keep",
+    "password： 8文字以上"
+  ],
+  [
+    "keep",
+    "tokenizer: cl100k"
+  ],
+  [
+    "keep",
+    "max_tokens == 4096"
+  ],
+  [
+    "keep",
+    "tokens を 4096 にする"
+  ],
+  [
+    "keep",
+    "secret は必須: はい"
+  ],
+  [
+    "keep",
+    "if (tokens == limit)"
+  ],
+  [
+    "keep",
+    "<password></password>"
+  ],
+  [
+    "hide",
+    "password: SYNTHETICabc=\r\n"
+  ],
+  [
+    "hide",
+    "stringData:\n  password: SYNTHETICabc\n  url: a"
+  ],
+  [
+    "hide",
+    "API_TOKENS=12SYNTHETIC"
+  ],
+  [
+    "hide",
+    "token: 123456:SYNTHETIC"
+  ],
+  [
+    "hide",
+    "BOT_TOKEN=123456:SYNTHETIC"
+  ],
+  [
+    "hide",
+    "password: \"SYNTHETICabc=\" # x"
+  ],
+  [
+    "hide",
+    "password : SYNTHETICabc="
+  ],
+  [
+    "hide",
+    "\"token\" : \"SYNTHETICabc==\""
+  ],
+  [
+    "hide",
+    "tokens: SYNTHETICabc=="
+  ],
+  [
+    "hide",
+    "password: SYNTHETIC.abc="
+  ],
+  [
+    "hide",
+    "passphrase: SYNTHETIC_a="
+  ],
+  [
+    "hide",
+    "API_TOKENS=123456:SYNTHETIC"
+  ],
+  [
+    "hide",
+    "password: SYNTHETICabc= \"メモ\""
+  ],
+  [
+    "hide",
+    "password: SYNTHETICabc= ghp_abcdefghijklmnop0123"
+  ],
+  [
+    "hide",
+    "password: !!binary SYNTHETICabc="
+  ],
+  [
+    "keep",
+    "tokens=4096, model=x"
+  ],
+  [
+    "keep",
+    "max_tokens: 4096 です"
+  ],
+  [
+    "keep",
+    "tokens: 3"
+  ],
+  [
+    "keep",
+    "max_tokens=4096\n"
+  ],
+  [
+    "keep",
+    "token 数: 300"
+  ],
+  [
+    "keep",
+    "tokens: 8192トークン"
+  ],
+  [
+    "keep",
+    "max_tokens=4096)"
+  ],
+  [
+    "hide",
+    "APIキーは SYNTH-example-value"
+  ],
+  [
+    "hide",
+    "SecretAbCdEFgH987654321SYNTHexampleLONG"
+  ]
+]

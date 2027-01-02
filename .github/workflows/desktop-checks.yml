@@ -6,8 +6,9 @@ on:
     paths:
       - 'apps/agent/**'
       - 'packages/protocol/**'
-      - 'packages/core-server/reports/redaction-rules.json'
+      - 'packages/core-server/reports/redaction-grammar.json'
       - 'packages/core-server/reports/redact.ts'
+      - 'packages/core-server/reports/report-lexer.ts'
       - '.github/workflows/desktop-checks.yml'
 
 permissions:

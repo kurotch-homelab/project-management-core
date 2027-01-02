@@ -190,7 +190,7 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
     }
     public static string SafeLabel(string label)
     {
-        var clean = ReportMaterials.Clean(label, "作業場所");
+        var clean = ReportRedactor.Inline(label, "作業場所");
         return Valid(clean) && !System.Text.RegularExpressions.Regex.IsMatch(clean, @"(?:^|\s)(?:/[^\s]+|[A-Za-z]:[/\\]|\\\\)") ? clean : "作業場所";
     }
     public static bool Valid(string s) => s.Length is > 0 and <= 200 && s.Trim() == s && !s.Any(char.IsControl)
