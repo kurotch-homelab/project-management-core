@@ -12,7 +12,8 @@ export const other = "/v1/reports/" + secondClient + "/" + extensionId;
 
 export async function reportFixture(t, { migrateReview = true } = {}) {
   const { pool, url } = await extensionDatabase(t);
-  for (const migration of ["projects/001_project_history.sql", "reports/001_report_drafts.sql"]) {
+  for (const migration of ["projects/001_project_history.sql", "sync/001_device_events.sql", "sync/002_candidate_scope.sql",
+    "sync/003_device_pairing.sql", "reports/001_report_drafts.sql", "reports/003_report_generation.sql"]) {
     await pool.query(await readFile(new URL("../" + migration, import.meta.url), "utf8"));
   }
   const upgrade = async () => pool.query(await readFile(new URL("../reports/002_report_revisions.sql", import.meta.url), "utf8"));

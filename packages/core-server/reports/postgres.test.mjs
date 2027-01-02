@@ -1,5 +1,7 @@
 import "./review-http.test.mjs";
 import "./default-source.test.mjs";
+import "./generation.test.mjs";
+import "./automatic.test.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
@@ -95,28 +97,20 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
   const receipt = await withDeadline(submit(day, held), "No response to the report request");
   assert.equal(receipt.status, 202);
-  let disable;
   try {
     await withDeadline(denied.promise, "Report source was not reached");
     // The ordinary HTTP client must receive the complete receipt before generation is released.
     assert.deepEqual(await withDeadline(receipt.json(), "Report receipt did not finish"), { id: held });
     assert.equal((await submit(day, queued)).status, 202);
-    disable = toggle(false, 1, a);
-    // Wait for the writer to request the setting lock before releasing the active job.
-    let waiting = false;
-    for (let i = 0; i < 100 && !waiting; i++) {
-      waiting = (await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%client_extensions%FOR UPDATE%'")).rowCount > 0;
-      if (!waiting) await delay(20);
-    }
-    assert.ok(waiting);
+    // Nothing is locked while the source is read, so the owner can turn reports off at once.
+    assert.equal((await withDeadline(toggle(false, 1, a), "The setting waited for the report")).status, 204);
   } finally { release.resolve(); }
-  assert.equal((await disable).status, 204);
   assert.equal((await request(target + "/" + day, "GET", undefined, a)).status, 403);
   assert.equal((await toggle(true, 2, a)).status, 204);
   assert.equal((await submit(day, ids[0], 3)).status, 409);
   reports.read = read;
-  assert.equal((await result(day, queued)).state, "denied");
-  assert.equal(inputs.length, beforeDisable + 1);
+  for (const id of [held, queued]) assert.equal((await result(day, id)).state, "denied");
+  assert.equal(inputs.length, beforeDisable);
   assert.deepEqual((await result(day, ids[0])).original, daily.original);
 
   const waiting = Promise.withResolvers();
@@ -183,7 +177,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   assert.deepEqual(await result(day, failed), { id: failed, state: "failed", original: null });
   const retry = crypto.randomUUID();
   assert.equal((await submit(day, retry, 3)).status, 202);
-  assert.equal((await result(day, retry)).original.version, 4);
+  assert.equal((await result(day, retry)).original.version, 3);
   await select(otherOrganization);
   assert.equal((await request(target + "/" + day, "GET", undefined, a)).status, 409);
   await select(organization);

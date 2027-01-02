@@ -9,7 +9,12 @@ import { listProjectHistories } from "../projects/postgres.ts";
 import { connectionSettings, SelectionConflict, type SolidtimeCredential } from "../auth/connection.ts";
 import { ownerSummarySource } from "../summary/owner-source.ts";
 import { mailSettingsRoutes } from "../mail/routes.ts";
+import { startDueReports } from "../reports/automatic.ts";
+import { claimGeneration, extendGeneration, finishGeneration, receiveDeviceMaterials } from "../reports/device-routes.ts";
+import { reportGeneration } from "../reports/generation.ts";
+import { purgeMaterials } from "../reports/material-store.ts";
 import { reportRoutes } from "../reports/routes.ts";
+import { reportSettingsRoutes } from "../reports/settings-routes.ts";
 import { reportStore } from "../reports/postgres.ts";
 import { emptyExtensionDirectory, extensionRoutes } from "../extensions/routes.ts";
 import { extensionStore } from "../extensions/postgres.ts";
@@ -32,7 +37,11 @@ export type { Workspace } from "../sync/workspaces.ts";
 export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
 export type { ReportChange, ReportReview } from "../reports/review.ts";
-export type { ReportJob } from "../reports/postgres.ts";
+export type { ReportGeneration, ReportJob, ReportMethod, ReportProvider } from "../reports/postgres.ts";
+export type { ReportSources } from "../reports/plan.ts";
+export type { ReportSettings } from "../reports/settings-routes.ts";
+export type { MaterialWorkspace } from "../reports/material-store.ts";
+export type { BuildReportPrompt, ReportPrompt, ReportPromptContext } from "../reports/prompts.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 export type { TimeRegistration, MockRegistration } from "../registration/routes.ts";
 export { RegistrationRefused } from "../registration/routes.ts";
@@ -44,9 +53,12 @@ export function publicApp() {
   return app;
 }
 
+/** Replaces the clock and the pace of automatic reports in tests. */
+export interface ReportTiming { now?(): Date; tickMs?: number; signal?: AbortSignal }
+
 /** `solidtime` supplies a renewable bearer token; leave `SOLIDTIME_TOKEN` unset when passing it. */
 export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration,
-  registration?: TimeRegistration, solidtime?: SolidtimeCredential) {
+  registration?: TimeRegistration, solidtime?: SolidtimeCredential, timing: ReportTiming = {}) {
   const app = publicApp();
   const owner = ownerAccess(env);
   // Device-only installations can omit OIDC. An explicit mode must select a valid fixed subject.
@@ -74,6 +86,17 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   app.post("/v1/device-events", receiveDeviceEvents(pool));
   app.post("/v1/device-registrations", receiveDeviceRegistration(pool));
   app.post("/v1/device-status", receiveDeviceStatus(pool));
+  app.post("/v1/device-materials", receiveDeviceMaterials(pool));
+  if (pool) {
+    // Texts expire even where no report is made any more. A database without the tables has nothing to delete.
+    const purge = () => void purgeMaterials(pool).catch(() => {});
+    setTimeout(purge, 60_000).unref();
+    setInterval(purge, 3600_000).unref();
+  }
+  let generation: ReturnType<typeof reportGeneration> | null = null;
+  app.post("/v1/device-generation/claim", claimGeneration(pool, () => generation));
+  app.post("/v1/device-generation/:jobId/heartbeat", extendGeneration(pool, () => generation));
+  app.post("/v1/device-generation/:jobId/result", finishGeneration(pool, () => generation));
   app.use("/v1/*", owner.guard);
 
   const sessionTag = (c: Context) => owner.session(c)?.tag;
@@ -147,9 +170,9 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const catalog = await readProjectCatalog(connection);
     const { clients, connectionId, organizationId, userId, memberId } = catalog;
     check();
-    return { check, clients: clients.filter(client => !client.archived), timeZone: "Asia/Tokyo",
+    return { check, clients: clients.filter(client => !client.archived), projects: catalog.projects, timeZone: "Asia/Tokyo",
       scope: { connectionId, organizationId, userId, memberId, issuer, subject },
-      async memberships(reader: PoolClient) {
+      async memberships(reader?: PoolClient) {
         const project = projectSession(catalog, reader);
         const known = new Set(catalog.projects.map(p => p.id));
         return (await readScopedMemberships(project, project)).filter(p => known.has(p.id));
@@ -163,7 +186,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     return { ...session, ...access };
   }));
   // Report materials use the same entry scope and verified identity as summary reads.
-  async function solidtimeMaterials(scope: Readonly<ExtensionScope>) {
+  async function solidtimeWork(scope: Readonly<ExtensionScope>) {
     const connection = await settings.selectedConnection();
     if (!connection || connection.connectionId !== scope.connectionId || scope.issuer !== issuer || scope.subject !== subject) {
       throw new Error("Report source unavailable");
@@ -173,13 +196,36 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       throw new Error("Report source unavailable");
     }
     const { connectionId } = connection;
-    return read.materials.map(row => ({ issuer, subject, connectionId, organizationId: read.organizationId,
-      userId: read.userId, memberId: read.memberId, ...row }));
+    return { work: read.work, rows: read.materials.map(row => ({ issuer, subject, connectionId, organizationId: read.organizationId,
+      userId: read.userId, memberId: read.memberId, ...row })) };
   }
   const installedReports = extensions?.installed.map(item => item.reports && !item.reports.read
-    ? { ...item, reports: { ...item.reports, read: solidtimeMaterials } } : item);
+    ? { ...item, reports: { ...item.reports, read: async (scope: Readonly<ExtensionScope>) => (await solidtimeWork(scope)).rows } } : item);
   if (installedReports?.some(item => item.reports) && pool) {
     app.route("/v1/reports", reportRoutes(installedReports, reportStore(pool), extensionSession, requestScope));
+    const providers = new Map(extensions!.installed.flatMap(({ extension, reports }) => reports ? [[extension.id, {
+      reports,
+      async read(session: Awaited<ReturnType<typeof extensionSession>>, period: string) {
+        const { rows, work } = await solidtimeWork(session.scope);
+        return { work, rows: reports.read ? await reports.read(session.scope, period) : rows };
+      },
+    }] as const] : []));
+    app.route("/v1", reportSettingsRoutes(pool, new Set(providers.keys()), extensionSession, requestScope));
+    const active = generation = reportGeneration(pool, providers, extensionSession);
+    // Everything here is decided by the database, so several servers can do it at once and a restart loses nothing.
+    const { now = () => new Date(), tickMs = 30_000, signal } = timing;
+    let ticks = 0, busy = false;
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      const turn = ticks++;
+      const steps = [active.lapse, active.finishReceived, active.expire,
+        ...(turn % 10 === 0 ? [() => startDueReports(pool, providers, extensionSession, now())] : [])];
+      // One failure, such as an unavailable connection, does not hold up the others. They are tried again.
+      for (const step of steps) await step().catch(() => {});
+      busy = false;
+    }, tickMs).unref();
+    signal?.addEventListener("abort", () => clearInterval(timer), { once: true });
   }
   app.route("/v1/projects", createProjectRoutes(async (_request, c) => {
     const access = requestScope(c);

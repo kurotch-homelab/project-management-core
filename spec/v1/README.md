@@ -145,3 +145,7 @@ sh spec/v1/verify.sh
 ```
 
 初回の依存取得には npm レジストリまたはキャッシュを使う。スクリプトは一時ディレクトリで公開の検証用依存を準備し、OpenAPI と外部 JSON Schema から TypeScript 型を生成する。クライアントの読み取り、契約更新の型、公開 JSON 応答のリテラルを strict モードで検査し、Ajv で正常例と不正例を検証する。期待値は元の記録から再計算する。API・DB・外部拡張の起動は不要。
+
+## 端末が書く報告書の下書き
+
+下書きの作成で `method` に `ai` を指定すると、本人の端末が文章を作る。省略時は `bullets`（箇条書き）。端末で作る依頼だけ、履歴に `generation` が付く。[形式](report-generation.schema.json)、[履歴の例](examples/reports/generation.json)、[元の素材](examples/reports/evidence.json)、[設定](examples/reports/settings.json)。`reason` は失敗または待ち直しの理由で、知らない値は「作れなかった」として扱う。素材の本文を返すのは、本人セッションの `materials` だけ。

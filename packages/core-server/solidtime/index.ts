@@ -212,7 +212,7 @@ export async function openSolidtimeRead(connection: SolidtimeConnection) {
 }
 
 /**
- * Completed, billable work entries with their own description, for report material only.
+ * Completed, billable work entries with their own description, for report material only, and the intervals of all of them.
  * The summary readers never decode descriptions. Callers scope rows by client afterwards.
  */
 export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
@@ -224,9 +224,9 @@ export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
     requireResponse(description === null || !description.includes(connection.token));
     return { ...work, description };
   });
-  const materials = rows.filter(row => row.kind === "work" && row.billable === true && row.projectId !== null &&
-    row.end !== null && row.start < row.end && typeof row.description === "string" && row.description.trim() !== "");
-  return { ...identity, materials: materials.map(({ projectId, start, end, description }) =>
+  const work = rows.filter(row => row.kind === "work" && row.billable === true && row.projectId !== null && row.end !== null && row.start < row.end);
+  const materials = work.filter(row => typeof row.description === "string" && row.description.trim() !== "");
+  return { ...identity, work: work.map(({ projectId, start, end }) => ({ projectId: projectId!, start, end: end! })), materials: materials.map(({ projectId, start, end, description }) =>
     ({ projectId: projectId!, start, end: end!, text: description! })) };
 }
 

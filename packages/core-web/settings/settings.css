@@ -3,6 +3,9 @@
 .report-job > :last-child:not(:first-child) { margin-inline-start: auto; }
 .report-jobs { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .report-jobs > li + li { padding-block-start: 12px; border-block-start: 1px solid #8c8c94; }
+.report-unused { margin: 4px 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+.report-evidence { display: grid; gap: 12px; max-block-size: 480px; margin: 0; padding-inline-start: 24px; overflow: auto; overflow-wrap: anywhere; }
+.report-evidence p { margin: 4px 0 0; white-space: pre-wrap; }
 .device-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; overflow-wrap: anywhere; }
 .device-page > [role="status"]:empty { display: none; }
 .device-page p, .device-steps, .device-facts { margin: 0; }

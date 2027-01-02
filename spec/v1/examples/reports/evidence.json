@@ -1,0 +1,23 @@
+{
+  "total": 2,
+  "materials": [
+    {
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "workspace": "sample-app",
+      "projectId": "sample-project",
+      "day": "2025-12-01",
+      "at": "2025-12-01T01:00:00.000Z",
+      "kind": "request",
+      "text": "設計を確認してください"
+    },
+    {
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "workspace": "sample-app",
+      "projectId": "sample-project",
+      "day": "2025-12-01",
+      "at": null,
+      "kind": null,
+      "text": null
+    }
+  ]
+}

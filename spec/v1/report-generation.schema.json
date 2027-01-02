@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Provider": {
+      "type": "string",
+      "enum": [
+        "claude",
+        "codex"
+      ]
+    },
+    "Sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "materials",
+        "entries",
+        "reports",
+        "omitted",
+        "workspaces",
+        "unused"
+      ],
+      "properties": {
+        "materials": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unused": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "workspace",
+              "reason",
+              "count"
+            ],
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "unassigned",
+                  "excluded",
+                  "unconfirmed"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "Generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "progress",
+        "reason",
+        "provider",
+        "device",
+        "steps",
+        "sources"
+      ],
+      "properties": {
+        "origin": {
+          "enum": [
+            "owner",
+            "auto"
+          ]
+        },
+        "progress": {
+          "enum": [
+            "waiting",
+            "preparing",
+            "generating",
+            "checking",
+            null
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provider"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sources": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sources"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "cancel",
+            "bullets"
+          ]
+        }
+      }
+    },
+    "Evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "materials"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "materials": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "workspace",
+              "projectId",
+              "day",
+              "at",
+              "kind",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "day": {
+                "$ref": "./common.schema.json#/$defs/Date"
+              },
+              "at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "request",
+                  "reply",
+                  "commit",
+                  null
+                ]
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "Settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "automatic",
+        "provider",
+        "devices"
+      ],
+      "properties": {
+        "automatic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "version"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        },
+        "provider": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "preferred",
+            "version"
+          ],
+          "properties": {
+            "preferred": {
+              "$ref": "#/$defs/Provider"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "number",
+              "name",
+              "providers",
+              "active"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Provider"
+                }
+              },
+              "active": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "AutomaticUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "version"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "ProviderUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preferred",
+        "version"
+      ],
+      "properties": {
+        "preferred": {
+          "$ref": "#/$defs/Provider"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "Workspaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspaces"
+      ],
+      "properties": {
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "workspace",
+              "count",
+              "firstAt",
+              "latestAt"
+            ],
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "firstAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "latestAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      }
+    },
+    "Deletion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspace"
+      ],
+      "properties": {
+        "workspace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "Deleted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deleted"
+      ],
+      "properties": {
+        "deleted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

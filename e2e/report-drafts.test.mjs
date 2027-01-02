@@ -1,5 +1,6 @@
 import "./report-review.mjs";
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { assertChosen, chooseOption, headingFocused, openPage } from "../tests/controls.mjs";
 import { projectFixture } from "../tests/owner-project-fixture.mjs";
@@ -22,12 +23,12 @@ async function openDrafts(page) {
 }
 
 async function committedDailyJob(pool, id) {
-  const db = await pool.connect();
-  try {
-    await db.query("SET statement_timeout='10s'");
-    const { rows: [job] } = await db.query("SELECT state,client_id,period FROM report_jobs WHERE id=$1 FOR UPDATE", [id]);
-    assert.deepEqual(job, { state: "completed", client_id: clientId, period: day });
-  } finally { db.release(true); }
+  let job;
+  for (let n = 0; n < 200 && job?.state !== "completed"; n++) {
+    ({ rows: [job] } = await pool.query("SELECT state,client_id,period FROM report_jobs WHERE id=$1", [id]));
+    if (job.state !== "completed") await delay(50);
+  }
+  assert.deepEqual(job, { state: "completed", client_id: clientId, period: day });
 }
 
 test("the server saves an original after the requesting browser closes", { timeout: 60_000 }, async t => {
@@ -81,7 +82,7 @@ test("the server saves an original after the requesting browser closes", { timeo
     assert.deepEqual(rows, [{ state: "pending", originals: 0 }]);
   } finally { release.resolve(); }
 
-  // The generator held the job lock. Wait for its commit before taking a fresh snapshot of the original.
+  // The server finishes on its own. Wait for its commit before reading the original.
   await committedDailyJob(pool, id);
   const { rows: originals } = await pool.query(
     "SELECT version,body,included,excluded FROM report_originals WHERE job_id=$1 AND client_id=$2 AND period=$3",
