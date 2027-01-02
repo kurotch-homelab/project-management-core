@@ -57,12 +57,37 @@ for (const name of ["password","トークン","APIキー"]) {
     example(before+name+"</b>: demo-739", before+name+"</b>: "+mark);
     example(before+name+" が Done",before+name+" が Done");
   }
-  example(name+": string = 'demo-739'",name+": string = '"+mark+"'");
+  example(name+": string = 'demo-739'",name+": "+mark+" = '"+mark+"'");
 }
 example("12: -----BEGIN PRIVATE KEY-----\n| sample | 0123456789 |\n+ -----END PRIVATE KEY-----\n結論","12: "+mark+"\n結論");
 example("秘密鍵 -----BEGIN PRIVATE KEY----- の行を API で検査","秘密鍵 "+mark+" の行を API で検査");
+for (const name of ["passwords","API_KEYS","clientSecrets","passphrases","SMTP_PASS"]) {
+  for (const left of [""," ","\t"]) for (const right of [""," ","\t"]) {
+    const lhs=name+": str"+left+"="+right;
+    example(lhs+'"sample-42"',name+": "+mark+left+"="+right+'"'+mark+'"');
+  }
+}
+example('<token id="1" password="sample-42">sample-43</token>','<token id="1" password="'+mark+'">'+mark+'</token>');
+for(const end of [" を起動して ","後に","。","！"," ; "," | "," & ",", ",". "])
+  example("mysql"+end+"mkdir -p src/app");
+const beginKey="-----BEGIN PRIVATE KEY-----", endKey="-----END PRIVATE KEY-----";
+for(let i=0;i<480;i++) {
+  const japanese=()=>word("前後項目完了未検証",4);
+  const a=japanese(), b=japanese(), c=japanese(), body="Example42".repeat(7);
+  const one=beginKey+"\n"+body+"\n"+endKey;
+  example(a+endKey+b+one+one+c,a+endKey+b+mark+mark+c);
+  example(a+beginKey+"\n"+["資料：","key.pem:17:","| 値 | ","日本語"][i%4]+body+"\n"+c,a+mark+"\n"+c);
+}
 const actual=device("--redact-fixtures",inputs);
-for(const [i,result] of actual.entries()) assert.equal(result,expected[i],inputs[i]);
+for(const [i,result] of actual.entries()) {
+  assert.equal(result,expected[i],inputs[i]);
+  // Generated masks have Japanese letters of their own. All other Japanese
+  // characters must appear in the input in their original order.
+  let at=0;
+  for(const ch of result.replaceAll(mark,"").replaceAll("作業場所","").match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu)??[]) {
+    const next=inputs[i].indexOf(ch,at); assert.ok(next>=at,inputs[i]); at=next+1;
+  }
+}
 const historic=device("--redact-fixtures",reviewed.map(r=>r[1]));
 for(const [i,[policy,input,,result]] of reviewed.entries()) {
   if(policy==="keep") assert.equal(historic[i],input,input);

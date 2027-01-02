@@ -626,8 +626,8 @@
   [
     "shape",
     "const password: string = \"SYNTHETIC1\"",
-    "型名を残し、代入された値を伏せる。",
-    "const password: string = \"[伏せ字]\""
+    "型名とパディング付きの値を区別できないので両方を伏せる。",
+    "const password: [伏せ字] = \"[伏せ字]\""
   ],
   [
     "hide",
@@ -820,14 +820,14 @@
   [
     "shape",
     "let password: String = \"SYNTHETIC1\"",
-    "型名を残し、代入された値を伏せる。",
-    "let password: String = \"[伏せ字]\""
+    "型名とパディング付きの値を区別できないので両方を伏せる。",
+    "let password: [伏せ字] = \"[伏せ字]\""
   ],
   [
     "shape",
     "password: str = \"SYNTHETIC1\"",
-    "型名を残し、代入された値を伏せる。",
-    "password: str = \"[伏せ字]\""
+    "型名とパディング付きの値を区別できないので両方を伏せる。",
+    "password: [伏せ字] = \"[伏せ字]\""
   ],
   [
     "shape",
@@ -844,14 +844,14 @@
   [
     "shape",
     "password?: string = \"SYNTHETIC1\"",
-    "型名を残し、代入された値を伏せる。",
-    "password?: string = \"[伏せ字]\""
+    "型名とパディング付きの値を区別できないので両方を伏せる。",
+    "password?: [伏せ字] = \"[伏せ字]\""
   ],
   [
     "shape",
     "private password: string = 'SYNTHETIC1';",
-    "型名を残し、代入された値を伏せる。",
-    "private password: string = '[伏せ字]';"
+    "型名とパディング付きの値を区別できないので両方を伏せる。",
+    "private password: [伏せ字] = '[伏せ字]';"
   ],
   [
     "hide",

@@ -135,3 +135,31 @@ test("safe source spelling is preserved around report markup", () => {
     assert.equal(extractReport("<REPORT>" + a + "\n\n<!-- example -->\n\n" + b + "</REPORT>", 500), a + "\n\n&lt;!-- example -->\n\n" + b);
   }
 });
+
+test("report edits cover the source ranges in both CommonMark and GFM", () => {
+  const save = (s: string) => extractReport("<REPORT>"+s+"</REPORT>",100_000);
+  const table = "| A | B | C |\n|---|---|---|\n";
+  const check = "- [x] ~~保留~~  www.example.test";
+  for (let i=0;i<100;i++) {
+    const cell = "値"+i;
+    const safe = check+"\n\n"+table+"| `<span>` | "+cell+" | 完了 |";
+    assert.equal(save(safe),safe);
+    const split = check+"\n\n"+table+"| `a | <span>"+cell+"</span> | b` |";
+    assert.equal(save(split),split.replaceAll("<","&lt;"));
+  }
+});
+
+test("incomplete inline constructs and block openers stay within the report processing budget", () => {
+  const markers = ["<!--","<?","<!A ","<![CDATA[","<tag ","</tag ","<a b=\"","<x:","[", "![", "](", "[a](", "[a][b] ", "[a]: ", "`", "```\n","~~~\n","~","**","_","&amp","&#", "\\", "> ", "- ", "| x |\n"];
+  for (const marker of markers) {
+    const measure = (size: number) => {
+      const body = "報告 "+marker.repeat(Math.ceil(size/marker.length));
+      const start=performance.now();
+      assert.notEqual(extractReport("<REPORT>"+body+"</REPORT>",100_000),null);
+      return performance.now()-start;
+    };
+    measure(100);
+    const small=measure(4000),large=measure(12000);
+    assert.ok(large<small*5+750,marker+" "+Math.round(small)+" / "+Math.round(large)+" ms");
+  }
+});
