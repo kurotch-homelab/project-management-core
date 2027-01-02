@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { extensionScopeKey } from "../extensions/registry.ts";
-import { scopeColumns, scopeValues, type OwnerScope } from "./scope.ts";
+import { lockCandidates, scopeColumns, scopeKey, scopeValues, type OwnerScope } from "./scope.ts";
+import { transaction } from "./transaction.ts";
 
 export interface WorkspaceAssignment {
   workspace: string;
@@ -55,10 +56,14 @@ export async function listWorkspaces(pool: Pool, scope: OwnerScope): Promise<Wor
 /** Saves a choice made on the given version. Undefined when it has changed since. */
 export async function saveWorkspaceAssignment(pool: Pool, scope: OwnerScope, input: WorkspaceAssignment): Promise<WorkspaceAssignment | undefined> {
   const values = [...scopeValues(scope), input.workspace, input.projectId, input.excluded];
-  const { rowCount } = input.version === 0
-    ? await pool.query(`INSERT INTO public.workspace_assignments (${scopeColumns}, workspace, project_id, excluded, version)
+  return transaction(pool, async db => {
+    // A registration which has checked the candidate is reserved before the choice changes.
+    await lockCandidates(db, scopeKey(scope));
+    const { rowCount } = input.version === 0
+      ? await db.query(`INSERT INTO public.workspace_assignments (${scopeColumns}, workspace, project_id, excluded, version)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1) ON CONFLICT DO NOTHING`, values)
-    : await pool.query(`UPDATE public.workspace_assignments SET project_id = $8, excluded = $9, version = version + 1
+      : await db.query(`UPDATE public.workspace_assignments SET project_id = $8, excluded = $9, version = version + 1
         WHERE ${owned} AND workspace = $7 AND version = $10`, [...values, input.version]);
-  return rowCount ? { ...input, version: input.version + 1 } : undefined;
+    return rowCount ? { ...input, version: input.version + 1 } : undefined;
+  });
 }

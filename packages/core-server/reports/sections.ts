@@ -16,7 +16,11 @@ export interface FinishContext {
   context: ReportPromptContext;
   /** The project of P1, P2 and so on. */
   order: string[];
+  /** In the order of `context.reports`, which is kept without the texts. Versions never change, so they can be read again. */
+  versions: ReportVersion[];
 }
+
+export interface ReportVersion { date: string; version: number; revision: number }
 
 /**
  * Splits at the lines that name a project. Null if a number is unknown or repeated, if one is hidden inside a line,

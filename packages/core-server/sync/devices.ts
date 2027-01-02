@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
-import { scopeColumns, scopeValues, type OwnerScope } from "./scope.ts";
+import { lockCandidates, scopeColumns, scopeKey, scopeValues, type OwnerScope } from "./scope.ts";
+import { transaction } from "./transaction.ts";
 import type { Platform } from "./pairing.ts";
 
 export interface Device {
@@ -68,7 +69,10 @@ export async function renameDevice(pool: Pool, scope: OwnerScope, deviceId: stri
 
 /** Waits for a batch being saved, then refuses every later one. Repeating it keeps the first time. */
 export async function revokeDevice(pool: Pool, scope: OwnerScope, deviceId: string) {
-  const { rowCount } = await pool.query(`UPDATE public.sync_devices SET revoked_at = coalesce(revoked_at, clock_timestamp())
-    WHERE ${owned} AND device_id = $7`, [...scopeValues(scope), deviceId]);
-  return rowCount === 1;
+  return await transaction(pool, async db => {
+    await lockCandidates(db, scopeKey(scope));
+    const { rowCount } = await db.query(`UPDATE public.sync_devices SET revoked_at = coalesce(revoked_at, clock_timestamp())
+      WHERE ${owned} AND device_id = $7`, [...scopeValues(scope), deviceId]);
+    return rowCount === 1;
+  }) ?? false;
 }

@@ -1,5 +1,5 @@
 import { Temporal } from "@js-temporal/polyfill";
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { ExtensionScope } from "../extensions/registry.ts";
 import { indexMemberships, type ProjectMembership } from "../projects/membership.ts";
 import { readWorkspaceAssignments } from "../sync/workspaces.ts";
@@ -9,7 +9,7 @@ import { generalInstructions, limits, promptDigest, reportPrompt, summaryPrompt,
 import { clip, plain, redact } from "./redact.ts";
 import { basisHolds, clientSeconds, emptyBasis, routeMaterials, type Assignments, type Basis, type MaterialRow,
   type Memberships, type RoutedMaterial, type Unused } from "./routing.ts";
-import type { FinishContext } from "./sections.ts";
+import type { FinishContext, ReportVersion } from "./sections.ts";
 import { chunks, fit, materialPieces } from "./selection.ts";
 
 /** What the owner sees about the materials of a draft. */
@@ -33,6 +33,8 @@ export interface PlanInput {
   timeZone: string;
   reports: ReportConfiguration;
   memberships: readonly ProjectMembership[];
+  /** The daily reports chosen when this monthly report was first planned. */
+  versions?: readonly ReportVersion[] | null;
   /** Rows of the trusted material source, and completed billable intervals. */
   rows: readonly unknown[];
   work: readonly { projectId: string; start: string; end: string }[];
@@ -42,6 +44,8 @@ export type Plan = { kind: "empty"; sources: ReportSources } | {
   kind: "text"; final: boolean; step: string; prompt: string; digest: string; maxOutput: number; basis: Basis; sources: ReportSources;
   /** Present when the extension finishes the text. */
   finish?: FinishContext;
+  /** Kept with the job, so every later text reads the same daily reports. */
+  versions: readonly ReportVersion[];
 };
 
 const jobKey = "scope=$1 AND client_id=$2 AND extension_id=$3";
@@ -63,12 +67,12 @@ export async function routedMaterials(db: PoolClient, scope: string, clientId: s
   return routeMaterials(rows, clientId, timeZone, assignments, memberships);
 }
 
-interface SavedReport { period: string; body: string; approved: boolean; basis: Basis | null }
+interface SavedReport { period: string; version: number; revision: number; body: string; approved: boolean; basis: Basis | null }
 
 /** One text per period: the newest approved one, else the newest. */
 async function savedReports(db: PoolClient, target: ReportTarget, periods: string, values: unknown[]): Promise<SavedReport[]> {
-  const { rows } = await db.query<{ period: string; version: number; revision: number | null; body: string; approved: boolean; basis: Basis | null }>(`
-    SELECT o.period, o.version, r.revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis
+  const { rows } = await db.query<{ period: string; version: number; revision: number; body: string; approved: boolean; basis: Basis | null }>(`
+    SELECT o.period, o.version, coalesce(r.revision, 1) AS revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis
     FROM public.report_originals o
     JOIN public.report_jobs j ON (j.scope,j.client_id,j.extension_id,j.id) = (o.scope,o.client_id,o.extension_id,o.job_id)
     LEFT JOIN public.report_revisions r ON (r.scope,r.client_id,r.extension_id,r.period,r.original_version)
@@ -80,9 +84,24 @@ async function savedReports(db: PoolClient, target: ReportTarget, periods: strin
   return [...byPeriod.values()];
 }
 
+/** Exactly these versions. The first revision is the original, also while it has no row of its own. */
+export async function reportVersions(db: Pool | PoolClient, target: ReportTarget, versions: readonly ReportVersion[]): Promise<SavedReport[]> {
+  const { rows } = await db.query<SavedReport>(`
+    SELECT o.period, o.version, pin.revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis
+    FROM unnest($4::text[], $5::integer[], $6::integer[]) AS pin(period, version, revision)
+    JOIN public.report_originals o USING (period, version)
+    JOIN public.report_jobs j ON (j.scope,j.client_id,j.extension_id,j.id) = (o.scope,o.client_id,o.extension_id,o.job_id)
+    LEFT JOIN public.report_revisions r ON (r.scope,r.client_id,r.extension_id,r.period,r.original_version,r.revision)
+      = (o.scope,o.client_id,o.extension_id,o.period,o.version,pin.revision)
+    WHERE o.scope=$1 AND o.client_id=$2 AND o.extension_id=$3 AND (r.revision IS NOT NULL OR pin.revision=1) ORDER BY o.period`,
+  [...params(target), versions.map(row => row.date), versions.map(row => row.version), versions.map(row => row.revision)]);
+  return rows;
+}
+
 /** Daily reports of a month that can stand in for its materials. One whose materials have moved to another client cannot. */
-export async function usableReports(db: PoolClient, target: ReportTarget, month: string, assignments: Assignments, memberships: Memberships) {
-  const saved = await savedReports(db, target, `SELECT period FROM public.report_originals WHERE ${jobKey}
+export async function usableReports(db: PoolClient, target: ReportTarget, month: string, assignments: Assignments, memberships: Memberships,
+  versions?: readonly ReportVersion[] | null) {
+  const saved = versions ? await reportVersions(db, target, versions) : await savedReports(db, target, `SELECT period FROM public.report_originals WHERE ${jobKey}
     AND length(period)=10 AND left(period,7)=$4`, [month]);
   return saved.filter(report => !report.basis || basisHolds(report.basis, target.clientId, assignments, memberships));
 }
@@ -105,7 +124,9 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     for (let day = start; Temporal.PlainDate.compare(day, last) < 0;) days.push((day = day.add({ days: 1 })).toString());
     return { projectId: row.projectId, text: clip(redact(plain(row.text), "（パス）"), 4000), days };
   });
-  const daily = new Map((monthly ? await usableReports(db, target, period, assignments, memberships) : []).map(report => [report.period, report]));
+  const daily = new Map((monthly ? await usableReports(db, target, period, assignments, memberships, input.versions) : []).map(report => [report.period, report]));
+  const chosen = [...daily.values()].map(({ period: date, version, revision }) => ({ date, version, revision }));
+  const versions = input.versions ?? chosen;
 
   const used = routed.used.filter(row => !daily.has(row.day));
   const entries = described.filter(row => !daily.has(row.days[0]));
@@ -135,7 +156,7 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   const label = (id: string) => order ? `P${order.indexOf(id) + 1} ${projectName(id)}` : projectName(id);
 
   async function write(step: string, prompt: string, final: boolean, maxOutput: number): Promise<Plan & { kind: "text" }> {
-    return { kind: "text", final, step, prompt, digest: promptDigest(prompt), maxOutput, basis, sources };
+    return { kind: "text", final, step, prompt, digest: promptDigest(prompt), maxOutput, basis, sources, versions };
   }
   /** The text that answers the prompt, or the step that has to write it first. */
   async function summary(step: string, title: string, text: string): Promise<string | Plan> {
@@ -207,9 +228,11 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     .filter(report => report.approved && (!report.basis || basisHolds(report.basis, clientId, assignments, memberships)));
   const samples = approved.reverse().slice(0, monthly ? 1 : 3).map(report => clip(report.body, limits.sample));
   const context: ReportPromptContext = { clientId, clientName, period, kind: monthly ? "monthly" : "daily", projects, samples,
+    reports: [...daily.values()].map(({ period: date, body, approved }) => ({ date, body, approved })),
     instructions: generalInstructions(monthly ? "monthly" : "daily", !!order) };
   const prompt = await reportPrompt(context, text, sources.omitted, reports.prompt, order);
-  return { ...await write(period, prompt, true, monthly ? limits.monthlyOutput : limits.dailyOutput), ...(order && { finish: { context, order } }) };
+  return { ...await write(period, prompt, true, monthly ? limits.monthlyOutput : limits.dailyOutput), ...(order && { finish: { order, versions: chosen,
+    context: { ...context, reports: context.reports.map(report => ({ ...report, body: "" })) } } }) };
 }
 
 /** Whether a text made from this basis may still be used for the client. Deleted materials count as gone. */

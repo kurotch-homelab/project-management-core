@@ -1,3 +1,5 @@
+import { Temporal } from "@js-temporal/polyfill";
+
 interface Interval {
   start: string;
   end: string;
@@ -123,7 +125,14 @@ export interface Candidate extends Interval {
   open: boolean;
 }
 
-const bridgeSeconds = 30 * 60;
+interface CandidateContext {
+  memberId: string;
+  asOf: string;
+  timeZone: string;
+}
+
+/** Pauses up to this length are bridged. A day's result needs the activity this far around it, and no more. */
+export const bridgeSeconds = 30 * 60;
 const leadSeconds = 2 * 60;
 const minimumSeconds = 60;
 const firstSecond = Date.parse("0000-01-01T00:00:00Z") / 1000;
@@ -223,66 +232,123 @@ function shareOut(unregistered: number, groups: { weight: number; registered: nu
   }
 }
 
-function workspaceCandidates(context: { memberId: string; asOf: string }, activity: DeviceActivity,
-  entries: readonly RegisteredEntry[]): Candidate[] {
+interface Piece { group: Group; start: number; end: number }
+interface Block { start: number; end: number; pieces: Piece[] }
+
+/** Overlapping pieces of different groups form one block. Touching ones stay apart. */
+function blocksOf(pieces: Piece[]): Block[] {
+  pieces.sort((a, b) => a.start - b.start || (a.group.key < b.group.key ? -1 : 1));
+  const blocks: Block[] = [];
+  for (const piece of pieces) {
+    const last = blocks.at(-1);
+    if (last && piece.start < last.end) {
+      last.end = Math.max(last.end, piece.end);
+      last.pieces.push(piece);
+    } else blocks.push({ start: piece.start, end: piece.end, pieces: [piece] });
+  }
+  return blocks;
+}
+
+function dayStarts(timeZone: string) {
+  const known = new Map<string, number>();
+  function startOf(day: Temporal.PlainDate) {
+    const key = day.toString();
+    const start = known.get(key) ?? day.toZonedDateTime(timeZone).epochMilliseconds / 1000;
+    known.set(key, start);
+    return start;
+  }
+  const dayOf = (second: number) => Temporal.Instant.fromEpochMilliseconds(second * 1000).toZonedDateTimeISO(timeZone).toPlainDate();
+  return {
+    isStart: (second: number) => startOf(dayOf(second)) === second,
+    split([from, until]: Span): Span[] {
+      const result: Span[] = [];
+      let start = from, day = dayOf(from);
+      for (;;) {
+        day = day.add({ days: 1 });
+        const end = Math.min(until, startOf(day));
+        if (start < end) result.push([start, end]);
+        if (end === until) return result;
+        start = end;
+      }
+    },
+  };
+}
+
+function workspaceCandidates(context: CandidateContext, activity: DeviceActivity, entries: readonly RegisteredEntry[]): Candidate[] {
   const asOf = epochSecond(context.asOf);
   const groups = groupActivity(asOf, activity.workspaceIntervals ?? [], activity.workspaces ?? []);
+  if (!groups.length) return [];
   const registered: Span[] = [];
-  const ownWork = new Map<string, Span[]>();
+  const withoutWork: Span[] = [];
+  const work = new Map<string, Span[]>();
   for (const entry of entries) {
     if (entry.memberId !== context.memberId) continue;
     const span: Span = [epochSecond(entry.start), Math.min(asOf, entry.end === null ? asOf : epochSecond(entry.end))];
     if (span[0] >= span[1]) continue;
     registered.push(span);
-    if (entry.kind === "work" && entry.projectId !== null) {
-      ownWork.set(entry.projectId, [...ownWork.get(entry.projectId) ?? [], span]);
-    }
+    if (entry.kind !== "work" || entry.projectId === null) withoutWork.push(span);
+    else if (work.has(entry.projectId)) work.get(entry.projectId)!.push(span);
+    else work.set(entry.projectId, [span]);
   }
   const taken = union(registered);
-  for (const [projectId, spans] of ownWork) ownWork.set(projectId, union(spans));
+  const other = union(withoutWork);
+  for (const [projectId, spans] of work) work.set(projectId, union(spans));
 
-  // Overlapping spans of different groups form one block. Touching ones stay apart.
-  const spans = groups.flatMap(group => union(group.activity.map(([start, end]) => [start, end]), bridgeSeconds)
-    .map(([start, end]) => ({ group, start: Math.max(firstSecond, start - leadSeconds), end })));
-  spans.sort((a, b) => a.start - b.start || (a.group.key < b.group.key ? -1 : 1));
-  const blocks: { start: number; end: number; groups: Set<Group> }[] = [];
-  for (const { group, start, end } of spans) {
-    const last = blocks.at(-1);
-    if (last && start < last.end) {
-      last.end = Math.max(last.end, end);
-      last.groups.add(group);
-    } else blocks.push({ start, end, groups: new Set([group]) });
-  }
+  // Bridging and the lead are decided first. Cutting at local midnight then makes each day independent of the
+  // activity of other days, however long the activity goes on, so the range of a read cannot change a result.
+  const days = dayStarts(context.timeZone);
+  const pieces = groups.flatMap(group => union(group.activity.map(([start, end]) => [start, end]), bridgeSeconds)
+    .flatMap(([start, end]) => days.split([Math.max(firstSecond, start - leadSeconds), end]))
+    .map(([start, end]) => ({ group, start, end })));
 
   const instant = (second: number) => new Date(second * 1000).toISOString().replace(".000Z", "Z");
+  const seen = ({ workspaces }: Group, range: Span) =>
+    [...workspaces].filter(([, active]) => within(active, range).length).map(([name]) => name).sort();
   const candidates: Candidate[] = [];
-  for (const block of blocks) {
-    const bounds: Span = [block.start, block.end];
-    const free = outside(taken, bounds);
-    const unregistered = total(free);
-    if (!unregistered) continue;
-    const members = [...block.groups];
-    const allocated = members.length > 1;
-    const shares = allocated ? shareOut(unregistered, members.map(group => ({
-      weight: total(within(group.activity, bounds)),
-      registered: group.projectId === null ? 0 : total(within(ownWork.get(group.projectId) ?? [], bounds)),
-    }))) : [unregistered];
-    const seen = ({ workspaces }: Group, range: Span) =>
-      [...workspaces].filter(([, active]) => within(active, range).length).map(([name]) => name).sort();
-    let piece = 0, position = free[0][0];
-    members.forEach((group, index) => {
-      for (let left = shares[index]; left > 0;) {
-        if (position === free[piece][1]) position = free[++piece][0];
-        const start = position, end = Math.min(free[piece][1], start + left);
-        position = end;
-        left -= end - start;
-        if (end - start < minimumSeconds) continue;
-        const active = allocated ? [] : seen(group, [start, end]);
-        candidates.push({ start: instant(start), end: instant(end), seconds: end - start,
-          workspaces: active.length ? active : seen(group, bounds), projectId: group.projectId, allocated,
-          open: asOf - end <= bridgeSeconds && asOf - block.end <= bridgeSeconds && (allocated || end === block.end) });
-      }
-    });
+  for (const whole of blocksOf(pieces)) {
+    const range: Span = [whole.start, whole.end];
+    const projects = new Set(whole.pieces.map(piece => piece.group.projectId));
+    // Registrations of anything that takes no part in the block separate what lies before and after them.
+    const foreignIn = (span: Span) => [...within(other, span), ...[...work].flatMap(([id, spans]) => projects.has(id) ? [] : within(spans, span))];
+    const foreign = union(foreignIn(range));
+    const parts = foreign.length ? blocksOf(whole.pieces.flatMap(({ group, start, end }) =>
+      outside(foreign, [start, end]).map(([start, end]) => ({ group, start, end })))) : [whole];
+    for (const block of parts) {
+      const bounds: Span = [block.start, block.end];
+      const free = outside(taken, bounds);
+      const unregistered = total(free);
+      if (!unregistered) continue;
+      const members = [...new Set(block.pieces.map(piece => piece.group))];
+      const allocated = members.length > 1;
+      const weights = members.map(group => total(within(group.activity, bounds)));
+      // A part can consist of bridged time only. Its groups share by what they cover.
+      const observed = weights.some(seconds => seconds > 0);
+      const sharing = members.map((group, index) => ({ group,
+        weight: observed ? weights[index] : block.pieces.reduce((sum, piece) => piece.group === group ? sum + piece.end - piece.start : sum, 0),
+        registered: group.projectId === null ? 0 : total(within(work.get(group.projectId) ?? [], bounds)),
+      })).filter(({ weight }) => weight > 0);
+      const shares = shareOut(unregistered, sharing);
+      // Whatever follows a midnight or a registration cannot move this end. In a shared block the registrations
+      // of its own projects are part of the calculation, and do not fix it.
+      const next: Span = [block.end, block.end + 1];
+      const fixed = days.isStart(block.end) || (allocated ? foreignIn(next) : within(taken, next)).length > 0;
+      let index = 0, position = free[0][0];
+      sharing.forEach(({ group }, member) => {
+        for (let left = shares[member]; left > 0;) {
+          if (position === free[index][1]) position = free[++index][0];
+          const start = position, end = Math.min(free[index][1], start + left);
+          position = end;
+          left -= end - start;
+          if (end - start < minimumSeconds) continue;
+          const names = [...allocated ? [] : [[start, end] as const], bounds,
+            // Bridged time alone. The activity on either side is at most one bridge away.
+            [block.start - bridgeSeconds - 1, block.end + bridgeSeconds + 1] as const].map(span => seen(group, span)).find(list => list.length);
+          candidates.push({ start: instant(start), end: instant(end), seconds: end - start,
+            workspaces: names ?? [], projectId: group.projectId, allocated,
+            open: !fixed && asOf - end <= bridgeSeconds && asOf - block.end <= bridgeSeconds && (allocated || end === block.end) });
+        }
+      });
+    }
   }
   return candidates;
 }
@@ -291,7 +357,7 @@ function workspaceCandidates(context: { memberId: string; asOf: string }, activi
  * Disjoint candidates from samples with and without a workspace, in order of time. Where both cover the same time,
  * the one with the workspace remains. Without any workspace this equals `findUnregisteredTime`.
  */
-export function findCandidates(context: { memberId: string; asOf: string }, activity: DeviceActivity,
+export function findCandidates(context: CandidateContext, activity: DeviceActivity,
   entries: readonly RegisteredEntry[]): Candidate[] {
   const candidates = workspaceCandidates(context, activity, entries);
   const covered = candidates.map(({ start, end }) => ({ memberId: context.memberId, start, end }));

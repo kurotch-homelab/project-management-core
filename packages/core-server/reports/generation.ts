@@ -6,13 +6,13 @@ import { lockAuthorizedDevice, sha256, type AuthorizedDevice } from "../sync/aut
 import { transaction } from "../sync/transaction.ts";
 import { deviceOwner } from "./material-store.ts";
 import { reportMonths, type ReportConfiguration } from "./materials.ts";
-import { basisCurrent, planNext, type Plan, type ReportSources } from "./plan.ts";
+import { basisCurrent, planNext, reportVersions, type Plan, type ReportSources } from "./plan.ts";
 import { completeJob, discardRuns, jobKey, lockPeriod, lockSetting, refused, targetParams, workerFree, workerLease,
   type ReportProvider, type ReportTarget } from "./postgres.ts";
 import { extractReport } from "./redact.ts";
 import type { Basis } from "./routing.ts";
 import type { ReportSession } from "./routes.ts";
-import { finishReport, splitSections, type FinishContext } from "./sections.ts";
+import { finishReport, splitSections, type FinishContext, type ReportVersion } from "./sections.ts";
 
 export type RunError = "notInstalled" | "notSignedIn" | "limitReached" | "timeout" | "failed";
 export type RunResult = { text: string } | { error: RunError };
@@ -157,7 +157,8 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     try {
       await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
       const names = new Map(session.projects.map(project => [project.id, project.name]));
-      return await planNext(db, { target: job, scope: session.scope, clientName: session.clients.find(c => c.id === job.clientId)!.name,
+      const { rows: [{ versions }] } = await db.query<{ versions: ReportVersion[] | null }>(`SELECT report_versions AS versions FROM public.report_jobs WHERE ${jobKey}`, args(job));
+      return await planNext(db, { versions, target: job, scope: session.scope, clientName: session.clients.find(c => c.id === job.clientId)!.name,
         projectName: id => names.get(id) ?? "名前を確認できない案件", timeZone: session.timeZone, reports: provider.reports,
         memberships: await session.memberships(db), ...data });
     } finally {
@@ -183,8 +184,8 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       [jobId, job.scope, job.clientId, job.extensionId, job.id, device.deviceId, provider, next.step, next.digest, next.final,
         next.maxOutput, JSON.stringify(next.basis), JSON.stringify(next.sources), sha256(secret),
         next.finish ? JSON.stringify(next.finish) : null]);
-      await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,retry_at=NULL,reason=NULL,summary=$6 WHERE ${jobKey}`,
-        [...args(job), JSON.stringify(next.sources)]);
+      await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,retry_at=NULL,reason=NULL,summary=$6,
+          report_versions=coalesce(report_versions,$7) WHERE ${jobKey}`, [...args(job), JSON.stringify(next.sources), JSON.stringify(next.versions)]);
       return true;
     });
     return saved ? { jobId, lease: secret, provider, prompt: next.prompt, maxOutputChars: next.maxOutput } : null;
@@ -262,6 +263,11 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     [id, device.deviceId, sha256(secret)]);
     if (!found) return false;
     const job = jobOf(found);
+    if (found.context && "text" in value) {
+      const { context, versions } = found.context;
+      const bodies = new Map((await reportVersions(pool, job, versions)).map(row => [row.period, row.body]));
+      found.context = { ...found.context, context: { ...context, reports: context.reports.map(report => ({ ...report, body: bodies.get(report.date)! })) } };
+    }
     const written = "error" in value ? { body: null, error: value.error } : found.answered ? { body: null, error: null } : readText(found, value.text);
     let received = false;
     const accepted = await transaction(pool, async db => {

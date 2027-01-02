@@ -13,7 +13,7 @@ const entry = (projectId: string | null, start: number, end: number | null, chan
 const project = (workspace: string, projectId: string): WorkspaceChoice => ({ workspace, projectId, excluded: false });
 const find = (workspaceIntervals: ReturnType<typeof active>[], { entries = [], workspaces = [], intervals = [], asOf = 1439 }: {
   entries?: ReturnType<typeof entry>[]; workspaces?: WorkspaceChoice[]; intervals?: { start: string; end: string }[]; asOf?: number } = {}) =>
-  findCandidates({ memberId, asOf: at(asOf) }, { intervals, workspaceIntervals, workspaces }, entries);
+  findCandidates({ memberId, asOf: at(asOf), timeZone: "UTC" }, { intervals, workspaceIntervals, workspaces }, entries);
 const minutes = (rows: Candidate[]) => rows.map(row => [(Date.parse(row.start) / 1000 - origin) / 60, (Date.parse(row.end) / 1000 - origin) / 60]);
 const registered = ({ projectId, start, end }: Candidate) => ({ memberId, projectId, kind: "work", start, end });
 
@@ -71,7 +71,7 @@ test("registering one allocated candidate leaves the others unchanged, in either
     for (const [done, index] of order.entries()) {
       entries.push(registered(all[index]));
       const left = order.slice(done + 1).sort((x, y) => x - y).map(i => all[i]);
-      const now = findCandidates({ memberId, asOf: at(200) }, { intervals: [], workspaceIntervals: rows, workspaces }, entries);
+      const now = findCandidates({ memberId, asOf: at(200), timeZone: "UTC" }, { intervals: [], workspaceIntervals: rows, workspaces }, entries);
       assert.deepEqual(now, left);
     }
   }
@@ -87,7 +87,7 @@ test("time registered beyond a share reduces the others in proportion, and only 
   assert.deepEqual(seconds([entry("A", 165, 200)]), { A: 930, B: 930, C: 1860 });
   // Breaks, other projects and time without a project are only subtracted.
   for (const other of [entry("A", 27, 62, { kind: "break" }), entry("D", 27, 62), entry(null, 27, 62)]) {
-    assert.deepEqual(seconds([other]), { A: 405, B: 405, C: 810 });
+    assert.deepEqual(seconds([other]), { A: 540, B: 540, C: 540 });
   }
 });
 

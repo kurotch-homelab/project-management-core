@@ -16,3 +16,6 @@ ALTER TABLE public.report_generators ADD COLUMN first_at timestamptz NOT NULL DE
 
 -- What an extension needs to finish the text, while its run is going on. It can quote approved reports.
 ALTER TABLE public.report_runs ADD COLUMN context jsonb;
+
+-- The versions of the daily reports a monthly report is made from, chosen once for all of its texts.
+ALTER TABLE public.report_jobs ADD COLUMN report_versions jsonb;

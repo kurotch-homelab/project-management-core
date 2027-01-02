@@ -217,7 +217,7 @@ paths:
               examples:
                 sample: { externalValue: ./examples/registration/receipt.json }
         '400': { description: 確認内容が不正 }
-        '409': { description: 対象変更または重複 }
+        '409': { description: 区間、作業場所、提案の案件、時間の配分、所属のどれかが確認時から変わったか、重複がある。何も書き込まない }
         '413': { description: サイズ上限を超過 }
         '415': { description: JSON が必要 }
         '401': { $ref: '#/components/responses/Unauthorized' }

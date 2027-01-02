@@ -1,7 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
-import type { WorkspaceChoice, WorkspaceInterval } from "@project-management/domain/candidates";
+import { bridgeSeconds, type WorkspaceChoice, type WorkspaceInterval } from "@project-management/domain/candidates";
 import { summaryCalendar, summaryRange, type TimeContext } from "@project-management/domain/time";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { latestCaptureSql } from "./devices.ts";
 import { scopeColumns, scopeValues } from "./scope.ts";
 
@@ -16,7 +16,7 @@ export interface ScopedActivity {
   devices: DeviceStatus[];
   /** Version 1 samples inside the range. */
   intervals: { start: string; end: string }[];
-  /** Version 2 intervals of the range and a day around it, which bridging and sharing out can depend on. */
+  /** Version 2 intervals of the range and of the time around it which bridging can depend on. */
   workspaceIntervals?: WorkspaceInterval[];
   workspaces?: WorkspaceChoice[];
 }
@@ -29,17 +29,19 @@ interface DeviceRow {
 }
 
 const wire = (epochMilliseconds: number) => new Date(epochMilliseconds).toISOString().replace(".000Z", "Z");
-const hour = 60 * 60 * 1000;
+const day = 24 * 60 * 60 * 1000;
 
-export async function readScopedActivity(pool: Pool | null, owner: { issuer: string; subject: string; userId: string },
+export async function readScopedActivity(pool: Pool | PoolClient | null, owner: { issuer: string; subject: string; userId: string },
   context: TimeContext, range = summaryRange(summaryCalendar(context))): Promise<ScopedActivity> {
   if (!pool) return { status: "unconnected", devices: [], intervals: [] };
   const from = Temporal.PlainDate.from(range.startDate).toZonedDateTime(context.timeZone).toInstant();
   const until = Temporal.PlainDate.from(range.endDateExclusive).toZonedDateTime(context.timeZone).toInstant();
   const snapshot = Temporal.Instant.from(context.asOf).toString();
   const scope = scopeValues({ ...owner, connectionId: context.connectionId, organizationId: context.organizationId, memberId: context.memberId });
-  // An interval lasts up to a day, so one that reaches into the day before the range began up to two days before it.
-  const nearby = [wire(from.epochMilliseconds - 48 * hour), wire(until.epochMilliseconds + 24 * hour).replace(/^\+/, "~")];
+  // Every day is calculated by itself, so only a bridge can reach over the ends of the range.
+  // An interval lasts up to a day. One that ends within a bridge before the range began up to a day earlier.
+  const near = (bridgeSeconds + 1) * 1000;
+  const nearby = [wire(from.epochMilliseconds - near - day), wire(until.epochMilliseconds + near).replace(/^\+/, "~")];
   // One statement observes the same registration, contiguous receipt, events and choices throughout.
   // UTC second strings use the wire format, including years before PostgreSQL's AD era. No workspace has control characters.
   const { rows } = await pool.query<DeviceRow>(`

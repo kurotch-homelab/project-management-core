@@ -8,7 +8,7 @@ export interface ReportProject {
   days: readonly { date: string; seconds: number }[];
 }
 
-/** What an extension sees when it supplies the format of a report. The materials themselves are not part of it. */
+/** What an extension sees when it supplies the format of a report. Materials that devices sent are not part of it. */
 export interface ReportPromptContext {
   clientId: string;
   clientName: string;
@@ -19,6 +19,11 @@ export interface ReportPromptContext {
   projects: readonly ReportProject[];
   /** Approved reports of this client that show its style, newest first. */
   samples: readonly string[];
+  /**
+   * The saved daily reports a monthly report is made from, by date. Empty for a daily report. Days that were summarized
+   * from materials instead are not here.
+   */
+  reports: readonly { date: string; body: string; approved: boolean }[];
   /** The general format. Return it, extended or replaced. */
   instructions: string;
 }

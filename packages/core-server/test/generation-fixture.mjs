@@ -119,7 +119,7 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
     const events = workspaces.map((workspace, i) => ({ eventId: "e" + i, position: i + 1, start: at(day, "09:00"), end: at(day, "09:10"), workspace }));
     assert.equal((await send("/v1/device-events", { ...base, events })).status, 200);
     return {
-      deviceId, number, base, send,
+      deviceId, number, base, send, authorization: "Bearer " + credential,
       async materials(...items) {
         const response = await send("/v1/device-materials", { ...base, items });
         assert.equal(response.status, 200);
@@ -136,6 +136,6 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
       revoke: () => request(`/v1/devices/${deviceId}/revoke`, "POST", {}),
     };
   }
-  return { ...fixture, pool, offered, request, view, toggle, draft, jobs, job, settled, until, act, assign, membership, device, path, login,
+  return { ...fixture, ca: await readFile(fixture.certFile, "utf8"), pool, offered, request, view, toggle, draft, jobs, job, settled, until, act, assign, membership, device, path, login,
     restart(overrides) { app = start(overrides); } };
 }

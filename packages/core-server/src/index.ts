@@ -64,7 +64,9 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   const owner = ownerAccess(env);
   // Device-only installations can omit OIDC. An explicit mode must select a valid fixed subject.
   const deviceEnabled = env.OIDC_ACCESS_MODE === undefined || ownerPolicy(env)?.mode === "fixed-subject";
-  const pool = deviceEnabled && env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL }) : null;
+  const pool = deviceEnabled && env.CONTRACT_DATABASE_URL ? new Pool({ connectionString: env.CONTRACT_DATABASE_URL,
+    // The timers below use the pool now and then. Its idle connections must not keep a finished process alive.
+    allowExitOnIdle: true }) : null;
   const secrets = [env.SOLIDTIME_TOKEN, env.OIDC_CLIENT_SECRET].filter((s): s is string => !!s);
   const configured = secrets.length;
   const settings = connectionSettings(owner.fixedOwner ? env : {}, owner.fixedOwner && solidtime ? {
@@ -298,10 +300,10 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const snapshot = await readSolidtime(connection);
     const project = projectSession({ ...snapshot, connectionId: connection.connectionId });
     const context = { ...project.scope, asOf: project.asOf, timeZone: project.timeZone, weekStartsOn: "monday" as const };
-    const [directory, activity] = await Promise.all([projectDirectory(project),
-      readScopedActivity(pool, { issuer, subject, userId: snapshot.userId }, context)]);
+    const readActivity = (db: Pool | PoolClient | null) => readScopedActivity(db, { issuer, subject, userId: snapshot.userId }, context);
+    const [directory, activity] = await Promise.all([projectDirectory(project), readActivity(pool)]);
     access.check();
-    return { ...access, context, directory, activity, entries: snapshot.calculationEntries, issuer, subject };
+    return { ...access, context, directory, activity, readActivity, entries: snapshot.calculationEntries, issuer, subject };
   }));
   app.route("/v1", deviceSettingsRoutes(pool, {
     async session(c) {
