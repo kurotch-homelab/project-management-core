@@ -5,6 +5,7 @@ import { extensionScopeKey, extensionView, type ExtensionScope } from "../extens
 import { currentEntries, readEntries, type Entries, type EntryData, type EntrySource } from "./entries.ts";
 import { localDraft, reportMonths, validPeriod, type ReportConfiguration } from "./materials.ts";
 import { bulletInput, timeNow } from "./plan.ts";
+import { partsOf, replaceTexts, validTextChange } from "./parts.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
 import { ExtensionFailure, extensionCode, lane, Later, refused, type JobRow } from "./queue.ts";
 import { validChange, type ReportChange } from "./review.ts";
@@ -207,10 +208,27 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
     authorize();
     return c.json(evidence);
   });
-  app.get(original, async c => c.json(await review(c)));
+  const splitting = (c: Context) => {
+    const { reports } = providers.get(c.req.param("extensionId")!)!;
+    return reports.split && reports.split.bind(reports);
+  };
+  app.get(original, async c => {
+    const result = await review(c), split = splitting(c);
+    return c.json(split ? { ...result, revisions: result.revisions.map(row => ({ ...row, parts: partsOf(split, row.body) })) } : result);
+  });
   app.post(original, bodyLimit({ maxSize: 1024 * 1024, onError: c => c.body(null, 413) }), async c => {
     if (c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return c.body(null, 415);
     const change: unknown = await c.req.json().catch(() => null);
+    if (validTextChange(change)) {
+      const { revision, approved, texts } = change;
+      // A revision never changes, so what is put together here fits if it is still the latest one when it is saved.
+      const latest = (await review(c)).revisions.at(-1)!;
+      const result = latest.revision === revision ? replaceTexts(splitting(c), latest.body, texts) : { refused: "stale" as const };
+      if ("refused" in result) return result.refused === "stale" ? c.body(null, 409) : c.json({ code: "looksFixed", text: result.text }, 422);
+      if (!result.body.trim()) return c.body(null, 400);
+      await review(c, { action: "save", revision, approved, body: result.body });
+      return c.body(null, 204);
+    }
     if (!validChange(change)) return c.body(null, 400);
     await review(c, change);
     return c.body(null, 204);

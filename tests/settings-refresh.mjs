@@ -61,6 +61,14 @@ export async function checkSettingsTabs(page, { origin, upstream }) {
   await assertChosen(choices(page), organization);
   assert.ok(await save.isEnabled());
 
+  // Two events at once, as when a tab comes to the front. The older answer arrives first and is dropped, the newer one counts.
+  const dropped = page.waitForResponse(response => response.url() === url);
+  await foreground(page, "focus");
+  assert.equal(await revalidate(page, "visibilitychange", url), 200);
+  assert.equal((await dropped).status(), 200);
+  await assertChosen(choices(page), organization);
+  assert.ok(await save.isEnabled());
+
   const beforeSave = await holdResponse(page, url, "GET");
   await foreground(page, "pageshow");
   assert.equal(await beforeSave.captured, 200);

@@ -731,7 +731,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReportReview' }
-              examples: { saved: { externalValue: ./examples/reports/review.json } }
+              examples: { saved: { externalValue: ./examples/reports/review.json }, parts: { externalValue: ./examples/reports/review-parts.json } }
         '400': { description: 期間・設定版・依頼または本文版の形式が不正 }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { description: 利用不可、または操作元の権限がない }
@@ -747,6 +747,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/ReportChange' }
             examples:
+              saveTexts: { externalValue: ./examples/reports/save-texts.json }
               save: { externalValue: ./examples/reports/save.json }
               approve: { externalValue: ./examples/reports/approve.json }
       responses:
@@ -758,6 +759,11 @@ paths:
         '403': { description: 利用不可、または操作元の権限がない }
         '404': { description: 対象の原本を参照できない }
         '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
+        '422':
+          description: 本人の文に、プログラムが付ける部分と同じ形の行がある。保存していない。text はその文の番号（0 から）で、1 つに決まらなければ null。
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: false, required: [code, text], properties: { code: { const: looksFixed }, text: { type: [integer, 'null'], minimum: 0 } } }
         '503': { description: 読取元または保存先を確認できない }
   /v1/reports/{clientId}/{extensionId}/{period}/{id}/{revision}/markdown:
     parameters:

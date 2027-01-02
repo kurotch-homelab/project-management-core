@@ -43,6 +43,15 @@ export function arrange(workspaces: readonly Workspace[], shown: readonly string
     Number(undecided(b)) - Number(undecided(a)) || (latest(a) < latest(b) ? 1 : latest(a) > latest(b) ? -1 : 0));
 }
 
+/**
+ * Everything that decides how much room the page needs: which rows there are, and their names. The rest of an answer
+ * fits into the lines it already has.
+ */
+export function rows(devices: readonly Device[], workspaces: readonly Workspace[]) {
+  return JSON.stringify([devices.map(({ deviceId, name, revokedAt }) => [deviceId, name, revokedAt !== null]),
+    workspaces.map(row => row.workspace).toSorted(), workspaces.some(undecided)]);
+}
+
 export function remaining(milliseconds: number) {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
   return `${Math.floor(seconds / 60)}分${String(seconds % 60).padStart(2, "0")}秒`;

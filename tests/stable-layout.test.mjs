@@ -51,7 +51,7 @@ async function serve(t, root) {
     if (pathname.startsWith("/v1/") || pathname === "/api/health") {
       await new Promise(done => setTimeout(done, delays[asked++ % delays.length]));
       if (pathname === "/api/health") return res.end("ok");
-      const body = pathname === "/v1/extensions" ? state.extensions : answers[pathname];
+      const body = pathname === "/v1/extensions" ? state.extensions : state.answers?.[pathname] ?? answers[pathname];
       const status = state.mode === "guest" ? 401 : state.mode === "failed" || !body ? 503 : 200;
       return res.writeHead(status, { "Content-Type": "application/json", ETag: '"synthetic"', "Contract-Edit-Scope": "0".repeat(64),
         "Extension-View-Scope": "synthetic", "Project-View-Scope": "synthetic" }).end(JSON.stringify(status === 200 ? body : { code: "unavailable" }));
@@ -68,7 +68,14 @@ async function serve(t, root) {
 /** Runs in the page before anything else. Looks in every frame where the menu and the headings are. */
 function watch() {
   const first = new Map();
-  window.layout = { moved: [], seen: first, forget() { first.clear(); this.moved = []; } };
+  window.layout = { moved: [], seen: first, calm: 0 };
+  let waiting = 0;
+  const original = window.fetch;
+  window.fetch = (...request) => {
+    waiting++;
+    window.layout.calm = 0;
+    return original(...request).finally(() => { waiting--; });
+  };
   (function look() {
     const count = new Map();
     for (const element of document.querySelectorAll('nav a, main :is(h1, h2, h3)')) {
@@ -89,9 +96,14 @@ function watch() {
         first.set(key, place);
       }
     }
+    const reading = waiting > 0 || !document.querySelector("main h1") || document.querySelector('main [data-loading="page"]');
+    window.layout.calm = reading ? 0 : window.layout.calm + 1;
     requestAnimationFrame(look);
   })();
 }
+
+/** The page has nothing left to read, and that for some frames, so that everything which follows from it is drawn. */
+const settled = page => page.waitForFunction(() => window.layout.calm > 15);
 
 for (const composition of [null, "late.ts"]) test(`the menu and the headings stay where they first appear (${composition ?? "no extensions"})`, { timeout: 240_000 }, async t => {
   const root = await built(t, composition);
@@ -112,8 +124,12 @@ for (const composition of [null, "late.ts"]) test(`the menu and the headings sta
       await page.goto(origin + "/" + (id === "home" ? "" : "?view=" + id));
       // A narrow screen shows the menu on demand. Open it while the page is still being read.
       if (width === 375) await page.getByRole("button", { name: "メニューを開く" }).press("Enter");
-      const settled = async () => { await page.waitForLoadState("networkidle"); await page.waitForTimeout(composition ? 700 : 150); };
-      await settled();
+      await settled(page);
+      if (composition) {
+        await page.getByText("遅いお知らせ").waitFor({ state: "attached" });
+        await page.getByText("お知らせを表示できません").waitFor({ state: "attached" });
+        await settled(page);
+      }
       const seen = await page.evaluate(() => [...window.layout.seen.keys()]);
       assert.ok(seen.some(key => key.startsWith("h1 ")));
       for (const name of ["ホーム", "報告書の下書き", "MCP連携"]) assert.ok(seen.includes("menu " + name));
@@ -125,7 +141,7 @@ for (const composition of [null, "late.ts"]) test(`the menu and the headings sta
       const loaded = await page.evaluate(() => window.layout.moved);
       // Every page reads again when the owner comes back to it.
       await page.evaluate(() => { window.layout.moved = []; window.dispatchEvent(new Event("focus")); });
-      await settled();
+      await settled(page);
       const again = await page.evaluate(() => window.layout.moved);
       const kept = await page.evaluate(() => scrollY);
       if (composition && id === "home" && mode === "ready") {
@@ -140,5 +156,69 @@ for (const composition of [null, "late.ts"]) test(`the menu and the headings sta
       await page.close();
       assert.deepEqual({ loaded, again, kept }, { loaded: [], again: [], kept: scrolled });
     })));
+  });
+});
+
+/** The device page stays on screen while it reads again, so nothing it says may need more or less room afterwards. */
+test("time and other answers move nothing on the device page", { timeout: 120_000 }, async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, ignoreDefaultArgs: ["--hide-scrollbars"] });
+  t.after(() => browser.close());
+  const { state, origin } = await serve(t, "apps/web/dist");
+  const minute = 60_000, hour = 60 * minute, day = 24 * hour;
+  const start = Date.parse("2026-02-10T03:00:00Z");
+  const at = time => new Date(time).toISOString().replace(".000Z", "Z");
+  const example = answers["/v1/devices"].devices[0];
+  const device = (number, changes) => ({ ...example, deviceId: "demo-" + number, number, name: "PC" + number, lastSeenAt: at(start), latestCapture: at(start - 90_000), ...changes });
+  const devices = [device(1), device(2, { expiresAt: at(start + 31 * day) }), device(3, { lastSeenAt: null, latestCapture: null, expiresAt: null }),
+    device(4, { revokedAt: at(start - day) })];
+  const { workspaces } = answers["/v1/workspaces"];
+  for (const width of [1280, 1000, 375]) await t.test(`${width}px`, async t => {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "ja-JP" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(8000);
+    await context.addInitScript(watch);
+    const page = await context.newPage();
+    const answer = (list = devices, places = workspaces) => { state.answers = { "/v1/devices": { devices: list }, "/v1/workspaces": { workspaces: places } }; };
+    answer();
+    await page.clock.setFixedTime(start + 1000);
+    await page.goto(origin + "/?view=devices");
+    const headings = page.getByRole("main").getByRole("heading", { level: 2 });
+    await headings.filter({ hasText: "作業場所" }).waitFor();
+    await settled(page);
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const scrolled = await page.evaluate(() => scrollY);
+    async function again(name) {
+      await page.evaluate(() => { window.layout.moved = []; window.dispatchEvent(new Event("focus")); });
+      await settled(page);
+      assert.deepEqual([await page.evaluate(() => window.layout.moved), await page.evaluate(() => scrollY)], [[], scrolled], name);
+    }
+    for (const [name, later] of Object.entries({ "1分": minute, "9分": 9 * minute, "10分": 10 * minute, "59分": 59 * minute, "1時間": hour, "47時間": 47 * hour, "2日": 2 * day,
+      "3日": 3 * day, "12日": 12 * day, "32日": 32 * day, "400日": 400 * day, "戻る": 1000 })) {
+      await page.clock.setFixedTime(start + later);
+      await again(name);
+    }
+    // Everything a device reports can become longer, shorter or unknown.
+    for (const changes of [{ appVersion: "10.20.30-preview.20260210.1234567890.long", pending: 123_456_789 }, { lastSeenAt: null, latestCapture: null, appVersion: null, pending: null, expiresAt: null, platform: null },
+      { lastSeenAt: at(start - 1000 * day), latestCapture: at(start - 1000 * day), expiresAt: at(start - day) }]) {
+      answer(devices.map(row => row.revokedAt ? row : { ...row, ...changes }), workspaces.map(row => ({ ...row, latestCapture: changes.latestCapture ?? null })));
+      await again(JSON.stringify(changes));
+    }
+    // Other rows wait until the owner asks for them.
+    const other = page.getByRole("button", { name: "最新の一覧を表示" });
+    assert.equal(await other.count(), 0);
+    for (const [list, places] of [[[...devices, device(5)], workspaces], [devices.slice(1), workspaces], [devices.with(0, device(1, { name: "とても長い名前の端末".repeat(6) })), workspaces],
+      [devices, [...workspaces, { ...workspaces[0], workspace: "新しい場所" }]], [devices, []], [devices.map(row => ({ ...row, revokedAt: at(start) })), workspaces]]) {
+      answer(list, places);
+      await again("other rows");
+      await other.waitFor();
+    }
+    answer();
+    await again("the same rows again");
+    await other.waitFor({ state: "detached" });
+    answer([...devices, device(5)]);
+    await again("one more");
+    await other.press("Enter");
+    await page.getByText("PC5", { exact: true }).waitFor();
+    await other.waitFor({ state: "detached" });
   });
 });

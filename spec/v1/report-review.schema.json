@@ -47,6 +47,42 @@
                 "type": "null"
               }
             ]
+          },
+          "parts": {
+            "description": "本文を分けられる拡張機能だけが返す。つなぐと body と同じ。分けられなかったときは null で、修正できない",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "text",
+                    "label"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "fixed",
+                        "text"
+                      ],
+                      "description": "fixed はプログラムが付けた部分、text は本人が書く部分"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "画面に見せる見出し、または欄の名前"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }
