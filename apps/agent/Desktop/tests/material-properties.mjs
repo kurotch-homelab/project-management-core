@@ -10,7 +10,7 @@ function device(mode, inputs) {
 }
 const reviewed=JSON.parse(readFileSync(new URL("./material-language.json",import.meta.url)));
 const inputs=[], expected=[];
-function example(input, output=input) { inputs.push(input); expected.push(output); }
+function example(input, output=input) { inputs.push(input); expected.push(output.replace(/[^\S\n]/gu," ")); }
 let state=71821;
 function random(n) { state=(Math.imul(state,1664525)+1013904223)>>>0;return Math.floor(state/4294967296*n); }
 function word(chars,n) { return Array.from({length:n},()=>chars[random(chars.length)]).join(""); }
@@ -69,7 +69,7 @@ for (const name of ["passwords","API_KEYS","clientSecrets","passphrases","SMTP_P
 }
 example('<token id="1" password="sample-42">sample-43</token>','<token id="1" password="'+mark+'">'+mark+'</token>');
 for(const end of [" を起動して ","後に","。","！"," ; "," | "," & ",", ",". "])
-  example("mysql"+end+"mkdir -p src/app");
+  example("mysql"+end+"mkdir -p src/app","mysql"+end+"mkdir -p "+([", ",". ","。","！"].includes(end)?mark:"src/app"));
 const beginKey="-----BEGIN PRIVATE KEY-----", endKey="-----END PRIVATE KEY-----";
 for(let i=0;i<480;i++) {
   const japanese=()=>word("前後項目完了未検証",4);
@@ -78,6 +78,14 @@ for(let i=0;i<480;i++) {
   example(a+endKey+b+one+one+c,a+endKey+b+mark+mark+c);
   example(a+beginKey+"\n"+["資料：","key.pem:17:","| 値 | ","日本語"][i%4]+body+"\n"+c,a+mark+"\n"+c);
 }
+for (const space of [" ","\t","\u00a0","\u2002","\u2009","\u3000"]) {
+  example("password:"+space+"str="+space+"Example7","password:"+space+mark+"="+space+mark);
+  for(const cmd of ["mysqladmin","mysqldump","mysql"])
+    example(cmd+space+'-e "a; 日本語 | z" git, café -p Example7',cmd+space+'-e "a; 日本語 | z" git, café -p '+mark);
+}
+for(const opt of ["--user","--proxy-user"])
+  example("curl -d 'text ; & 日本語' "+opt+"=Example7","curl -d 'text ; & 日本語' "+opt+"="+mark);
+example('<ns:Password type="text">Example7</ns:Password>','<ns:Password type="text">'+mark+'</ns:Password>');
 const actual=device("--redact-fixtures",inputs);
 for(const [i,result] of actual.entries()) {
   assert.equal(result,expected[i],inputs[i]);

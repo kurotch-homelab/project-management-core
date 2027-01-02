@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using System.Net;
 using System.Reflection;
@@ -18,6 +19,7 @@ public sealed class RetryLater(DateTimeOffset after) : HttpRequestException("Rat
 // One profile per HTTPS origin. Queue positions and approvals belong to the device on that origin.
 public sealed class DeviceProfile : IDisposable
 {
+    static readonly Regex DrivePath = new(@"^[A-Za-z]/", RegexOptions.NonBacktracking);
     readonly SqliteConnection db;
     readonly HttpClient client;
     readonly IDeviceCredentialStore vault;
@@ -85,7 +87,7 @@ public sealed class DeviceProfile : IDisposable
             {
                 var safe = ActivityCollector.SafeLabel(row[1]);
                 // Earlier versions could interpret a drive letter as an SSH hostname.
-                if (System.Text.RegularExpressions.Regex.IsMatch(row[1], @"^[A-Za-z]/")) safe = "作業場所";
+                if (DrivePath.IsMatch(row[1])) safe = "作業場所";
                 if (safe != row[1]) { Run("UPDATE places SET label=$p0,enabled=0 WHERE k=$p1", safe, row[0]); Set("reconcile", "1"); }
             }
             Set("readerRevision", "2"); tx.Commit();

@@ -64,7 +64,7 @@ public static class ReportRedactor
 
     static char At(string s, int i) => (uint)i < (uint)s.Length ? s[i] : '\0';
     static bool Ascii(char c) => c is >= '!' and <= '~';
-    static int Space(string s, int i) { while (At(s,i) is ' ' or '\t' or '　') i++; return i; }
+    static int Space(string s, int i) { while (At(s,i) == ' ') i++; return i; }
     static bool Starts(string s, int i, string value) => s.AsSpan(i).StartsWith(value, StringComparison.Ordinal);
     static bool Quote(char c) => c is '"' or '\'' or '\x60';
     static int ChunkEnd(string s, int i)
@@ -113,11 +113,49 @@ public static class ReportRedactor
         foreach(Match m in Markers.Matches(text)) {output.Append(transform(text[pos..m.Index])).Append(m.Value); pos=m.Index+m.Length;}
         return output.Append(transform(text[pos..])).ToString();
     }
-    static readonly Dictionary<string,(string Option,string Subcommand)> Commands = new() {
-        ["mysql"]=("-p",""), ["curl"]=("-u",""), ["redis-cli"]=("-a",""), ["sshpass"]=("-p",""), ["docker"]=("-p","login")
+    static readonly Dictionary<string,string[]> Commands=new() {
+        ["mysql"]=["-p"], ["mysqldump"]=["-p"], ["mysqladmin"]=["-p"], ["sshpass"]=["-p"],
+        ["docker"]=["-p"], ["redis-cli"]=["-a"], ["curl"]=["-u","--user","--proxy-user"]
     };
-    static readonly Regex Tag = new(@"\G</?([\p{L}_][\p{L}\p{N}_.:-]*)(?:\s+(?:[^<>""']|""[^""]*""|'[^']*')*)?/?>",RegexOptions.CultureInvariant);
-    static readonly Regex Attribute = Pattern("""([^\s=/<>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s<>]+))""");
+    static bool CommandBreak(char c) => c is ';' or '|' or '&' || c is '々' or >= 'ぁ' and <= 'ヿ' or >= '㐀' and <= '鿿';
+    static int ArgumentEnd(string s,int at) {
+        char quote='\0';
+        while(at<s.Length) {
+            char c=s[at];
+            if(quote=='\0' && (c==' ' || CommandBreak(c))) break;
+            if(c=='\\' && at+1<s.Length) at++;
+            else if(quote==c) quote='\0'; else if(quote=='\0' && Quote(c)) quote=c;
+            at++;
+        }
+        return at;
+    }
+    static string CommandArguments(string s) {
+        int copy=0; var output=new StringBuilder();
+        for(int i=0;i<s.Length;) {
+            var match=Token.Match(s,i); if(!match.Success) break;
+            i=match.Index+match.Length;
+            if(!Commands.TryGetValue(match.Value.TrimEnd('.'),out var options)) continue;
+            i=Space(s,i);
+            if(match.Value=="docker" && !Starts(s,i,"login ")) continue;
+            while(i<s.Length && !CommandBreak(s[i])) {
+                int end=ArgumentEnd(s,i);
+                if(end<=i) {i++;continue;}
+                string? option=options.FirstOrDefault(o=>Starts(s,i,o) &&
+                    (o.Length==2 || i+o.Length==end || At(s,i+o.Length)=='='));
+                if(option!=null) {
+                    int start=i+option.Length;
+                    if(At(s,start)=='=') start++;
+                    start=Space(s,start); end=ArgumentEnd(s,start);
+                    int stop=end;
+                    if(Quote(At(s,start))) {char q=s[start++]; if(stop>start && s[stop-1]==q) stop--;}
+                    if(stop>start) {output.Append(s.AsSpan(copy,start-copy)).Append(Mask);copy=stop;}
+                }
+                i=Space(s,end);
+            }
+        }
+        return copy==0?s:output.Append(s.AsSpan(copy)).ToString();
+    }
+    static bool TagChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or ':' or '.';
     static readonly Regex EndKey = Pattern(@"-----END ([A-Z0-9 ]*PRIVATE KEY( BLOCK)?)-----");
     static readonly Regex Chunks = Pattern(@"[!-~-[|>`\x22':]]+");
     static bool KeyBody(string line) {
@@ -131,14 +169,6 @@ public static class ReportRedactor
     }
     static bool Assignment(char c) => c is '=' or ':' or '＝' or '：';
     static bool Boundary(string s,int i) => "。．、，・".Contains(s[i]) || (s[i] is '.' or ',' or ';') && char.IsWhiteSpace(At(s,i+1));
-    static bool CommandEnd(string s,int start,int end) {
-        for(int i=start;i<end;i++) {
-            char c=s[i];
-            if(c is ';' or '|' or '&' || c>=128 && !char.IsWhiteSpace(c) ||
-               (c is '.' or ',') && char.IsWhiteSpace(At(s,i+1))) return true;
-        }
-        return false;
-    }
     static int UrlEnd(string s,int i) {
         int parens=0, brackets=0;
         for(; i<s.Length; i++) {
@@ -151,18 +181,35 @@ public static class ReportRedactor
     }
     static string Line(string s,string place)
     {
+        s=CommandArguments(s);
         var output=new StringBuilder(); int copy=0,pos=0;
-        Dictionary<char,int>? lastClose=null; string option=""; int previous=0;
+        Dictionary<char,int>? lastClose=null;
         void Replace(int start,int end,string value) {output.Append(s.AsSpan(copy,start-copy)).Append(value); copy=pos=end;}
-        void Attributes(Match tag) {
-            var attrs=tag.Value[(tag.Groups[1].Index-tag.Index+tag.Groups[1].Length)..^1];
-            int offset=tag.Index+tag.Length-1-attrs.Length;
-            foreach(Match attr in Attribute.Matches(attrs)) {
-                if(!Secret(attr.Groups[1].Value)) continue;
-                var value=attr.Groups[2].Success?attr.Groups[2]:attr.Groups[3].Success?attr.Groups[3]:attr.Groups[4];
-                if(value.Length>0 && !Quantity.IsMatch(value.Value) && value.Value.ToLowerInvariant() is not ("true" or "false" or "null" or "none"))
-                    Replace(offset+value.Index,offset+value.Index+value.Length,Hidden(value.Value,Mask));
+        int ReadTag(int at,bool named) {
+            int p=at+1; bool closing=At(s,p)=='/'; if(closing) p++;
+            int name=p; while(TagChar(At(s,p))) p++;
+            if(p==name) return at;
+            string local=s[name..p].Split(':')[^1];
+            if(named ? closing || !Secret(local) : !closing && local.Length>2 && local.Any(char.IsAsciiDigit)) return at;
+            var values=new List<(int From,int To)>();
+            while(p<s.Length) {
+                p=Space(s,p);
+                if(At(s,p)=='/') p++;
+                if(At(s,p)=='>') {
+                    foreach(var v in values) Replace(v.From,v.To,Hidden(s[v.From..v.To],Mask));
+                    return p+1;
+                }
+                int attr=p; while(TagChar(At(s,p))) p++;
+                if(attr==p) break;
+                bool secret=Secret(s[attr..p].Split(':')[^1]);
+                p=Space(s,p); if(At(s,p)!='=') continue;
+                p=Space(s,p+1); char q=At(s,p); bool quoted=Quote(q); if(quoted) p++;
+                int from=p;
+                while(p<s.Length && s[p]!='<' && (quoted?s[p]!=q:s[p]!=' ' && s[p]!='>')) p++;
+                if(secret && p>from && !Quantity.IsMatch(s[from..p]) && s[from..p].ToLowerInvariant() is not ("true" or "false" or "none" or "null")) values.Add((from,p));
+                if(quoted) {if(At(s,p)!=q) break; p++;}
             }
+            return at;
         }
         int Closing(char c,int i)
         {
@@ -176,20 +223,7 @@ public static class ReportRedactor
         {
             int i=match.Index,end=i+match.Length; string word=match.Value; pos=end;
             if(At(s,i-1)=='<' && word.StartsWith('/')) continue;
-            if(option!="" && CommandEnd(s,previous,i)) option="";
-            previous=i;
-            if(Commands.TryGetValue(word,out var command)) {
-                int arg=Space(s,end);
-                option=command.Subcommand=="" || Starts(s,arg,command.Subcommand+" ") ? command.Option : "";
-            }
-            else if(word is "mkdir" or "git" or "ssh" or "tar" or "npm" or "node" or "echo") option="";
-            if(option!="" && word.StartsWith(option,StringComparison.Ordinal) && char.IsWhiteSpace(At(s,i-1)) && !word.StartsWith("--",StringComparison.Ordinal)) {
-                int value=Space(s,i+option.Length); char q=At(s,value);
-                int stop=Quote(q) ? Closing(q,++value) : ChunkEnd(s,value);
-                if(stop<0) stop=s.Length;
-                if(stop>value) Replace(value,stop,Mask);
-                option=""; continue;
-            }
+            int tagEnd=At(s,i-1)=='<' ? ReadTag(i-1,true) : i-1;
             bool url=word.EndsWith("://",StringComparison.Ordinal);
             bool local=word.StartsWith('/') && Roots.Contains(word.Split('/',3).ElementAtOrDefault(1)??"")
                 || word=="\\\\" || word=="~/" || word.Length==3 && word[1]==':' || word.Equals("file://",StringComparison.OrdinalIgnoreCase);
@@ -202,19 +236,17 @@ public static class ReportRedactor
                 Replace(i,stop,local?KeepMarkers(s[i..stop],part=>Hidden(part,place)):Url(s[i..stop])); continue;
             }
             bool auth=word.Equals("basic",StringComparison.OrdinalIgnoreCase)||word.Equals("bearer",StringComparison.OrdinalIgnoreCase);
-            if(auth || Secret(word))
+            if(auth || tagEnd>=end || Secret(word))
             {
                 bool separated=word.StartsWith("--",StringComparison.Ordinal), assignment=separated;
                 int j=end; char closing='\0'; List<(char Close,int Start)>? pairs=null;
-                if(At(s,i-1)=='<' && Tag.Match(s,i-1) is {Success:true} named && named.Groups[1].Index==i && named.Groups[1].Length==word.Length) {
-                    Attributes(named); j=named.Index+named.Length; separated=true;
-                }
+                if(tagEnd>=end) {j=tagEnd;separated=true;}
                 while(j<s.Length)
                 {
                     if(Starts(s,j,Mask) || Starts(s,j,"（コード・ログ ")) break;
                     char c=s[j]; int particle=Particle(s,j);
                     if(Boundary(s,j)) break;
-                    if(c=='<' && Tag.Match(s,j) is {Success:true} tag && (At(s,j+1)=='/' || !tag.Groups[1].Value.Any(char.IsAsciiDigit) || tag.Groups[1].Length<=2)) { Attributes(tag); separated=true; closing='\0'; pairs?.Clear(); j+=tag.Length; continue; }
+                    if(c=='<' && ReadTag(j,false) is var after && after>j) {separated=true; closing='\0'; pairs?.Clear(); j=after; continue;}
                     assignment |= Assignment(c);
                     if(particle>0) { separated=true;j+=particle;continue;}
                     if(char.IsWhiteSpace(c)) {j++;continue;}
@@ -235,11 +267,11 @@ public static class ReportRedactor
                 if(assignment && close<0) {
                     int typeEnd=j; while(char.IsAsciiLetter(At(s,typeEnd))) typeEnd++;
                     int next=Space(s,typeEnd);
-                    if(typeEnd>j && Assignment(At(s,next))) {
+                    if(typeEnd>j && Assignment(At(s,next)) && At(s,next+1)!='=') {
                         do next++; while(Assignment(At(s,next)));
                         next=Space(s,next); char q=At(s,next);
                         int tail=Quote(q)?Closing(q,++next):ChunkEnd(s,next);
-                        if(tail>next && (Quote(q) || typeEnd==stop || !Base64Line.IsMatch(value))) {
+                        if(tail>next) {
                             // A type followed by '=' can also be a padded secret.
                             Replace(j,typeEnd,Mask);
                             Replace(next,tail,Hidden(s[next..tail],Mask));
@@ -295,7 +327,9 @@ public static class ReportRedactor
     }
     static string Process(string input,string place,bool select)
     {
-        var lines=RemoveKeys(Controls.Replace(input.ReplaceLineEndings("\n"),"")).Split('\n');
+        var chars=input.ReplaceLineEndings("\n").ToCharArray();
+        for(int i=0;i<chars.Length;i++) if(chars[i]!='\n' && char.IsWhiteSpace(chars[i])) chars[i]=' ';
+        var lines=RemoveKeys(Controls.Replace(new string(chars),"")).Split('\n');
         var omitted=new bool[lines.Length]; var next=new Dictionary<string,int>();
         var closes=new int[lines.Length]; Array.Fill(closes,-1);
         for(int i=lines.Length-1;i>=0;i--)

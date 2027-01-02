@@ -168,8 +168,8 @@
   },
   {
     "input": "Bearer　example-value",
-    "expected": "Bearer　example-value",
-    "reason": "短い引数と資格情報の形に合わない値は残す。"
+    "expected": "Bearer example-value",
+    "reason": "全角空白を半角空白に統一する。"
   },
   {
     "input": "C:\\\\Example\\\\report.txt",
@@ -286,8 +286,8 @@
   },
   {
     "input": "curl --user sample1",
-    "expected": "curl --user sample1",
-    "reason": "短い引数と資格情報の形に合わない値は残す。"
+    "expected": "curl --user [伏せ字]",
+    "reason": "curl のユーザー指定を伏せる。"
   },
   {
     "input": "sshpass -p sample1",

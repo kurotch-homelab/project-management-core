@@ -53,6 +53,10 @@ internal static partial class Program
     static object Item(string type, string id, params string[] texts) => new { type = "item_completed", item = new { type, id, phase = "final_answer", content = texts.Select(text => new { type = type == "UserMessage" ? "text" : "Text", text }) } };
     static async Task ReviewInputs()
     {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        foreach (var assembly in new[]{typeof(ReportRedactor).Assembly, typeof(DeviceWindow).Assembly})
+            foreach (var field in assembly.GetTypes().SelectMany(t => t.GetFields(flags)).Where(f => f.FieldType == typeof(System.Text.RegularExpressions.Regex)))
+                Check(((System.Text.RegularExpressions.Regex)field.GetValue(null)!).Options.HasFlag(System.Text.RegularExpressions.RegexOptions.NonBacktracking), field.Name+" must use nonbacktracking");
         foreach (var example in Example("report-redaction").AsArray())
             Check(ReportRedactor.Inline((string)example!["input"]!, "作業場所") == (string)example["expected"]!, "Device redaction matches shared examples");
         var directory = Directory.CreateTempSubdirectory("agent-input-review-");

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -10,6 +11,8 @@ namespace ProjectManagement.Agent.Sync;
 public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle, string> identify,
     Func<string, string?>? resolveForTest = null)
 {
+    static readonly Regex ScpOrigin = new(@"^(?:[\w.-]+@)?([\w.-]+):([^/\\][^\\]*)$", RegexOptions.NonBacktracking);
+    static readonly Regex AbsolutePath = new(@"(?:^|\s)(?:/[^\s]+|[A-Za-z]:[/\\]|\\\\)", RegexOptions.NonBacktracking);
     readonly Dictionary<string, string?> resolved = [];
     readonly HashSet<string> checkedFolders = [];
     readonly Dictionary<string, (long Size, long Modified)> unchanged = [];
@@ -173,7 +176,7 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
                 var remote = output.GetAwaiter().GetResult().Trim();
                 if (p.ExitCode == 1 && remote == "") return dir.Name;
                 if (p.ExitCode != 0) return null;
-                if (!remote.Contains("://") && System.Text.RegularExpressions.Regex.Match(remote, @"^(?:[\w.-]+@)?([\w.-]+):([^/\\][^\\]*)$") is { Success: true } scp && scp.Groups[1].Length > 1)
+                if (!remote.Contains("://") && ScpOrigin.Match(remote) is { Success: true } scp && scp.Groups[1].Length > 1)
                     remote = "ssh://" + scp.Groups[1].Value + "/" + scp.Groups[2].Value;
                 if (!Uri.TryCreate(remote, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http" or "ssh") || uri.Host.Length == 0) return dir.Name;
                 var parts = uri.AbsolutePath.Trim('/').Split('/');
@@ -191,7 +194,7 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
     public static string SafeLabel(string label)
     {
         var clean = ReportRedactor.Inline(label, "作業場所");
-        return Valid(clean) && !System.Text.RegularExpressions.Regex.IsMatch(clean, @"(?:^|\s)(?:/[^\s]+|[A-Za-z]:[/\\]|\\\\)") ? clean : "作業場所";
+        return Valid(clean) && !AbsolutePath.IsMatch(clean) ? clean : "作業場所";
     }
     public static bool Valid(string s) => s.Length is > 0 and <= 200 && s.Trim() == s && !s.Any(char.IsControl)
         && !s.StartsWith('/') && !s.Contains('\\') && !s.Contains("://") && !(s.Length >= 2 && s[1] == ':');

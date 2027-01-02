@@ -38,8 +38,8 @@
   [
     "shape",
     "curl --user user:SYNTHETIC1 https://x.test",
-    "短い引数は名前として扱わない。",
-    "curl --user user:SYNTHETIC1 https://x.test"
+    "コマンドに対応した資格情報の引数を伏せる。",
+    "curl --user [伏せ字] https://x.test"
   ],
   [
     "hide",
@@ -652,8 +652,8 @@
   [
     "shape",
     "mysqldump -u a -pSYNTHETIC1",
-    "短い引数は名前として扱わない。",
-    "mysqldump -u a -pSYNTHETIC1"
+    "コマンドに対応した資格情報の引数を伏せる。",
+    "mysqldump -u a -p[伏せ字]"
   ],
   [
     "shape",

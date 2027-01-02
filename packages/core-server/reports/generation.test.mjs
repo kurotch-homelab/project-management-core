@@ -64,7 +64,7 @@ test("two devices and two companies: one copy of each record, and never a word o
   assert.equal(await first.result(runA, { text }), 204);
   const done = await f.settled(clientA, day, a);
   assert.equal(done.state, "completed");
-  assert.deepEqual(done.original, { version: 1, included: 4, excluded: 2, body: "# 日報\n- 一覧を直した [x](https://example.test/p?q=1)\n&lt;script>alert(1)&lt;/script>" });
+  assert.deepEqual(done.original, { version: 1, included: 4, excluded: 2, body: "# 日報\n- 一覧を直した [x](https://example.test/p?q=1)\n＜script>alert(1)＜/script>" });
   assert.equal(done.generation.provider, "codex");
   // A lost response can be repeated. Another text under the same lease cannot.
   assert.equal(await first.result(runA, { text }), 204);
@@ -360,7 +360,7 @@ test("an extension finishes the text per project with the registered days", { ti
   assert.equal(await pc.result(right, { text }), 204);
   assert.equal(await pc.result(right, { text }), 204);
   const done = await f.settled(clientA, day, id);
-  assert.equal(done.original.body, `<!-- ${projectA} ${day}=5400 -->\n- 一つ目\n<!-- ${same} ${day}=0 -->\n- 二つ目 &lt;!-- ${same} ${day}=99999 -->`);
+  assert.equal(done.original.body, `<!-- ${projectA} ${day}=5400 -->\n- 一つ目\n<!-- ${same} ${day}=0 -->\n- 二つ目 ＜!-- ${same} ${day}=99999 -->`);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].context.projects.map(project => [project.id, project.seconds, project.days]),
     [[projectA, 5400, [{ date: day, seconds: 5400 }]], [same, 0, [{ date: day, seconds: 0 }]]]);

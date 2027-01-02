@@ -54,16 +54,13 @@
     "hono": "5.0.6",
     "jose": "6.3.1",
     "kysely": "0.29.10",
-    "micromark": "4.0.3",
-    "micromark-core-commonmark": "2.0.4",
-    "micromark-extension-gfm": "3.0.0",
-    "micromark-util-decode-string": "2.0.1",
-    "micromark-util-types": "2.0.3",
     "openid-client": "6.9.1",
     "pg": "8.23.1"
   },
   "devDependencies": {
     "@hono/node-server": "2.1.13",
-    "mdast-util-from-markdown": "2.0.2"
+    "mdast-util-from-markdown": "2.0.2",
+    "micromark": "4.0.3",
+    "micromark-extension-gfm": "3.0.0"
   }
 }
