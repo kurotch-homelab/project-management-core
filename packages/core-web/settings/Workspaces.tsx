@@ -78,7 +78,7 @@ export function Workspaces({ workspaces, directory, format, reload, signedOut }:
       .map(project => ({ value: project.id, label: names.get(project.id)!, ...(project.archived && { description: "終了済み" }) }))];
 
   return <Container header={<Header variant="h2" counter={`（${rows.length}）`}
-    description="案件を決めると、その場所での作業時間が案件の候補になります。変更はすぐに保存します。">
+    description="案件を決めると、その場所での作業時間が案件の候補に、報告書の素材がその案件の下書きになります。変更はすぐに保存します。">
     <span id={heading}>作業場所</span></Header>}>
     <SpaceBetween size="m">
       {notice?.kind === "failed" && <Alert type="error">{notice.text}</Alert>}
