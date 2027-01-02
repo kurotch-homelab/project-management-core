@@ -8,8 +8,17 @@
   <ItemGroup>
     <Content Include="../../../../packages/protocol/examples/report-redaction.json" Link="protocol/report-redaction.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../../packages/protocol/examples/v2/*.json" Link="protocol/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="process-fixture/**/*.cs" />
+    <ProjectReference Include="process-fixture/Tool.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Agent.Desktop.csproj" />
     <PackageReference Include="Avalonia.Headless" Version="11.3.24" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
+  <Target Name="CopyToolFixture" AfterTargets="Build">
+    <ItemGroup>
+      <Fixture Include="process-fixture/bin/$(Configuration)/net10.0/$(RuntimeIdentifier)/Tool*" />
+      <Fixture Include="process-fixture/bin/$(Configuration)/net10.0/Tool*" Condition="'$(RuntimeIdentifier)' != '' and !Exists('process-fixture/bin/$(Configuration)/net10.0/$(RuntimeIdentifier)/Tool.dll')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Fixture)" DestinationFolder="$(TargetDir)fixture" />
+  </Target>
 </Project>

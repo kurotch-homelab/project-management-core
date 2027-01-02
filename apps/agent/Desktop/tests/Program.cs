@@ -26,6 +26,24 @@ internal static partial class Program
 
     public static async Task Main(string[] args)
     {
+        if (args is [ProjectManagement.Agent.Sync.OwnedProcess.HostArgument]) { Environment.ExitCode = await ProjectManagement.Agent.Sync.OwnedProcess.Serve(ReportCli.ProbeCommand); return; }
+        if (args is ["--native-login-item"] && OperatingSystem.IsMacOSVersionAtLeast(13)) { await NativeLoginItem(); return; }
+        if (args is ["--lifecycle"]) { await LifecycleChecks(); return; }
+        if (args is ["--lifetime-parent", var operation, var directory]) { await ToolParent(operation, directory); return; }
+        if (args is ["--report-host", var providerName, var requestedModel]) { Environment.ExitCode = await ReportCommand.Host(providerName, requestedModel); return; }
+        if (args is ["--test-resident", var testRoot, var testPipe]) { await TestResident(testRoot, testPipe); return; }
+        if (args is ["--installer-hook", var hook, var root, var scope] && OperatingSystem.IsWindows())
+        {
+            var entries = new ProjectManagement.Agent.Platform.LoginStartup.RunEntries(scope);
+            DesktopProgram.ConfigureInstaller(() => UserDataRemoval.Uninstall(root, scope, path => {
+                ProjectManagement.Agent.Platform.LoginStartup.RemoveEntries(entries);
+                ProjectManagement.Agent.Platform.CredentialStore.Create(scope).DeleteAll();
+                AgentStorage.RemoveProfiles(path);
+            }))
+                .SetLocator(new Velopack.Locators.TestVelopackLocator("Example", "1.0.0", root, null))
+                .SetArgs([hook, "1.0.0"]).Run();
+            return;
+        }
         if (args is ["--setup-image", var output, var state, var theme]) { await SetupChecks(output, state, theme == "dark"); return; }
         if (args is ["--wait-descendant", var channel])
         {
@@ -37,7 +55,7 @@ internal static partial class Program
         {
             var parentExe = Environment.ProcessPath!; List<string> command = Path.GetFileNameWithoutExtension(parentExe) == "dotnet" ? [typeof(Program).Assembly.Location] : [];
             command.AddRange(["--writer-tree", pipeName]);
-            await new ProjectManagement.Agent.Sync.StdinReportWriter("example", parentExe, command).Write("example", 100, default); return;
+            await new ProjectManagement.Agent.Sync.StdinReportWriter("example", parentExe, command, () => Directory.CreateTempSubdirectory("writer-")).Write("example", 100, default); return;
         }
         if (args is ["--writer-tree", var channelName])
         {
@@ -114,6 +132,7 @@ internal static partial class Program
         }
         if (args is ["--native-file-identity", var rid]) CheckNativeFileIdentity(rid);
         else if (args.Length != 0) throw new ArgumentException("Unknown DesktopChecks arguments.");
+        await LifecycleChecks();
         await ActivityChecks();
         await ProtocolExamples();
         OutputChecks();
@@ -166,6 +185,7 @@ internal static partial class Program
             await KeyboardAndExit(f, hub);
             await ReviewSetup();
             await RegistrationWalk();
+            await ReinstallWalk();
             await RefusalGuidance();
             return true;
         }, timeout.Token);

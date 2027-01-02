@@ -5,6 +5,7 @@ using Avalonia.Platform;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using ProjectManagement.Agent.Contracts;
+using ProjectManagement.Agent.Platform;
 
 namespace ProjectManagement.Agent.Desktop;
 
@@ -17,7 +18,6 @@ public sealed class AgentApp : Application
     private SettingsWindow? settings;
     private DeviceWindow? device;
     private readonly CancellationTokenSource activation = new();
-    private const string ActivationPipe = "ProjectManagement.Agent.Activate";
     private TrayIcon? tray;
     private DispatcherTimer? timer;
     private ResidentMenu? menu;
@@ -45,24 +45,26 @@ public sealed class AgentApp : Application
 
     private async Task StartAsync()
     {
-        var demo = desktop.Args?.Contains("--demo") == true;
+        bool loginLaunch = LoginStartup.IsLoginLaunch;
+        var demo = desktop.Args?.Contains("--demo") == true || loginLaunch && File.Exists(Path.Combine(AgentStorage.Root, AgentStorage.LoginModeFile));
         try
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ProjectManagement.Agent");
+            var root = AgentStorage.Root;
             try { lease = Program.AcquireLease(root); }
             catch (IOException)
             {
-                using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", ActivationPipe, System.IO.Pipes.PipeDirection.Out,
+                using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", UserDataRemoval.ActivationPipe, System.IO.Pipes.PipeDirection.Out,
                     System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
                 await pipe.ConnectAsync(2000);
-                await pipe.WriteAsync(new byte[] { 1 }); quitting = true; desktop.Shutdown(); return;
+                await pipe.WriteAsync(new byte[] { UserDataRemoval.Show }); quitting = true; desktop.Shutdown(); return;
             }
             _ = ListenAsync();
-            var folder = Path.Combine(root, demo ? "demo" : "device");
+            var folder = AgentStorage.Profile(root, demo);
             if (!demo)
             {
-                device = new DeviceWindow(folder);
+                device = new DeviceWindow(folder, removeLocal: () => QuitAsync(true));
+                await device.CheckStoredRegistration();
+                if (quitting) return;
                 var native = new NativeMenu();
                 native.Add(new NativeMenuItem { Header = "案件管理", IsEnabled = false });
                 var state = new NativeMenuItem { Header = device.Status, IsEnabled = false };
@@ -78,13 +80,13 @@ public sealed class AgentApp : Application
                 tray = new TrayIcon { Icon = new WindowIcon(image), Menu = native, ToolTipText = "案件管理", IsVisible = true };
                 tray.Clicked += (_, _) => ShowSettings(); TrayIcon.SetIcons(this, [tray]);
                 device.Changed += () => { state.Header = device.Status; tray.ToolTipText = "案件管理　" + device.Status; };
-                if (desktop.Args?.Contains("--background") != true) ShowSettings();
+                if (!loginLaunch && desktop.Args?.Contains("--background") != true) ShowSettings();
                 await device.Tick(); return;
             }
             client = Program.LocalClient(demo ? Program.DemoHub : Program.LocalWeb);
             host = await Program.OpenAsync(folder, demo, client);
             if (quitting) return;
-            settings = new SettingsWindow(host, demo, QuitAsync);
+            settings = new SettingsWindow(host, demo, QuitAsync, removeLocal: () => QuitAsync(true));
             menu = new ResidentMenu(host, ShowSettings, QuitAsync);
             using var asset = AssetLoader.Open(new Uri("avares://Agent.Desktop/Assets/tray.png"));
             tray = new TrayIcon { Icon = new WindowIcon(asset), Menu = menu, IsVisible = true };
@@ -95,7 +97,7 @@ public sealed class AgentApp : Application
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
             timer.Tick += async (_, _) => await host.TickAsync();
             timer.Start();
-            if (desktop.Args?.Contains("--background") != true) ShowSettings();
+            if (!loginLaunch && desktop.Args?.Contains("--background") != true) ShowSettings();
         }
         catch (Exception)
         {
@@ -126,10 +128,13 @@ public sealed class AgentApp : Application
         {
             while (!activation.IsCancellationRequested)
             {
-                using var pipe = new System.IO.Pipes.NamedPipeServerStream(ActivationPipe, System.IO.Pipes.PipeDirection.In, 1,
+                using var pipe = new System.IO.Pipes.NamedPipeServerStream(UserDataRemoval.ActivationPipe, System.IO.Pipes.PipeDirection.In, 1,
                     System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(activation.Token);
-                if (await pipe.ReadAsync(new byte[1], activation.Token) > 0) ShowSettings();
+                var message = new byte[1];
+                if (await pipe.ReadAsync(message, activation.Token) == 0) continue;
+                if (message[0] == UserDataRemoval.Quit) { await QuitAsync(); return; }
+                if (message[0] == UserDataRemoval.Show) ShowSettings();
             }
         }
         catch (OperationCanceledException) { }
@@ -142,11 +147,13 @@ public sealed class AgentApp : Application
         menu!.Refresh(host.Snapshot);
     }
 
-    private async Task QuitAsync()
+    private Task QuitAsync() => QuitAsync(false);
+
+    private async Task QuitAsync(bool erase)
     {
         if (quitting) return;
         quitting = true;
-        await activation.CancelAsync();
+        if (!erase) await activation.CancelAsync();
         if (device != null) await device.Finish();
         await initialization;
         timer?.Stop();
@@ -158,7 +165,26 @@ public sealed class AgentApp : Application
         settings?.Finish();
         if (tray != null) { tray.IsVisible = false; TrayIcon.SetIcons(this, null); }
         client?.Dispose();
+        if (erase)
+        {
+            try { await Task.Run(() => UserDataRemoval.Remove(AgentStorage.Root)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            {
+                // Keep the lease until the user retries or exits.
+                var retry = new Button { Content = "もう一度消す" };
+                var notice = new Window { Title = "案件管理", SizeToContent = SizeToContent.WidthAndHeight,
+                    Content = new StackPanel { Margin = new Thickness(20), Children = {
+                        new TextBlock { Text = "削除できませんでした。OS のアクセス許可を確認してください。" }, retry } } };
+                quitting = false;
+                device = null; host = null; tray = null;
+                retry.Click += async (_, _) => { retry.IsEnabled = false; await QuitAsync(true); notice.Close(); };
+                notice.Closed += async (_, _) => { if (retry.IsEnabled) await QuitAsync(); };
+                notice.Show(); return;
+            }
+            await activation.CancelAsync();
+        }
         lease?.Dispose();
+        if (erase) UserDataRemoval.RemoveEmptyRoot(AgentStorage.Root);
         desktop.Shutdown();
     }
 }

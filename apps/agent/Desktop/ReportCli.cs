@@ -20,24 +20,21 @@ internal static class ReportCli
     }
     internal static string? Find(string name) => Directories().SelectMany(dir => (OperatingSystem.IsWindows() ? new[] { ".exe", ".cmd" } : new[] { "" })
         .Select(ext => Path.Combine(dir, name + ext))).FirstOrDefault(File.Exists);
-    static async Task<(int Exit, string Output)> Inspect(string path, string directory, IEnumerable<string> args, CancellationToken token)
+    internal static ProcessStartInfo? ProbeCommand(string provider, string[] action)
     {
-        var options = ReportCommand.Start(path, args); options.WorkingDirectory = directory;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(TimeSpan.FromSeconds(10));
-        using var process = Process.Start(options) ?? throw new IOException();
-        try
-        {
-            process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
-            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
-            await Task.WhenAll(output, errors, process.WaitForExitAsync(deadline.Token));
-            return (process.ExitCode, await output);
-        }
-        finally { if (!process.HasExited) process.Kill(true); }
+        if (provider is not ("claude" or "codex") || Find(provider) is not { } path) return null;
+        return action switch {
+            ["auth"] => ReportCommand.Start(path, provider == "claude" ? ["auth", "status", "--json"] : ["login", "status"]),
+            ["help"] => ReportCommand.Start(path, ReportCommand.Arguments(provider, "").Append("--help")),
+            ["features"] when provider == "codex" => ReportCommand.Start(path, ["features", "list"]),
+            _ => null
+        };
     }
+    internal static Task<OwnedProcess.Result> Inspect(string provider, string directory, string action, CancellationToken token)
+        => OwnedProcess.RunTool(provider, [action], directory, 10, 256_000, token);
     public static async Task<CliState[]> Probe(CancellationToken token)
     {
-        var dir = Directory.CreateTempSubdirectory("agent-provider-");
+        var dir = ProjectManagement.Agent.Contracts.AgentStorage.CreateScratch();
         try
         {
             var result = new List<CliState>();
@@ -46,17 +43,17 @@ internal static class ReportCli
                 var path = Find(name); bool signed = false; string issue = "";
                 if (path != null) try
                     {
-                        var auth = await Inspect(path, dir.FullName, name == "claude" ? ["auth", "status", "--json"] : ["login", "status"], token);
+                        var auth = await Inspect(name, dir.FullName, "auth", token);
                         if (auth.Exit == 0 && name == "claude")
                         {
                             using var status = JsonDocument.Parse(auth.Output); signed = status.RootElement.GetProperty("loggedIn").GetBoolean();
                         }
                         else signed = auth.Exit == 0;
-                        var supported = await Inspect(path, dir.FullName, ReportCommand.Arguments(name, "").Append("--help"), token);
+                        var supported = await Inspect(name, dir.FullName, "help", token);
                         if (supported.Exit != 0) issue = "必要な起動オプションに対応していません。";
                         if (name == "codex" && issue == "")
                         {
-                            var features = await Inspect(path, dir.FullName, ["features", "list"], token);
+                            var features = await Inspect(name, dir.FullName, "features", token);
                             var names = features.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()).ToHashSet();
                             if (features.Exit != 0 || ReportCommand.Disabled.Any(f => !names.Contains(f))) issue = "必要な --disable オプションに対応していません。";
                         }

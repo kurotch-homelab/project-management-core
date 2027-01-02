@@ -107,21 +107,15 @@ internal static class ReportCommand
         try
         {
             var path = ReportCli.Find(provider); if (path == null) return 20;
-            using var proc = Process.Start(Start(path, Arguments(provider, model))) ?? throw new IOException();
-            try
+            var output = new Output(provider);
+            var result = await OwnedProcess.RunInHost(Start(path, Arguments(provider, model)), 600, 8_000_000,
+                default, await Console.In.ReadToEndAsync(), output.Accept);
+            if (result.Exit != 0)
             {
-                var diagnostics = proc.StandardError.ReadToEndAsync();
-                var input = Task.Run(async () => { using var writer = proc.StandardInput; await writer.WriteAsync(await Console.In.ReadToEndAsync()); });
-                var output = new Output(provider);
-                while (await proc.StandardOutput.ReadLineAsync() is { } line) { if (line.Length > 4000000) throw new InvalidDataException(); if (line.Length != 0) output.Accept(line); }
-                await proc.WaitForExitAsync();
-                if (proc.ExitCode != 0)
-                {
-                    var code = Classify(await diagnostics); throw new ReportError(code == "failed" ? output.FailureCode : code);
-                }
-                await input; await Console.Out.WriteAsync(output.Result()); return 0;
+                var code = Classify(result.Error);
+                throw new ReportError(code == "failed" ? output.FailureCode : code);
             }
-            finally { if (!proc.HasExited) proc.Kill(true); }
+            await Console.Out.WriteAsync(output.Result()); return 0;
         }
         catch (ReportError e) { return e.Code == "notSignedIn" ? 21 : e.Code == "limitReached" ? 22 : 19; }
         catch (Exception) { return 19; }

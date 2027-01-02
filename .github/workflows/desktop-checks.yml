@@ -55,6 +55,9 @@ jobs:
           dotnet --version
           [[ "$(dotnet --version)" == 10.* ]]
 
+      - name: Verify process ownership
+        run: node --test apps/agent/Desktop/tests/process-boundary.test.mjs
+
       - name: Menu and sync checks
         run: |
           for project in Contracts/tests/MenuChecks Sync/tests/SyncChecks; do
@@ -67,6 +70,10 @@ jobs:
           project=apps/agent/Desktop/tests/DesktopChecks.csproj
           dotnet build "$project" -c Release -r "$RID" --warnaserror
           dotnet run --project "$project" -c Release -r "$RID" --no-build -- --native-file-identity "$RID"
+
+      - name: Register and remove a macOS bundle login item
+        if: runner.os == 'macOS'
+        run: bash apps/agent/Desktop/tests/macos-login-item.sh
 
       - name: Check desktop material selection and redaction
         run: |
