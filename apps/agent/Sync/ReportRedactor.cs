@@ -301,13 +301,16 @@ public static class ReportRedactor
                     assigned=separated=true;
                 }
             }
+            if(FindValue(name,ref at,ref assigned,separated)) Decide(name,at,assigned);
+        }
+        bool FindValue(string name,ref int at,ref bool assigned,bool separated) {
             while(at<s.Length) {
                 if(Starts(s,at,"<![CDATA[")) {at+=9;separated=true;continue;}
-                if(Boundary(s,at) || Starts(s,at,Mask) || Starts(s,at,"（コード・ログ ")) return;
+                if(Boundary(s,at) || Starts(s,at,Mask) || Starts(s,at,"（コード・ログ ")) return false;
                 char c=Symbol(at); int first=at+Width(at);
-                if(assigned && c is ('[' or '{') && !Starts(s,at,Mask)) { Sequence(name,at); return; }
+                if(assigned && c is ('[' or '{') && !Starts(s,at,Mask)) { Sequence(name,at); return false; }
                 var opening=OpeningAt(at);
-                if(opening==Opening.Empty) return;
+                if(opening==Opening.Empty) return false;
                 if(opening==Opening.Value) {separated=true;break;}
                 int particle=Particle(s,at);
                 if(particle>0) {separated=true;at+=particle;continue;}
@@ -320,8 +323,7 @@ public static class ReportRedactor
                 separated|=!char.IsWhiteSpace(c);
                 at=first;
             }
-            if(!separated || at>=s.Length || Starts(s,at,Mask)) return;
-            Decide(name,at,assigned);
+            return separated && at<s.Length && !Starts(s,at,Mask);
         }
         bool Selected(ValueSource source,int at,string user) {
             if(source==ValueSource.Named) return true;
@@ -343,20 +345,19 @@ public static class ReportRedactor
         }
         void Decide(string name,int at,bool assigned,ValueSource source=ValueSource.Named,string user="",int enclosingEnd=-1) {
             if(!Selected(source,at,user)) return;
-            bool terminal=false;
+            bool terminal=false, readScheme=false;
             while(at<s.Length) {
                 var v=ReadValue(at,enclosingEnd);
                 string value=s[v.Start..v.End];
                 if(!value.Any(char.IsAsciiLetterOrDigit)) return;
                 enclosingEnd=-1;
                 bool scheme=value.Equals("Basic",StringComparison.OrdinalIgnoreCase) || value.Equals("Bearer",StringComparison.OrdinalIgnoreCase) || name.TrimStart('-').Equals("authorization",StringComparison.OrdinalIgnoreCase) && value.All(char.IsAsciiLetter);
-                if(!terminal && scheme) {
-                    int afterScheme=SkipNameClosings(v.End);
-                    if(At(s,afterScheme)!=' ') return;
+                int afterScheme=scheme?SkipNameClosings(v.End):v.End;
+                if(!terminal && !readScheme && scheme && At(s,afterScheme)==' ') {
                     at=Space(s,afterScheme);
-                    if(OperatorWidth(at)>0 || !char.IsAsciiLetterOrDigit(Symbol(at)) && OpeningAt(at) is not (Opening.Value or Opening.Nested)) return;
                     assigned=true;
-                    terminal=true;
+                    if(at>=s.Length || OperatorWidth(at)>0 || !FindValue(name,ref at,ref assigned,true)) return;
+                    readScheme=true;
                     continue;
                 }
                 if(!terminal && (!v.Quoted || value.All(char.IsAsciiLetter))) {

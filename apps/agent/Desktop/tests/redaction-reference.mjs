@@ -81,39 +81,47 @@ function decision(line, nameEnd, element=false) {
   const countName=name==="トークン" || (name.replace(/([A-Z])([A-Z][a-z])/g,"$1 $2").match(/[A-Z][a-z]+|[a-z]+|[A-Z]+/g)??[]).some(w=>/^tokens?$/i.test(w));
   const isLiteral=text=>/^(?:true|false|null|none)$/i.test(text) || literal.test(text) && (text.replace(/\D/g,"").length<=3 || countName);
   if(element) {at=nameEnd+1;gap="=";}
-  while (at < line.length) {
-    const rest = line.slice(at);
-    if(rest.startsWith("<![CDATA[")) {gap+="<![CDATA[";at+=9;continue;}
-    if(/[=:：]/.test(gap) && /^[\[{]/.test(rest)) return sequence(line,at,line.slice(0,nameEnd));
-    if (cut.test(rest) || (pairs.has(line[at]) && pairs.get(line[at]) === line[at+1])) return { rule:"boundary" };
-    const tag = rest.match(/^<\/?[a-z][^<>\n]*>/iu);
-    const particle = rest.match(/^(?:の値は|[はがをに]|is\b)/u);
-    if (!tag && !particle) {
-      close = enclosure(line, at);
-      if (close && !pairs.has(line[at+1])) { gap += line[at++]; break; }
-      if (/^[\p{L}\p{N}]/u.test(rest) || japanese.test(String.fromCodePoint(rest.codePointAt(0)))) break;
-    }
+  function findStart() {
     close=undefined;
-    const part = tag?.[0] ?? particle?.[0] ?? line[at];
-    gap += part; at += part.length;
+    while (at < line.length) {
+      const rest = line.slice(at);
+      if(rest.startsWith("<![CDATA[")) {gap+="<![CDATA[";at+=9;continue;}
+      if(/[=:：]/.test(gap) && /^[\[{]/.test(rest)) return sequence(line,at,line.slice(0,nameEnd));
+      if (cut.test(rest) || (pairs.has(line[at]) && pairs.get(line[at]) === line[at+1])) return { rule:"boundary" };
+      const tag = rest.match(/^<\/?[a-z][^<>\n]*>/iu);
+      const particle = rest.match(/^(?:の値は|[はがをに]|is\b)/u);
+      if (!tag && !particle) {
+        close = enclosure(line, at);
+        if (close && !pairs.has(line[at+1])) { gap += line[at++]; break; }
+        if (/^[\p{L}\p{N}]/u.test(rest) || japanese.test(String.fromCodePoint(rest.codePointAt(0)))) break;
+      }
+      close=undefined;
+      const part = tag?.[0] ?? particle?.[0] ?? line[at];
+      gap += part; at += part.length;
+    }
   }
+  const early=findStart();
+  if(early) return early;
   const flag=/--[a-z][\w-]*$/i.test(line.slice(0,nameEnd));
   if(flag && /^\s+-/u.test(line.slice(nameEnd))) return {rule:"no-value"};
   if ((!flag || annotation) && !gap.trim()) return {rule:"space-only"};
-  const assigned = flag || /[=:：]/u.test(gap);
-  const candidate = value(line, at, close);
+  let assigned = flag || /[=:：]/u.test(gap);
+  let candidate = value(line, at, close);
   if (!candidate) return {rule:"no-value"};
+  const scheme=/^(?:Basic|Bearer)$/i.test(candidate.text) || /(?:^|[^\w])authorization$/i.test(line.slice(0,nameEnd)) && alpha.test(candidate.text);
+  const afterScheme=scheme?afterNameClosings(line,candidate.end):candidate.end;
+  if(scheme && line[afterScheme]===" ") {
+    at=afterScheme+line.slice(afterScheme).match(/^ +/)[0].length;
+    if(assign.test(line.slice(at))) return {rule:"scheme"};
+    gap="=";
+    const stop=findStart();
+    if(stop) return stop;
+    candidate=value(line,at,close);
+    if(!candidate) return {rule:"scheme"};
+    assigned=true;
+  }
   const paired=Boolean(close && line[candidate.end]===close);
   const tail=candidate.end+(paired?1:0);
-  const scheme=/^(?:Basic|Bearer)$/i.test(candidate.text) || /(?:^|[^\w])authorization$/i.test(line.slice(0,nameEnd)) && alpha.test(candidate.text);
-  if(scheme) {
-    const afterScheme=afterNameClosings(line,candidate.end);
-    if(line[afterScheme]!==" ") return {rule:"scheme"};
-    const rhs=afterScheme+line.slice(afterScheme).match(/^ +/)[0].length;
-    if(!/[a-z0-9]/i.test(line[rhs]??"") && !pairs.has(line[rhs])) return {rule:"scheme"};
-    const delim=enclosure(line,rhs), cred=value(line,rhs+(delim?1:0),delim);
-    return {rule:"scheme",span:cred && !isLiteral(cred.text)?cred:undefined};
-  }
   if (!paired || alpha.test(candidate.text)) {
     const word=line.slice(at).match(/^[a-z]+/i);
     const typeEnd=paired?tail:at+(word?.[0].length??0);

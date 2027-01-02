@@ -75,6 +75,10 @@ export function* reviewCases() {
     const input=before+name+after;
     return {family,input,...referenceExample(input,before.length+name.length)};
   }
+  for(const [name,scheme] of [["password","Basic"],["token","bEaReR"],["Authorization","Bearer"],["Authorization","Digest"]])
+    for(const gap of [" ", "   ", ": ", "= ", ", ", "; ", "、", "* ", " : ", " = ", "、 "])
+      for(const credential of ["Example42","_Example42","-Example42","**Example42**","$Example42","#Example42",'"Example42"',"(Example42)","str=X7","true","123"])
+        yield row("scheme credential",name,"",": "+scheme+gap+credential);
   for(const name of ["password","token","api-key"])
     for(const body of [" ","<b>","<value>","**","<![CDATA["," <b>**"])
       for(const v of ["Demo42","true","1234","str=X7"])
