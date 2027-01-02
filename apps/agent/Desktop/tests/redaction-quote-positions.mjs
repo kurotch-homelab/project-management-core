@@ -5,7 +5,7 @@ import {protectedText} from "./redaction-unicode.mjs";
 
 const [command,...args]=process.argv.slice(2);
 let batch=[],count=0;
-const retained={emptyPassword:0,emptyUser:0,interruptedType:0}, balanced={...retained};
+const retained={emptyPassword:0,emptyUser:0}, balanced={...retained};
 function check() {
   for(const mode of ["--redact-fixtures","--material-fixtures"]) {
     const run=spawnSync(command,[...args,mode],{encoding:"utf8",input:JSON.stringify(batch.map(row=>row.input)),maxBuffer:32*1024*1024});
@@ -19,7 +19,6 @@ function check() {
       if(mode==="--redact-fixtures" && row.sample && result.includes(row.sample)) {
         const [,afterName,beforeValue]=row.quotes;
         let reason;
-        if(row.name==="password: str" && afterName) reason="interruptedType";
         if(afterName && afterName===beforeValue) {
           if(row.name==="mysql -p") reason="emptyPassword";
           if(row.name==="curl -u app:") reason="emptyUser";
@@ -40,6 +39,6 @@ for(const row of quoteCases()) {
 }
 if(batch.length) check();
 assert.equal(count,262144);
-assert.deepEqual(retained,{emptyPassword:3072,emptyUser:3072,interruptedType:12288});
-assert.deepEqual(balanced,{emptyPassword:192,emptyUser:48,interruptedType:192});
+assert.deepEqual(retained,{emptyPassword:3072,emptyUser:3072});
+assert.deepEqual(balanced,{emptyPassword:192,emptyUser:48});
 console.log(count+" quote placements match the reference and preserve every protected character in both outputs.");

@@ -210,5 +210,85 @@
   [
     "password: kind = [A1, B2]",
     "password: kind = [[伏せ字], [伏せ字]]"
+  ],
+  [
+    "\"password: str\" = \"X7\"",
+    "\"password: str\" = \"[伏せ字]\""
+  ],
+  [
+    "'password: str' = \"X7\"",
+    "'password: str' = \"[伏せ字]\""
+  ],
+  [
+    "`password: str` = \"X7\"",
+    "`password: str` = \"[伏せ字]\""
+  ],
+  [
+    "」password: str」 = \"X7\"",
+    "」password: str」 = \"[伏せ字]\""
+  ],
+  [
+    "』password: str』 = \"X7\"",
+    "』password: str』 = \"[伏せ字]\""
+  ],
+  [
+    "”password: str” = \"X7\"",
+    "”password: str” = \"[伏せ字]\""
+  ],
+  [
+    "）password: str） = \"X7\"",
+    "）password: str） = \"[伏せ字]\""
+  ],
+  [
+    ")password: str) = \"X7\"",
+    ")password: str) = \"[伏せ字]\""
+  ],
+  [
+    "]password: str] = \"X7\"",
+    "]password: str] = \"[伏せ字]\""
+  ],
+  [
+    "}password: str} = \"X7\"",
+    "}password: str} = \"[伏せ字]\""
+  ],
+  [
+    ">password: str> = \"X7\"",
+    ">password: str> = \"[伏せ字]\""
+  ],
+  [
+    "*password: str* = \"X7\"",
+    "*password: str* = \"[伏せ字]\""
+  ],
+  [
+    "_password: str_ = \"X7\"",
+    "_password: str_ = \"[伏せ字]\""
+  ],
+  [
+    "~password: str~ = \"X7\"",
+    "~password: str~ = \"[伏せ字]\""
+  ],
+  [
+    "\\\"password: str\\\" = \"X7\"",
+    "\\\"password: str\\\" = \"[伏せ字]\""
+  ],
+  [
+    "\\'password: str\\' = \"X7\"",
+    "\\'password: str\\' = \"[伏せ字]\""
+  ],
+  [
+    "**）password: str**） = \"X7\"",
+    "**）password: str**） = \"[伏せ字]\""
+  ],
+  [
+    "password: str\"  X7",
+    "password: [伏せ字]\"  X7"
+  ],
+  [
+    "password: str( = X7",
+    "password: [伏せ字] = X7"
+  ],
+  [
+    "password: str\" = 123",
+    "password: str\" = 123"
   ]
 ]

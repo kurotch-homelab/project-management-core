@@ -8,6 +8,9 @@ const assign = /^(?:!=|:=|=>|==|[=:：])/u;
 const alpha = /^[a-z]+$/i;
 const cut = /^[。．、，・]|^[.,;](?=\s)/u;
 const nameClose = /^["'\x60」』”）)\]}>*_~]*/u;
+function afterNameClosings(line, end) {
+  return end + line.slice(end).match(nameClose)[0].length;
+}
 const literal = /^(?:\d+(?:,\d{3})*(?:\.\d+)?|true|false|null|none)$/i;
 const mask = "[伏せ字]";
 
@@ -67,8 +70,7 @@ function sequence(line, open, name) {
 }
 
 function decision(line, nameEnd, element=false) {
-  const suffix = line.slice(nameEnd).match(nameClose)[0];
-  let at = nameEnd + suffix.length, gap = suffix, close;
+  let at = afterNameClosings(line,nameEnd), gap = line.slice(nameEnd,at), close;
   const tagName=/<(?:[\w.-]+:)?[\w.-]+$/u.test(line.slice(0,nameEnd));
   const tagEnd=tagName ? line.indexOf(">",nameEnd) : -1;
   if(tagEnd>=0){at=tagEnd+1;gap="=";}
@@ -104,10 +106,13 @@ function decision(line, nameEnd, element=false) {
     return {rule:"scheme",span:cred && !isLiteral(cred.text)?cred:undefined};
   }
   if (!close || alpha.test(candidate.text)) {
-    const type = close ? [line.slice(at,tail)+line.slice(tail).match(/^\s*/)[0]] : line.slice(at).match(/^([a-z]+)\s*/i);
-    const op = type && line.slice(at+type[0].length).match(assign);
+    const word=line.slice(at).match(/^[a-z]+/i);
+    const typeEnd=close?tail:at+(word?.[0].length??0);
+    const rest=afterNameClosings(line,typeEnd);
+    const operatorAt=rest+line.slice(rest).match(/^\s*/)[0].length;
+    const op=typeEnd>at && line.slice(operatorAt).match(assign);
     if (op) {
-      const rhs = at+type[0].length+op[0].length;
+      const rhs = operatorAt+op[0].length;
       const first = rhs + (line.slice(rhs).match(/^\s*/u))[0].length;
       if(!element && /[\[{]/.test(line[first]??"")) return sequence(line,first,line.slice(0,nameEnd));
       const delimiter = enclosure(line, first);

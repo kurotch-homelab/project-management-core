@@ -176,6 +176,10 @@ public static class ReportRedactor
         int Width(int i) => At(s,i)=='\\' && At(s,i+1) is '"' or '\''?2:1;
         char Symbol(int i) => At(s,i+Width(i)-1);
         bool JapaneseHere(int i) => i<s.Length && s[i]>=128 && JapaneseAt(s.AsSpan(i,Math.Min(2,s.Length-i)))==0;
+        int SkipNameClosings(int at) {
+            while(at<s.Length && "\"'\x60」』”）)]}>*_~".Contains(Symbol(at))) at+=Width(at);
+            return at;
+        }
         Opening OpeningAt(int at) {
             int pair=Open.IndexOf(Symbol(at));
             if(pair<0) return Opening.None;
@@ -261,7 +265,9 @@ public static class ReportRedactor
             bool option=name.StartsWith("--",StringComparison.Ordinal);
             bool assigned=body, separated=body;
             if(!body) {
-                while(at<s.Length && "\"'\x60」』”）)]}>*_~".Contains(Symbol(at))) {separated=true;at+=Width(at);}
+                int afterName=SkipNameClosings(at);
+                separated|=afterName>at;
+                at=afterName;
                 if(option && At(s,at)==' ') {
                     at=Space(s,at);
                     if(At(s,at)=='-') return;
@@ -326,7 +332,7 @@ public static class ReportRedactor
                 if(!terminal && (v.Quoted ? value.All(char.IsAsciiLetter) : at==v.Start)) {
                     int type=v.Quoted?v.Next:at;
                     if(!v.Quoted) while(char.IsAsciiLetter(At(s,type))) type++;
-                    int op=Space(s,type),width=OperatorWidth(op);
+                    int op=Space(s,SkipNameClosings(type)),width=OperatorWidth(op);
                     if(type>at && width>0) {
                         int after=op+width, rhs=Space(s,after);
                         if(assignedTo==null && At(s,rhs) is ('[' or '{')) { Sequence(name,rhs); return; }
