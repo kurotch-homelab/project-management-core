@@ -2,7 +2,7 @@
 export { extensionScopeKey, extensionView } from "./registry.ts";
 export { readReview } from "../reports/review.ts";
 export { splitLines } from "../reports/parts.ts";
-export type { ReportPart, SplitReport } from "../reports/parts.ts";
+export type { ReportField, ReportFixedPart, ReportInputType, ReportPart, ReportTextPart, SplitReport } from "../reports/parts.ts";
 export { reportBasisState } from "../reports/standing.ts";
 export type { BasisState } from "../reports/standing.ts";
 export type { ReportReview, ReportRevision } from "../reports/review.ts";

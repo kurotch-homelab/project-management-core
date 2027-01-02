@@ -44,6 +44,7 @@ export function useReportEdits() {
   const [store] = useState(() => {
     const kept = new Map<string, UnsavedReport>();
     const screens = new Map<string, ReportScreen>();
+    const open = new Map<string, boolean>();
     let refused: RefusedReport[] = [], next = 1;
     function refuse(extensionId: string) {
       const draft = kept.get(extensionId);
@@ -68,6 +69,9 @@ export function useReportEdits() {
       unsaved: () => kept.size + refused.length > 0,
       screen: (key: string) => screens.get(key),
       show(key: string, screen: ReportScreen) { screens.set(key, screen); redraw(); },
+      /** What the owner has opened or closed in a draft, by the number of the part. */
+      isOpen: (jobId: string, part: number) => open.get(jobId + "/" + part),
+      setOpen(jobId: string, parts: readonly number[], value: boolean) { for (const part of parts) open.set(jobId + "/" + part, value); redraw(); },
       /** Switch to something else. Ask first if that gives up the text of the extension, or of any without one. */
       giveUp(extensionId: string | null, proceed: () => void) {
         if (extensionId === null ? !kept.size : !kept.has(extensionId)) return proceed();

@@ -5,7 +5,7 @@ import { extensionScopeKey, extensionView, type ExtensionScope } from "../extens
 import { currentEntries, readEntries, type Entries, type EntryData, type EntrySource } from "./entries.ts";
 import { localDraft, reportMonths, validPeriod, type ReportConfiguration } from "./materials.ts";
 import { bulletInput, timeNow } from "./plan.ts";
-import { partsOf, replaceTexts, validTextChange } from "./parts.ts";
+import { firstError, partsOf, replaceTexts, validTextChange } from "./parts.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
 import { ExtensionFailure, extensionCode, lane, Later, refused, type JobRow } from "./queue.ts";
 import { validChange, type ReportChange } from "./review.ts";
@@ -224,12 +224,21 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
       // A revision never changes, so what is put together here fits if it is still the latest one when it is saved.
       const latest = (await review(c)).revisions.at(-1)!;
       const result = latest.revision === revision ? replaceTexts(splitting(c), latest.body, texts) : { refused: "stale" as const };
-      if ("refused" in result) return result.refused === "stale" ? c.body(null, 409) : c.json({ code: "looksFixed", text: result.text }, 422);
+      if ("refused" in result) {
+        if (result.refused === "stale") return c.body(null, 409);
+        return c.json(result.refused === "wrong" ? { code: "invalidText", text: result.text, error: result.error } : { code: "looksFixed", text: result.text }, 422);
+      }
       if (!result.body.trim()) return c.body(null, 400);
       await review(c, { action: "save", revision, approved, body: result.body });
       return c.body(null, 204);
     }
     if (!validChange(change)) return c.body(null, 400);
+    const split = splitting(c);
+    if (change.action === "approve" && split) {
+      const latest = (await review(c)).revisions.at(-1)!;
+      const wrong = latest.revision === change.revision ? firstError(partsOf(split, latest.body)) : null;
+      if (wrong) return c.json({ code: "invalidText", ...wrong }, 422);
+    }
     await review(c, change);
     return c.body(null, 204);
   });

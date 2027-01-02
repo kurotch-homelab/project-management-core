@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { partsOf, replaceTexts, splitLines, validTextChange, type ReportPart, type SplitReport } from "../reports/parts.ts";
+import { firstError, partsOf, replaceTexts, splitLines, validTextChange, type ReportPart, type SplitReport } from "../reports/parts.ts";
 // @ts-expect-error The fixture is plain JavaScript, like an extension.
 import { finish, split } from "./parts-fixture.mjs";
+// @ts-expect-error The fixture is plain JavaScript, like an extension.
+import * as fields from "./fields-fixture.mjs";
 
 /** Repeats the same numbers on every run. */
 function random(seed: number) {
@@ -81,4 +83,35 @@ test("only a complete change of texts is accepted", () => {
   for (const wrong of [{ revision: 0 }, { revision: 1.5 }, { approved: "no" }, { texts: "本文" }, { texts: [1] }, { texts: ["\0"] }, { texts: ["\ud800"] }, { body: "本文" }, { action: "save" }]) {
     assert.equal(validTextChange({ ...change, ...wrong }), false);
   }
+});
+
+test("how a field looks is taken over as it was meant, or not at all", () => {
+  const one = (extra: object) => partsOf(() => ({ parts: [{ kind: "text", text: "本文", label: "欄", ...extra }] }) as never, "本文");
+  const options = [{ value: "remote", label: "リモート" }, { value: "", label: "未定" }];
+  for (const extra of [{ rule: "書き方", error: "理由", collapsed: true }, { input: { type: "date" } }, { input: { type: "date", min: "2026-01-01", max: "2026-01-01" } }, { input: { type: "choice", options } }]) {
+    assert.deepEqual(one(extra), [{ kind: "text", text: "本文", label: "欄", ...extra }]);
+  }
+  // What does not say anything is left out.
+  assert.deepEqual(one({ rule: "", error: "", collapsed: false, extra: "余分", input: undefined }), [{ kind: "text", text: "本文", label: "欄" }]);
+  for (const wrong of [{ rule: 1 }, { error: [] }, { collapsed: "yes" }, { input: null }, { input: "date" }, { input: { type: "time" } }, { input: { type: "date", min: "2026-02-30" } }, { input: { type: "date", min: "2026-02-02", max: "2026-02-01" } },
+    { input: { type: "choice" } }, { input: { type: "choice", options: [] } }, { input: { type: "choice", options: [{ value: "a" }] } }, { input: { type: "choice", options: [options[0], options[0]] } }]) {
+    assert.equal(one(wrong), null, JSON.stringify(wrong));
+  }
+  assert.deepEqual(partsOf(() => ({ parts: [{ kind: "fixed", text: "本文", label: "見出し", section: true }] }), "本文"), [{ kind: "fixed", text: "本文", label: "見出し", section: true }]);
+  assert.equal(partsOf(() => ({ parts: [{ kind: "fixed", text: "本文", label: "", section: 1 }] }) as never, "本文"), null);
+});
+
+test("only a text that the owner changed is refused for its error", () => {
+  const body = fields.finish({ projects: [{ id: "p0", name: "案件A", days: [{ date: "2026-01-05", seconds: 5400 }] }] }, "", [{ projectId: "p0", text: "作業" }], "概要の文");
+  const texts = ["概要の文", "remote", "", "作業", ""];
+  assert.deepEqual(replaceTexts(fields.split, body, texts.with(1, "home")), { refused: "wrong", text: 1, error: "場所を選んでください。" });
+  assert.deepEqual(replaceTexts(fields.split, body, texts.with(2, "2026-01-05").with(1, "office")), { refused: "wrong", text: 2, error: "作業日より後の日付を選んでください。" });
+  const old = body.replace("remote", "自宅");
+  assert.deepEqual(firstError(partsOf(fields.split, old)), { text: 1, error: "場所を選んでください。" });
+  const next = replaceTexts(fields.split, old, texts.with(1, "自宅").with(3, "直した作業"));
+  assert.ok("body" in next && next.body.includes("自宅") && next.body.includes("直した作業"));
+  assert.deepEqual(replaceTexts(fields.split, old, texts.with(1, "在宅")), { refused: "wrong", text: 1, error: "場所を選んでください。" });
+  // A mark inside a text comes first. Nothing else can be told about the parts then.
+  assert.deepEqual(replaceTexts(fields.split, body, texts.with(1, "home").with(3, "### 場所")), { refused: "mistaken", text: 3 });
+  assert.equal(firstError(null), null);
 });

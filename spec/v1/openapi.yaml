@@ -731,7 +731,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReportReview' }
-              examples: { saved: { externalValue: ./examples/reports/review.json }, parts: { externalValue: ./examples/reports/review-parts.json } }
+              examples: { saved: { externalValue: ./examples/reports/review.json }, parts: { externalValue: ./examples/reports/review-parts.json }, fields: { externalValue: ./examples/reports/review-fields.json } }
         '400': { description: 期間・設定版・依頼または本文版の形式が不正 }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { description: 利用不可、または操作元の権限がない }
@@ -760,10 +760,13 @@ paths:
         '404': { description: 対象の原本を参照できない }
         '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
         '422':
-          description: 本人の文に、プログラムが付ける部分と同じ形の行がある。保存していない。text はその文の番号（0 から）で、1 つに決まらなければ null。
+          description: 保存も承認もしていない。text は本人の文の番号（0 から）。looksFixed は、プログラムが付ける部分と同じ形の行がある文で、1 つに決まらなければ null。invalidText は、変えた文（承認では保存済みの文）が正しくなく、error がその理由。
           content:
             application/json:
-              schema: { type: object, additionalProperties: false, required: [code, text], properties: { code: { const: looksFixed }, text: { type: [integer, 'null'], minimum: 0 } } }
+              schema:
+                oneOf:
+                  - { type: object, additionalProperties: false, required: [code, text], properties: { code: { const: looksFixed }, text: { type: [integer, 'null'], minimum: 0 } } }
+                  - { type: object, additionalProperties: false, required: [code, text, error], properties: { code: { const: invalidText }, text: { type: integer, minimum: 0 }, error: { type: string } } }
         '503': { description: 読取元または保存先を確認できない }
   /v1/reports/{clientId}/{extensionId}/{period}/{id}/{revision}/markdown:
     parameters:
