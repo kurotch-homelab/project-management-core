@@ -43,6 +43,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
       - name: Confirm checkout and SDK
         run: |
           git rev-parse HEAD
@@ -63,6 +68,9 @@ jobs:
           project=apps/agent/Desktop/tests/DesktopChecks.csproj
           dotnet build "$project" -c Release -r "$RID" --warnaserror
           dotnet run --project "$project" -c Release -r "$RID" --no-build -- --native-file-identity "$RID"
+
+      - name: Compare desktop and server redaction with expected results
+        run: node apps/agent/Desktop/tests/redaction-parity.mjs dotnet "apps/agent/Desktop/tests/bin/Release/net10.0/$RID/DesktopChecks.dll"
 
       - name: Publish and check local outputs
         run: |
