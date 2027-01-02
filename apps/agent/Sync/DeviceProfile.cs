@@ -23,6 +23,8 @@ public sealed class DeviceProfile : IDisposable
     readonly SqliteConnection db;
     readonly HttpClient client;
     readonly IDeviceCredentialStore vault;
+    public static string Version => typeof(DeviceProfile).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "開発版";
+    public long SuccessfulRequests { get; private set; }
     public Uri Origin { get; }
     public static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     public static Uri ParseOrigin(string value)
@@ -44,6 +46,8 @@ public sealed class DeviceProfile : IDisposable
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS places(k TEXT PRIMARY KEY, label TEXT NOT NULL, enabled INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS reviewed(place TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS previous_permission(place TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY,source TEXT,place TEXT,t INTEGER);
             CREATE INDEX IF NOT EXISTS timeline ON seen(source,place,t);
             CREATE INDEX IF NOT EXISTS observations_per_place ON seen(place);
@@ -68,7 +72,7 @@ public sealed class DeviceProfile : IDisposable
             Run("INSERT OR IGNORE INTO transmissions SELECT position,'',place,s,e FROM uncertain; DROP TABLE uncertain;");
             migration.Commit();
         }
-        appVersion ??= Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? typeof(DeviceProfile).Assembly.GetName().Version!.ToString();
+        appVersion ??= Version;
         if (Get("materialVersion") != appVersion)
         {
             using var upgrade = Transaction();
@@ -116,9 +120,9 @@ public sealed class DeviceProfile : IDisposable
     public ValueTask ForgetFolder(string place, CancellationToken token) => vault.DeleteAsync(FolderAccount(place), token);
     public async Task Register(string code, string name, CancellationToken token)
     {
-        name = name.Trim(); if (name.Length is < 1 or > 60) throw new ArgumentException("端末名は1〜60文字です。");
+        name = name.Trim(); if (name.Length is < 1 or > 60) throw new ArgumentException("端末名は1〜60文字です。",nameof(name));
         code = string.Concat(code.Where(c => c != '-' && !char.IsWhiteSpace(c))).ToUpperInvariant().Replace('O', '0').Replace('I', '1').Replace('L', '1');
-        if (code.Length != 20 || code.Any(c => !"0123456789ABCDEFGHJKMNPQRSTVWXYZ".Contains(c))) throw new ArgumentException("登録コードを確認してください。");
+        if (code.Length != 20 || code.Any(c => !"0123456789ABCDEFGHJKMNPQRSTVWXYZ".Contains(c))) throw new ArgumentException("Web で発行した20文字の登録コードを入力してください。",nameof(code));
         var account = "pair-" + Hash(Origin.AbsoluteUri + code);
         var secret = await vault.ReadAsync(account, token);
         if (secret == null)
@@ -143,6 +147,8 @@ public sealed class DeviceProfile : IDisposable
         using var tx = Transaction();
         if (Get("device") != device)
         {
+            Run("INSERT OR IGNORE INTO previous_permission SELECT k FROM places WHERE enabled>0; DELETE FROM reviewed WHERE place IN (SELECT place FROM previous_permission)");
+            Set("placesReviewed",""); Set("lastSync",""); Set("timeState","");
             Run("DELETE FROM pending; DELETE FROM delivered; DELETE FROM received; DELETE FROM transmissions; UPDATE places SET enabled=0;");
             ResumeRecovery(); Set("reconcile", "");
             Set("highest", through.ToString());
@@ -198,13 +204,14 @@ public sealed class DeviceProfile : IDisposable
             var delay = response.Headers.RetryAfter; var after = delay?.Date ?? DateTimeOffset.UtcNow.Add(delay?.Delta ?? TimeSpan.FromMinutes(1));
             response.Dispose(); throw new RetryLater(after);
         }
+        if(response.IsSuccessStatusCode) SuccessfulRequests++;
         return response;
     }
     static string Instant(long t) => DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
     readonly SemaphoreSlim sending = new(1, 1);
     async Task Recover(CancellationToken token)
     {
-        var through = await Status(typeof(DeviceProfile).Assembly.GetName().Version!.ToString(), token);
+        var through = await Status(Version, token);
         var latest = Math.Max(long.Parse(Get("highest")), long.Parse(Rows("SELECT COALESCE(MAX(position),0) FROM transmissions")[0][0]));
         if (through < long.Parse(Get("confirmed")) || through > latest) throw new InvalidDataException("受領位置を確認できません。");
         using (var tx = Transaction())

@@ -44,7 +44,7 @@ internal static class PublishedFixture
             }else if(phase=="server-lose"){
                 p.Run("UPDATE places SET enabled=2 WHERE label IN ('example-place','example-second')");
             }
-            collector.Queue(0);await p.Send(default);await p.Status("1.0",default);
+            collector.Queue(0);await p.Send(default);await p.Status(DeviceProfile.Version,default);
             try{
                 foreach(var source in sources)await materials.Scan(source,ActivityCollector.Root(source),0,now,default);
             }catch(HttpRequestException e)when(phase=="server-lose"&&e.Message=="Synthetic lost receipt"){return 0;}
@@ -60,7 +60,7 @@ internal static class PublishedFixture
             return 0;
         }
         if(phase=="server-revoked"){
-            try{await p.Status("1.0",default);return 1;}catch(HttpRequestException e)when(e.StatusCode==System.Net.HttpStatusCode.Unauthorized){return 0;}
+            try{await p.Status(DeviceProfile.Version,default);return 1;}catch(HttpRequestException e)when(e.StatusCode==System.Net.HttpStatusCode.Unauthorized){return 0;}
         }
         if(phase=="server-clean"){if(p.Get("vault")!="")await vault.DeleteAsync(p.Get("vault"),default);return 0;}
         if(phase=="clean"){await vault.DeleteAsync("pair-"+DeviceProfile.Hash(origin.AbsoluteUri+code),default);return 0;}
@@ -69,7 +69,7 @@ internal static class PublishedFixture
             var c=new ActivityCollector(p,FileIdentity.FromHandle,_=>"example-place");p.Set("claude","on");
             c.Collect("claude",Path.Combine(directory,"logs"),0,1900000000,default);
             p.Run("UPDATE places SET enabled=1");c.Queue(0);
-            await p.Status("1.0",default);
+            await p.Status(DeviceProfile.Version,default);
             try{await p.Send(default);}catch(HttpRequestException){return 0;}return 1;
         }
         await p.Send(default);return p.Get("confirmed")=="1"?0:1;

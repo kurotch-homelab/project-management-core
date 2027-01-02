@@ -30,7 +30,7 @@ internal static class DesktopUpdates
     sealed class WindowsUpdates(UpdateManager manager) : IDesktopUpdates
     {
         UpdateInfo? update;
-        public string Label => update == null ? "更新を確認" : "更新があります";
+        public string Label => update == null ? "新しい版はありません" : "更新があります";
         public async Task Check(CancellationToken token) => update = await manager.CheckForUpdatesAsync().WaitAsync(token);
         public async Task Apply(CancellationToken token)
         {
@@ -58,7 +58,7 @@ internal static class DesktopUpdates
         static readonly UpdateFound Found = (_, _, _, _) => available = true;
         static readonly UpdateFound Missing = (_, _, _, _) => available = false;
         static nint observer;
-        public string Label => available ? "更新があります" : "更新を確認";
+        public string Label => available ? "更新があります" : "更新の確認結果は更新画面に表示されます。";
         public static SparkleUpdates? Create()
         {
             var bundle = Msg(objc_getClass("NSBundle"), sel_registerName("mainBundle"));

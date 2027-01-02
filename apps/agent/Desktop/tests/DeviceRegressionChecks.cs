@@ -226,12 +226,21 @@ internal static partial class Program
     sealed class SetupTransport : HttpMessageHandler
     {
         public bool Block, Cancelled, BlockMaterials, MaterialsCancelled; public int MaterialRequests;
-        public int StatusRequests, EventRequests, Claims;
+        public int StatusRequests, EventRequests, Claims, Registrations;
+        public bool Revoked, Offline;
+        public string? AppVersion;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token)
         {
             if (req.RequestUri!.Host == "other.example.test") return new(HttpStatusCode.Gone);
+            if(req.RequestUri.AbsolutePath.EndsWith("registrations")) {
+                Revoked=false;Registrations++;
+                return Reply(new {protocolVersion=2,deviceId="example-"+Registrations,receivedThrough=0,expiresAt="2035-01-01T00:00:00Z"});
+            }
             if (req.RequestUri.AbsolutePath.EndsWith("claim")) { Claims++; return new(HttpStatusCode.NoContent); }
-            if (req.RequestUri.AbsolutePath.EndsWith("status")) { StatusRequests++; return Reply(new { protocolVersion = 2, receivedThrough = 0 }); }
+            if (req.RequestUri.AbsolutePath.EndsWith("status")) { StatusRequests++;AppVersion=(await req.Content!.ReadFromJsonAsync<JsonElement>(token)).GetProperty("appVersion").GetString();
+                if(Offline)throw new HttpRequestException();
+                if(Revoked)return new(HttpStatusCode.Unauthorized);
+                return Reply(new { protocolVersion = 2, receivedThrough = 0 }); }
             if (req.RequestUri.AbsolutePath.EndsWith("materials"))
             {
                 MaterialRequests++;
@@ -240,8 +249,48 @@ internal static partial class Program
             }
             EventRequests++;
             if (Block) { try { await Task.Delay(Timeout.Infinite, token); } finally { Cancelled = true; } }
-            return Reply(new { protocolVersion = 2, deviceId = "demo", receivedThrough = (await req.Content!.ReadFromJsonAsync<JsonElement>(token)).GetProperty("events").EnumerateArray().Last().GetProperty("position").GetInt64() });
+            return Reply(new { protocolVersion = 2, deviceId = Registrations>0?"example-"+Registrations:"demo", receivedThrough = (await req.Content!.ReadFromJsonAsync<JsonElement>(token)).GetProperty("events").EnumerateArray().Last().GetProperty("position").GetInt64() });
         }
+    }
+    static async Task RegistrationWalk()
+    {
+        var dir=Directory.CreateTempSubdirectory("device-walk-");
+        var handler=new SetupTransport();var platform=new FakePlatform();var clock=new TestClock();
+        var logs=dir.CreateSubdirectory("logs");
+        var work=dir.CreateSubdirectory("example-work");
+        File.WriteAllText(Path.Combine(logs.FullName,"example.jsonl"),JsonSerializer.Serialize(new {type="user",cwd=work.FullName,
+            timestamp=clock.Now.AddMinutes(-1),uuid="example",message=new {role="user",content="Example request"}})+"\n");
+        var window=new DeviceWindow(dir.FullName,platform,_=>Task.FromResult(Array.Empty<CliState>()),handler,platform,clock,_=>logs.FullName);
+        try {
+            window.Show();
+            IEnumerable<T> Views<T>() where T:Control=>window.GetVisualDescendants().OfType<T>().Where(t=>t.IsEffectivelyVisible);
+            void Click(string text)=>Views<Button>().Single(b=>Equals(b.Content,text)).RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            bool Message(string text)=>Views<TextBlock>().Any(t=>t.Text?.Contains(text)==true);
+            void SetCode(string code)=>Views<TextBox>().Single(t=>t.Watermark=="登録コード").Text=code;
+            Views<TextBox>().Single(t=>t.Watermark=="https://…").Text="http://example.test";
+            Click("登録・再接続");await Until(()=>Message("パスやクエリ"));
+            Views<TextBox>().Single(t=>t.Watermark=="https://…").Text="https://example.test";
+            Click("登録・再接続");await Until(()=>Message("20文字"));
+            SetCode("123456789ABCDEFGHJKM");Click("登録・再接続");await Until(()=>Views<CheckBox>().Any(c=>Equals(c.Content,"Claude Code")));
+            Click("収集設定を保存");await Until(()=>Message("1つ以上"));
+            Views<CheckBox>().Single(c=>Equals(c.Content,"Claude Code")).IsChecked=true;
+            Views<TextBox>().Single(t=>t.Watermark=="YYYY-MM-DD").Text="2020-01-01";
+            Click("収集設定を保存");await Until(()=>Views<TextBox>().Any(t=>t.Text=="example-work"));
+            Views<ComboBox>().Single().SelectedIndex=1;Click("選択を保存して完了");await Until(()=>Views<Button>().Any(b=>Equals(b.Content,"今すぐ同期")));
+            Click("今すぐ同期");await Until(()=>handler.EventRequests>0 && window.Status.Contains("接続済み"));
+            var status=handler.StatusRequests;
+            clock.Now=clock.Now.AddSeconds(1);handler.Offline=true;Click("今すぐ同期");await Until(()=>handler.StatusRequests>status && Message("接続できません"));
+            handler.Offline=false;handler.Revoked=true;Click("今すぐ同期");await Until(()=>Message("取り消した端末は"));
+            Views<Button>().First(b=>Equals(b.Content,"変更")).RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            SetCode("223456789ABCDEFGHJKM");Click("登録・再接続");await Until(()=>handler.Registrations==2 && Views<Button>().Any(b=>Equals(b.Content,"収集設定を保存")));
+            Click("収集設定を保存");await Until(()=>Message("前回は許可") && Message("まだ選んでいない場所 1 件"));
+            Check(Views<ComboBox>().Single().SelectedIndex==-1,"New registration requires a new workspace choice");
+            var events=handler.EventRequests;
+            Views<TextBox>().Single(t=>t.Text=="example-work").Text="renamed";
+            Click("選択を保存して完了");await Until(()=>Message("送る場所がない"));
+            Click("今すぐ同期");await Until(()=>window.Status.Contains("接続済み"));
+            Check(events==handler.EventRequests && handler.AppVersion==DeviceProfile.Version,"No send after replacement until consent; real version sent");
+        } finally {await window.Finish();dir.Delete(true);}
     }
     static async Task ReviewSetup()
     {
@@ -263,14 +312,14 @@ internal static partial class Program
                 Button Action(string title) => Views<Button>().Single(b => b.Content?.ToString() == title);
                 Check(window.Title == "案件管理" && Views<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text!.Contains("まだ選んでいない場所 1 件")), "Product name and collapsed unreviewed count");
                 Click(Action("試しに作る")); await Until(() => probes >= 2);
-                await Until(() => Views<TextBlock>().Any(t => t.Text?.Contains("利用できる CLI がありません") == true));
+                await Until(() => Views<TextBlock>().Any(t => t.Text?.Contains("Claude Code と Codex を利用できません") == true));
                 await window.Tick();
-                Check(Views<TextBlock>().Any(t => t.Text?.Contains("利用できる CLI がありません") == true), "Preview feedback survives sync");
+                Check(Views<TextBlock>().Any(t => t.Text?.Contains("Claude Code と Codex を利用できません") == true), "Preview feedback survives sync");
                 clock.Now = clock.Now.AddMinutes(3); await window.GenerationTick(); await Until(() => http.Claims > 0);
                 Check(probes >= 3, "Background generation refreshes provider discovery");
                 Click(Views<Button>().First(b => b.IsEffectivelyVisible && b.Content?.ToString() == "変更"));
                 var fields = Views<TextBox>().Where(t => t.IsEffectivelyVisible).ToArray(); fields[0].Text = "https://other.example.test"; fields[2].Text = "123456789ABCDEFGHJKM";
-                Click(Action("登録・再接続")); await Until(() => window.Status.Contains("登録コード"));
+                Click(Action("登録・再接続")); await Until(() => Views<TextBlock>().Any(t=>t.IsEffectivelyVisible && t.Text?.Contains("登録コードが無効")==true));
                 clock.Now = clock.Now.AddMinutes(6); await window.Tick();
                 Check(http.StatusRequests >= 2 && File.ReadAllText(Path.Combine(temp.FullName, "origin")) == origin.AbsoluteUri, "Failed switch keeps original synchronization alive");
                 var change = Views<Button>().Where(b => b.Content?.ToString() == "変更").ToArray(); Click(change[2]);

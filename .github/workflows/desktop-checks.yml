@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'apps/agent/**'
+      - 'package.json'
       - 'packages/protocol/**'
       - '.github/workflows/desktop-checks.yml'
 
@@ -90,7 +91,7 @@ jobs:
           mkdir -p "$bundle/MacOS" "$bundle/Resources"
           cp -R build/desktop-publish/. "$bundle/MacOS/"
           cp apps/agent/Desktop/Assets/tray.icns "$bundle/Resources/"
-          cp apps/agent/Desktop/Info.plist "$bundle/"
+          mv "$bundle/MacOS/Info.plist" "$bundle/"
           plutil -lint "$bundle/Info.plist"
 
       - name: Exercise the published Windows fixture

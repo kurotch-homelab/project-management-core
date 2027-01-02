@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <RepositoryManifest>$(MSBuildThisFileDirectory)../../package.json</RepositoryManifest>
+    <AgentVersion Condition="'$(AgentVersion)' == '' and Exists('$(RepositoryManifest)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(RepositoryManifest)')), '(?m)^  "version": "([^"]+)"').Groups[1].Value)</AgentVersion>
+    <Version Condition="'$(AgentVersion)' != ''">$(AgentVersion)</Version>
+    <Version Condition="'$(AgentVersion)' == ''">0.0.0</Version>
+    <InformationalVersion Condition="'$(AgentVersion)' == ''">開発版</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

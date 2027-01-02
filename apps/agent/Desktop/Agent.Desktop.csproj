@@ -21,4 +21,13 @@
     <Compile Remove="tests/**/*.cs" />
     <InternalsVisibleTo Include="DesktopChecks" />
   </ItemGroup>
+  <Target Name="WriteMacBundleVersion" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
+    <Copy SourceFiles="Info.plist" DestinationFiles="$(PublishDir)/Info.plist" />
+    <XmlPoke XmlInputPath="$(PublishDir)/Info.plist" Query="/plist/dict/key[.='CFBundleShortVersionString']/following-sibling::string[1]" Value="$(Version)" />
+    <XmlPoke XmlInputPath="$(PublishDir)/Info.plist" Query="/plist/dict/key[.='CFBundleVersion']/following-sibling::string[1]" Value="$(Version.Split('-')[0])" />
+  </Target>
+  <Target Name="PackWindowsAgent" AfterTargets="Publish" Condition="'$(BuildAgentInstaller)' == 'true'">
+    <Error Condition="'$(RuntimeIdentifier)' != 'win-x64' or '$(AgentVersion)' == ''" Text="Windows packaging requires win-x64 and a release version." />
+    <Exec Command="vpk pack --packId ProjectManagement.Agent --packVersion &quot;$(Version)&quot; --packDir &quot;$([System.IO.Path]::GetFullPath('$(PublishDir)'))&quot; --mainExe Agent.Desktop.exe" />
+  </Target>
 </Project>
