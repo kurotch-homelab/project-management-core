@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { readReview, updateReview, type ReportChange } from "./review.ts";
 import { HTTPException } from "hono/http-exception";
 import type { KeptSources, ReportSources } from "./plan.ts";
-import { basisState, lockOwner, materialProject, nameable, routingVersion, readRouting, type Basis, type Routing } from "./standing.ts";
+import { basisState, lockOwner, materialProject, nameable, shownVersion, readRouting, type Basis, type Routing } from "./standing.ts";
 import type { OwnerScope } from "../sync/scope.ts";
 
 export interface ReportTarget { scope: string; clientId: string; extensionId: string; period: string }
@@ -27,6 +27,8 @@ export interface ReportJob {
   id: string;
   state: "pending" | "completed" | "denied" | "failed";
   original: Original | null;
+  /** The time entries could not be read. The server goes on by itself. */
+  postponed?: true;
   /** An assignment or membership behind the finished text has changed since. */
   moved?: true;
   /** Present for drafts written by a device. */
@@ -81,19 +83,20 @@ function shownSources(sources: KeptSources | null, clientId: string, routing: Ro
 
 /** What a server does for a draft from bullets. Each step checks the session and permissions again. */
 export interface BulletWork<T> {
-  /** Reads what is not in the database. */
+  /** Resolves the session and its permissions, without any lock. */
   open(): Promise<OwnerScope>;
-  /** Chooses the input under the lock of the owner. */
+  /** Reads the time entries. Called once per transaction, with all locks held. */
+  read(): Promise<void>;
+  /** Chooses the input from them. */
   select(db: PoolClient, setting: number): Promise<T>;
   write(selected: T): Promise<Generated>;
-  /** Reads the time entries again, before the locks are taken again. */
-  refresh(): Promise<void>;
-  /** With all locks held, in the transaction that saves. False if the input has to be chosen again. */
+  /** After they were read again, in the transaction that saves. False if the input has to be chosen again. */
   holds(db: PoolClient, output: Generated): Promise<boolean>;
 }
 
-/** Time entries could not be read again. The job stays, and the next look at it goes on. */
+/** The time entries could not be read. That is no failure: the job stays and is taken up again. */
 export class Postponed extends Error {}
+const postponed = "sourceUnavailable";
 
 /** How long a server may be silent before another one takes over its job. */
 export const workerLease = "interval '2 minutes'";
@@ -155,7 +158,7 @@ export function reportStore(pool: Pool) {
         if (version !== undefined && version !== current) throw new HTTPException(409);
         const args = params(target);
         if (id) args.push(id);
-        const { rows } = await db.query<ReportJob & { method: ReportMethod; generation: Omit<ReportGeneration, "sources"> & { sources: KeptSources | null }; basis: unknown }>(`SELECT j.id,j.state,j.method,
+        const { rows } = await db.query<ReportJob & { method: ReportMethod; generation: Omit<ReportGeneration, "sources"> & { sources: KeptSources | null }; basis: unknown }>(`SELECT j.id,j.state,j.method,j.state='pending' AND j.method='bullets' AND j.reason IS NOT DISTINCT FROM '${postponed}' AS postponed,
           j.basis - 'materials' - 'inherited' - 'records' AS basis,
           CASE WHEN o.job_id IS NOT NULL THEN json_build_object('version',o.version,'included',o.included,
             'excluded',o.excluded,'body',o.body) END AS original,
@@ -175,7 +178,7 @@ export function reportStore(pool: Pool) {
           ORDER BY j.created_at DESC,j.id DESC`, args);
         const routing = await readRouting(db, owner);
         authorize();
-        return rows.map(({ id, state, original, method, generation, basis }) => ({ method, row: { id, state, original,
+        return rows.map(({ id, state, original, postponed, method, generation, basis }) => ({ method, row: { id, state, original, ...(postponed && { postponed }),
           ...(basisState(basis, target.clientId, routing) === "changed" && { moved: true }),
           ...(generation && { generation: { ...generation, sources: shownSources(generation.sources, target.clientId, routing) } }) } as ReportJob }));
       });
@@ -183,7 +186,7 @@ export function reportStore(pool: Pool) {
 
     /**
      * Takes a pending job of this method for one server. Another one can take it over when the lease ends, so a stopped
-     * server never blocks it, and only the holder can finish it. Nothing is locked while `generate` reads and writes.
+     * server never blocks it, and only the holder can finish it. Nothing is locked while `generate` writes.
      */
     async execute<T>(target: ReportTarget, id: string, work: BulletWork<T>) {
       const args = [...params(target), id];
@@ -194,46 +197,38 @@ export function reportStore(pool: Pool) {
       if (!job) return;
       const renewal = setInterval(() => void pool.query(`UPDATE public.report_jobs SET worker_until=clock_timestamp()+${workerLease}
         WHERE ${jobKey} AND worker=$6`, [...args, worker]).catch(() => {}), 30_000);
-      const locked = async (db: PoolClient, owner: OwnerScope) => {
+      const held = async (db: PoolClient) => (await db.query(`SELECT 1 FROM public.report_jobs WHERE ${jobKey} AND state='pending' AND worker=$6 FOR UPDATE`, [...args, worker])).rowCount === 1;
+      /** All locks, in the order everyone takes them, and then the entries. False if another server has the job. */
+      const ready = async (db: PoolClient, owner: OwnerScope) => {
         await lockOwner(db, owner);
         if (await lockSetting(db, target) !== job.setting_version) throw new HTTPException(403);
+        if (!await held(db)) return false;
+        await lockPeriod(db, target);
+        await work.read();
+        return true;
       };
-      const waitedTooLong = 150;
-      const held = async (db: PoolClient) => (await db.query(`SELECT 1 FROM public.report_jobs WHERE ${jobKey} AND state='pending' AND worker=$6 FOR UPDATE`, [...args, worker])).rowCount === 1;
       let state: ReportJob["state"] = "failed";
       let reason: string | null = null;
       try {
         for (let attempt = 0; attempt < 10; attempt++) {
           const owner = await work.open();
-          const selected = await transaction(async db => {
-            await locked(db, owner);
-            return work.select(db, job.setting_version);
+          const selected = await transaction(async db => await ready(db, owner) ? { input: await work.select(db, job.setting_version) } : null);
+          if (!selected) return;
+          const output = await work.write(selected.input);
+          const finished = await transaction(async db => {
+            if (!await ready(db, owner)) return true;
+            if (!await work.holds(db, output)) return false;
+            await completeJob(db, target, id, output);
+            return true;
           });
-          const output = await work.write(selected);
-          for (let look = 0; ; look++) {
-            if (look === 5) throw new Postponed();
-            await work.refresh();
-            const read = performance.now();
-            const finished = await transaction(async db => {
-              await locked(db, owner);
-              if (!await held(db)) return true;
-              await lockPeriod(db, target);
-              // The entries have no lock. Read them again if it took long to get these.
-              if (performance.now() - read > waitedTooLong) return null;
-              if (!await work.holds(db, output)) return false;
-              await completeJob(db, target, id, output);
-              return true;
-            });
-            if (finished) return;
-            if (finished === false) break;
-          }
+          if (finished) return;
         }
         reason = "rewriteLimit";
       } catch (error) {
         // A lost database says nothing about the job. Its lease ends, and it is taken up again.
         if (!(error instanceof HTTPException) && typeof (error as { code?: unknown }).code === "string") throw error;
         if (error instanceof Postponed) {
-          await pool.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL WHERE ${jobKey} AND worker=$6`, [...args, worker]);
+          await pool.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,reason=$7 WHERE ${jobKey} AND worker=$6`, [...args, worker, postponed]);
           return;
         }
         state = refused(error) ? "denied" : "failed";
@@ -241,6 +236,19 @@ export function reportStore(pool: Pool) {
       await transaction(async db => {
         if (await held(db)) await db.query(`UPDATE public.report_jobs SET state=$6,reason=$7,worker=NULL,worker_until=NULL WHERE ${jobKey}`, [...args, state, reason]);
       });
+    },
+
+    /**
+     * Bullets nobody is working on: postponed ones, those of a server that stopped, and those one never got to. A request
+     * that has just arrived is left to the session that made it.
+     */
+    async unattended(extensionIds: readonly string[]) {
+      await pool.query(`UPDATE public.report_jobs SET state='failed',reason='expired',worker=NULL,worker_until=NULL
+        WHERE state='pending' AND method='bullets' AND reason=$1 AND ${workerFree} AND created_at <= clock_timestamp()-interval '7 days'`, [postponed]);
+      const { rows } = await pool.query<ReportTarget & { id: string }>(`SELECT scope,client_id AS "clientId",extension_id AS "extensionId",period,id FROM public.report_jobs
+        WHERE state='pending' AND method='bullets' AND extension_id=ANY($1) AND ${workerFree}
+          AND (reason=$2 OR worker IS NOT NULL OR created_at <= clock_timestamp()-interval '2 minutes') ORDER BY created_at LIMIT 50`, [extensionIds, postponed]);
+      return rows;
     },
 
     /** Stops a draft that a device has not finished. It can be made from bullets instead, under the same request. */
@@ -275,6 +283,8 @@ export function reportStore(pool: Pool) {
           jsonb_array_elements(coalesce(basis->'inherited','[]')||coalesce(basis->'materials','[]')) AS ref WHERE ${jobKey} ORDER BY ref->>0`;
         const { rows: places } = await db.query<{ workspace: string; day: string; count: number }>(
           `SELECT workspace,day,count(*)::int AS count FROM (${used}) used GROUP BY workspace,day`, [...params(target), id]);
+        const { rows: [{ texts }] } = await db.query<{ texts: number }>(`SELECT count(*)::int AS texts FROM (${used}) used
+          JOIN public.report_materials m ON m.scope=$1 AND m.id=used.id AND m.text IS NOT NULL`, [...params(target), id]);
         const routing = await readRouting(db, owner);
         const shown = places.flatMap(({ workspace, day, count }) => {
           const projectId = materialProject(workspace, day, target.clientId, routing);
@@ -290,7 +300,7 @@ export function reportStore(pool: Pool) {
           ) SELECT page.id,page.workspace,page.project_id AS "projectId",page.day,page.at,m.kind,m.text
           FROM page LEFT JOIN public.report_materials m ON m.scope=$1 AND m.id=page.id ORDER BY page.day,page.at NULLS LAST,page.id`,
         [...params(target), id, shown.map(p => p.workspace), shown.map(p => p.day), shown.map(p => p.projectId), limit, offset]);
-        return { version: routingVersion(routing), total, hidden: places.reduce((sum, place) => sum + place.count, 0) - total,
+        return { version: shownVersion(routing, texts), total, hidden: places.reduce((sum, place) => sum + place.count, 0) - total,
           materials: rows.map(row => ({ ...row, at: row.at?.toISOString() ?? null })) };
       });
     },

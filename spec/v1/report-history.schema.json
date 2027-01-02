@@ -89,6 +89,10 @@
               },
               "generation": {
                 "$ref": "./report-generation.schema.json#/$defs/Generation"
+              },
+              "postponed": {
+                "const": true,
+                "description": "時間記録を読み取れないため待っている箇条書き。サーバーが自動で再開する"
               }
             }
           }

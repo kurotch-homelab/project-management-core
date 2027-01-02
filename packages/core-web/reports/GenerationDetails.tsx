@@ -9,10 +9,10 @@ import { useSite } from "../shell/context";
 import { Loading } from "../src/states";
 import { providerNames, sourceText, unusedReasons } from "./generation";
 
-interface Props { job: ReportJob; url: string; headers: Record<string, string>; busy: boolean; act(action: "cancel" | "bullets"): void; again(): void }
+interface Props { job: ReportJob; url: string; headers: Record<string, string>; busy: boolean; act(action: "cancel" | "bullets"): void; again(): void; look(): void }
 
 /** What a draft by a device is made from, what was left out, and what the owner can do meanwhile. */
-export function GenerationDetails({ job, url, headers, busy, act, again }: Props) {
+export function GenerationDetails({ job, url, headers, busy, act, again, look }: Props) {
   const site = useSite();
   const [shown, setShown] = useState(false);
   const { generation } = job;
@@ -42,14 +42,15 @@ export function GenerationDetails({ job, url, headers, busy, act, again }: Props
     </SpaceBetween>}
     {job.state === "failed" && generation.reason === "rewriteLimit" && <div><Button disabled={busy} onClick={again}>今の内容で作り直す</Button></div>}
     {job.state === "completed" && <Button ariaExpanded={shown} onClick={() => setShown(!shown)}>{shown ? "元の素材を閉じる" : "元の素材を見る"}</Button>}
-    {shown && <Evidence key={String(job.moved)} url={`${url}/${job.id}/materials`} headers={headers} />}
+    {shown && <Evidence moved={!!job.moved} restarted={look} url={`${url}/${job.id}/materials`} headers={headers} />}
   </SpaceBetween>;
 }
 
 interface Row { id: string; workspace: string; day: string; at: string | null; kind: "request" | "reply" | "commit" | null; text: string | null }
 const kinds = { request: "依頼", reply: "報告", commit: "コミット" };
 
-function Evidence({ url, headers }: { url: string; headers: Record<string, string> }) {
+function Evidence({ url, headers, moved, restarted }: { url: string; headers: Record<string, string>; moved: boolean;
+  /** The rest of the page may name what has just gone from here. */ restarted(): void }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [hidden, setHidden] = useState(0);
@@ -68,45 +69,55 @@ function Evidence({ url, headers }: { url: string; headers: Record<string, strin
     if (!response.ok) throw new Error();
     return await response.json() as { version: string; total: number; hidden: number; materials: Row[] };
   }
-  async function load(offset: number) {
+  /** `recheck` looks whether the pages shown are still right, and leaves them alone if they are. */
+  async function load(offset: number, recheck = false) {
     active.current?.abort();
     const controller = active.current = new AbortController();
     setBusy(true);
     setMessage("");
-    setNote("");
     try {
       let data = await read(offset, controller.signal);
       if (controller.signal.aborted) return;
-      let start = offset;
-      if (offset && data.version !== version.current) {
-        // The pages shown so far may hold what belongs to another client by now. Nothing of them stays.
+      const known = version.current;
+      if (recheck && data.version === known) return;
+      const changed = known !== null && data.version !== known;
+      if (changed) {
+        // The pages shown so far may hold what was deleted or belongs to another client by now. Nothing of them stays.
         setRows([]);
         setTotal(null);
-        start = 0;
-        data = await read(0, controller.signal);
+        if (offset) data = await read(0, controller.signal);
         if (controller.signal.aborted) return;
-        setNote("割り当てか所属が変わったため、最初から読み直しました。");
       }
-      focus.current = offset ? start ? offset : "notice" : null;
+      setNote(changed ? "割り当てか素材が変わったため、最初から読み直しました。" : "");
+      focus.current = changed ? "notice" : offset || null;
       version.current = data.version;
       setTotal(data.total);
       setHidden(data.hidden);
-      setRows(rows => start ? [...rows, ...data.materials] : data.materials);
+      setRows(rows => offset && !changed ? [...rows, ...data.materials] : data.materials);
+      if (changed && !recheck) restarted();
     } catch {
       if (controller.signal.aborted) return;
       // Without an answer it is unknown whether the earlier pages may still be shown.
+      version.current = null;
       setRows([]);
       setTotal(null);
       setHidden(0);
+      setNote("");
       setMessage("元の素材を取得できません。");
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
   }
   useEffect(() => {
+    version.current = null;
     void load(0);
     return () => active.current?.abort();
   }, [url]);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    void load(0, true);
+  }, [moved]);
   // The button that was pressed can be gone. Go on with the first new row, or with the reason for starting over.
   useLayoutEffect(() => {
     const next = focus.current;

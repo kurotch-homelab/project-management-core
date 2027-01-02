@@ -18,9 +18,9 @@ export interface ReportConfiguration {
   months(scope: Readonly<ExtensionScope>, clientId: string): readonly string[];
   /**
    * Trusted material source. When omitted, the server reads the owner's completed billable
-   * solidtime entries of the selected connection and uses each entry's own description.
+   * solidtime entries of the selected connection and uses each entry's own description. It is called while the choices of the owner are locked, and given up after five seconds.
    */
-  read?(scope: Readonly<ExtensionScope>, period: string): Promise<readonly unknown[]>;
+  read?(scope: Readonly<ExtensionScope>, period: string, signal?: AbortSignal): Promise<readonly unknown[]>;
   generate?(input: ReportInput): string | Promise<string>;
   /** The format of reports written by a device. The core adds its rules, the materials and the answer format. */
   prompt?: BuildReportPrompt;

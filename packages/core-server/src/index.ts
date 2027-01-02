@@ -13,6 +13,7 @@ import { automaticDailyLimit, startDueReports } from "../reports/automatic.ts";
 import { claimGeneration, extendGeneration, finishGeneration, receiveDeviceMaterials } from "../reports/device-routes.ts";
 import { reportGeneration } from "../reports/generation.ts";
 import { purgeMaterials } from "../reports/material-store.ts";
+import { periodRange } from "../reports/plan.ts";
 import { reportRoutes } from "../reports/routes.ts";
 import { reportSettingsRoutes } from "../reports/settings-routes.ts";
 import { reportStore } from "../reports/postgres.ts";
@@ -185,12 +186,15 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     return { ...session, ...access };
   }));
   // Report materials use the same entry scope and verified identity as summary reads.
-  async function solidtimeWork(scope: Readonly<ExtensionScope>) {
+  async function solidtimeWork(scope: Readonly<ExtensionScope>, period: string, signal?: AbortSignal) {
     const connection = await settings.selectedConnection();
     if (!connection || connection.connectionId !== scope.connectionId || scope.issuer !== issuer || scope.subject !== subject) {
       throw new Error("Report source unavailable");
     }
-    const read = await readSolidtimeMaterials(connection);
+    // Only the period is read, with a week before it for entries that reach into it.
+    const { from, until } = periodRange(period, "Asia/Tokyo");
+    const instant = (time: number) => new Date(time).toISOString().replace(".000Z", "Z");
+    const read = await readSolidtimeMaterials(connection, { start: instant(from.getTime() - 7 * 86400_000), end: instant(until.getTime()) }, signal);
     if (read.organizationId !== scope.organizationId || read.userId !== scope.userId || read.memberId !== scope.memberId) {
       throw new Error("Report source unavailable");
     }
@@ -200,14 +204,15 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   }
   const installedReports = extensions?.installed.map(item => item.reports && !item.reports.read
     // The rest stays with the extension, so its present grants apply everywhere at once.
-    ? { ...item, reports: Object.create(item.reports, { read: { value: async (scope: Readonly<ExtensionScope>) => (await solidtimeWork(scope)).rows } }) as ReportConfiguration } : item);
+    ? { ...item, reports: Object.create(item.reports, { read: { value: async (scope: Readonly<ExtensionScope>, period: string, signal?: AbortSignal) => (await solidtimeWork(scope, period, signal)).rows } }) as ReportConfiguration } : item);
   if (installedReports?.some(item => item.reports) && pool) {
-    app.route("/v1/reports", reportRoutes(installedReports, reportStore(pool), extensionSession, requestScope));
+    const { app: reportApp, resume } = reportRoutes(installedReports, reportStore(pool), extensionSession, requestScope);
+    app.route("/v1/reports", reportApp);
     const providers = new Map(extensions!.installed.flatMap(({ extension, reports }) => reports ? [[extension.id, {
       reports,
-      async read(session: Awaited<ReturnType<typeof extensionSession>>, period: string) {
-        const { rows, work } = await solidtimeWork(session.scope);
-        return { work, rows: reports.read ? await reports.read(session.scope, period) : rows };
+      async read(session: Awaited<ReturnType<typeof extensionSession>>, period: string, signal: AbortSignal) {
+        const [{ rows, work }, own] = await Promise.all([solidtimeWork(session.scope, period, signal), reports.read?.(session.scope, period, signal)]);
+        return { work, rows: own ?? rows };
       },
     }] as const] : []));
     app.route("/v1", reportSettingsRoutes(pool, new Set(providers.keys()), extensionSession, requestScope));
@@ -223,7 +228,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       if (busy) return;
       busy = true;
       const turn = ticks++;
-      const steps = [active.lapse, active.finishReceived, active.expire,
+      const steps = [active.lapse, active.finishReceived, active.expire, resume,
         ...(turn % 10 === 0 ? [() => startDueReports(pool, providers, extensionSession, now(), dailyLimit)] : [])];
       // One failure, such as an unavailable connection, does not hold up the others. They are tried again.
       for (const step of steps) await step().catch(() => {});

@@ -193,11 +193,20 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`evide
   assert.ok(!(await page.getByRole("main").innerText()).includes("移る会社の記録"));
   assert.equal(await items.count(), 50);
   await evidence.getByText("1 件は、割り当てが変わったため表示しません。").waitFor();
-  const notice = evidence.getByRole("status").filter({ hasText: "割り当てか所属が変わったため、最初から読み直しました。" });
+  const notice = evidence.getByRole("status").filter({ hasText: "割り当てか素材が変わったため、最初から読み直しました。" });
   await notice.waitFor();
-  assert.equal(await focused(), "割り当てか所属が変わったため、最初から読み直しました。");
+  assert.equal(await focused(), "割り当てか素材が変わったため、最初から読み直しました。");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.SCREENSHOTS) await page.screenshot({ path: join(process.env.SCREENSHOTS, `report-evidence-restarted-${width}-${colorScheme}.png`) });
+  // The line above the evidence follows without a reload.
+  await page.getByText("作業場所：app-a", { exact: true }).waitFor();
+  // Deleting counts as a change too.
+  await evidence.getByText("作業0番", { exact: true }).waitFor();
+  assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "app-a" })).status, 200);
+  await more.press("Enter");
+  await evidence.getByText("この素材は消去済みです。").first().waitFor();
+  assert.equal(await evidence.getByText(/^作業\d+番$/).count(), 0);
+  assert.equal(await focused(), "割り当てか素材が変わったため、最初から読み直しました。");
   // Nothing that was shown stays when the next answer does not come.
   await page.route("**/materials?*", route => route.abort("failed"));
   await more.press("Enter");

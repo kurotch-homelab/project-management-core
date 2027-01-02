@@ -11,8 +11,8 @@ import { completeJob, discardRuns, jobKey, lockPeriod, lockSetting, refused, tar
   type ReportProvider, type ReportTarget } from "./postgres.ts";
 import type { ReportSession } from "./routes.ts";
 import { finishReport, readReport, splitSections, type FinishContext, type ReportVersion } from "./sections.ts";
-import { currentEntries, type Entries, type EntryData } from "./entries.ts";
-import { holds as entriesHold, lockOwner, readRouting, stillHolds, type Basis } from "./standing.ts";
+import { currentEntries, withinLimit, type EntryData } from "./entries.ts";
+import { lockOwner, readRouting, stillHolds, type Basis } from "./standing.ts";
 
 export type RunError = "notInstalled" | "notSignedIn" | "limitReached" | "timeout" | "failed";
 export type RunResult = { text: string } | { error: RunError };
@@ -21,7 +21,7 @@ export type RunResult = { text: string } | { error: RunError };
 export interface ReportProviderEntry {
   reports: ReportConfiguration;
   /** Reads the material rows and the intervals, from one upstream read where possible. */
-  read(session: ReportSession, period: string): Promise<EntryData>;
+  read(session: ReportSession, period: string, signal: AbortSignal): Promise<EntryData>;
 }
 
 /** Not possible at the moment. The job waits and is tried again. */
@@ -45,11 +45,6 @@ const leaseTime = "interval '3 minutes'";
 const longestRun = "interval '16 minutes'";
 /** Attempts that came to nothing because something changed, whatever it was. They are not failures, but they end somewhere. */
 const mostRewrites = 10;
-/**
- * Time entries are kept elsewhere and have no lock here. They are read before the locks are taken, and again if it then
- * took longer than this to get them, so the locks never wait for the other service.
- */
-const freshMs = 150;
 const longestWait = "interval '7 days'";
 
 export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, ReportProviderEntry>, resolve: () => Promise<ReportSession>) {
@@ -59,11 +54,14 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     if (!provider) throw new Later("sourceUnavailable");
     let session: ReportSession;
     try { session = await resolve(); } catch { throw new Later("sourceUnavailable"); }
-    /** The time entries as they are now. */
+    /**
+     * The time entries as they are now. Called once per transaction, with all locks held, so that every change made here
+     * is either seen or has to wait. What changes in the other service meanwhile cannot be seen.
+     */
     async function read() {
       let data: EntryData;
-      try { data = await provider!.read(session, job.period); } catch { throw new Later("sourceUnavailable"); }
-      return { data, at: performance.now(), entries: currentEntries(data, session.scope, job.clientId, session.timeZone) };
+      try { data = await withinLimit(signal => provider!.read(session, job.period, signal)); } catch { throw new Later("sourceUnavailable"); }
+      return { data, entries: currentEntries(data, session.scope, job.clientId, session.timeZone) };
     }
     /** The months granted now. */
     function authorize() {
@@ -115,18 +113,18 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
   }
 
   /** What is needed to tell whether an attempt was still about the client. Null if that cannot be read now. */
-  async function present(job: Job) {
-    try {
-      const opened = await open(job);
-      return { ...opened, entries: (await opened.read()).entries };
-    } catch { return null; }
-  }
-  /** An attempt whose sources have changed says nothing about the writer. The caller holds the lock of the owner. */
+  const present = (job: Job) => open(job).catch(() => null);
+
+  /** An attempt whose sources have changed says nothing about the writer. The caller holds all locks. */
   async function outdated(db: PoolClient, job: Job, basis: Basis, now: Awaited<ReturnType<typeof present>>) {
     if (!now) return true;
-    let months: string[];
-    try { months = now.authorize(); } catch { return true; }
-    return !await stillHolds(db, job, basis, await readRouting(db, now.session.scope), months, now.entries);
+    try {
+      const { entries } = await now.read();
+      return !await stillHolds(db, { target: job, basis, routing: await readRouting(db, now.session.scope), months: now.authorize(), entries });
+    } catch (error) {
+      if (refused(error) || error instanceof Later) return true;
+      throw error;
+    }
   }
 
   /** Another device or CLI that has asked for work lately and has not refused this job. */
@@ -208,28 +206,32 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
    */
   async function handOut(job: Job, device: AuthorizedDevice, cli: ReportProvider) {
     const { provider, session, authorize, read } = await open(job);
-    const fresh = await read();
     const names = new Map(session.projects.map(project => [project.id, project.name]));
     const secret = randomBytes(32).toString("base64url");
     const jobId = randomUUID();
-    const handed = await transaction(pool, async db => {
+    return await transaction(pool, async db => {
       await lockOwner(db, session.scope);
       await checkSetting(db, job);
       if (!await holds(db, job)) return undefined;
-      if (await rewrites(db, job) >= mostRewrites) { await end(db, job, "failed", "rewriteLimit"); return { empty: true as const }; }
+      await lockPeriod(db, job);
       if (await lockAuthorizedDevice(db, device) === undefined) throw new Later(null, true);
+      if (await rewrites(db, job) >= mostRewrites) { await end(db, job, "failed", "rewriteLimit"); return { empty: true as const }; }
+      const { data, entries } = await read();
       const routing = await readRouting(db, session.scope, new Set(names.keys()));
+      async function confirm(basis: Basis) {
+        if (!await stillHolds(db, { target: job, basis, routing, months: authorize(), entries, device: { id: device.deviceId } })) throw new Later("changed");
+      }
       const { rows: [{ versions }] } = await db.query<{ versions: ReportVersion[] | null }>(`SELECT report_versions AS versions FROM public.report_jobs WHERE ${jobKey}`, args(job));
       const next = await planNext(db, { versions, target: job, scope: session.scope, clientName: session.clients.find(c => c.id === job.clientId)!.name,
         projectName: id => names.get(id) ?? "名前を確認できない案件", timeZone: session.timeZone, reports: provider.reports,
-        routing, months: authorize(), setting: job.version, data: fresh.data, entries: fresh.entries });
-      // The extension can have taken its time over the format. Permissions of the process have no lock.
-      if (next.kind === "text" && !await stillHolds(db, job, next.basis, routing, authorize(), fresh.entries)) throw new Later("changed");
+        routing, months: authorize(), setting: job.version, data, entries, confirm });
       if (next.kind === "empty") {
         await end(db, job, "failed", "noMaterials");
         await db.query(`UPDATE public.report_jobs SET summary=$6 WHERE ${jobKey}`, [...args(job), JSON.stringify(next.sources)]);
         return { empty: true as const };
       }
+      // The extension can have taken its time over the format. Only its own grants and the clock can have moved.
+      await confirm(next.basis);
       await db.query(`INSERT INTO public.report_runs (id,scope,client_id,extension_id,job_id,device_id,provider,step,step_digest,final,
           max_output,basis,summary,lease_digest,context,lease_until,deadline)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,clock_timestamp()+${leaseTime},clock_timestamp()+${longestRun})`,
@@ -238,30 +240,9 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
         next.finish ? JSON.stringify(next.finish) : null]);
       await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,retry_at=NULL,reason=NULL,summary=$6,
           report_versions=coalesce(report_versions,$7) WHERE ${jobKey}`, [...args(job), JSON.stringify(next.sources), JSON.stringify(next.versions)]);
-      return { basis: next.basis, answer: { jobId, lease: secret, provider: cli, prompt: next.prompt, maxOutputChars: next.maxOutput } };
-    });
-    if (!handed || "empty" in handed) return handed ?? null;
-    if (performance.now() - fresh.at > freshMs) {
-      // Waiting for the locks or writing the prompt took a while. Look at the entries once more before the device gets it.
-      let error: Later | null = null;
-      try {
-        const { entries } = await read();
-        const routing = await transaction(pool, db => readRouting(db, session.scope));
-        if (!entriesHold(handed.basis, job.clientId, routing!, authorize(), entries)) error = new Later("changed");
-      } catch (reason) { error = reason instanceof Later ? reason : new Later("changed"); }
-      if (error) {
-        const { reason, atOnce } = error;
-        // Nobody has seen this attempt, so it leaves no trace.
-        await transaction(pool, async db => {
-          const { rowCount } = await db.query(`SELECT 1 FROM public.report_jobs WHERE ${jobKey} AND state='pending' FOR UPDATE`, args(job));
-          const { rowCount: gone } = await db.query("DELETE FROM public.report_runs WHERE id=$1 AND state='running'", [jobId]);
-          if (rowCount && gone) await db.query(`UPDATE public.report_jobs SET reason=$6,retry_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '1 minute' END WHERE ${jobKey}`, [...args(job), reason, atOnce]);
-          return true;
-        });
-        return null;
-      }
-    }
-    return handed.answer;
+      // The commit settles the answer. Whoever revokes, deletes or moves something either came first or waits for it.
+      return { jobId, lease: secret, provider: cli, prompt: next.prompt, maxOutputChars: next.maxOutput };
+    }) ?? null;
   }
 
   /** The next text this device should write, or null. */
@@ -379,38 +360,28 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     }
   }
 
+  /** One transaction: all locks, the time entries, the check, the extension, the draft. Nothing else is waited for. */
   async function finish(job: Job) {
     const { session, authorize, read } = await open(job);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const fresh = await read();
-      if (await finishWith(job, session, authorize, fresh)) return;
-    }
-    throw new Later("sourceUnavailable");
-  }
-
-  /** False if the locks took so long that the time entries have to be read again. Nothing waits after the check. */
-  async function finishWith(job: Job, session: ReportSession, authorize: () => string[], fresh: { entries: Entries; at: number }) {
-    return await transaction(pool, async db => {
+    await transaction(pool, async db => {
       await lockOwner(db, session.scope);
       await checkSetting(db, job);
       if (!await holds(db, job)) return true;
       await lockPeriod(db, job);
-      const { rows: [run] } = await db.query<{ id: string; step: string; output: string; basis: Basis; summary: KeptSources; provider: ReportProvider; context: FinishContext | null; registered: boolean }>(
-        `SELECT id,step,output,basis,summary,provider,context,EXISTS (SELECT 1 FROM public.sync_devices d WHERE d.device_id=r.device_id
-           AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > clock_timestamp())) AS registered
-         FROM public.report_runs r WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND job_id=$4 AND state='received' FOR UPDATE`,
-        [job.scope, job.clientId, job.extensionId, job.id]);
+      const { rows: [run] } = await db.query<{ id: string; device_id: string; step: string; output: string; basis: Basis; summary: KeptSources; provider: ReportProvider; context: FinishContext | null }>(
+        `SELECT id,device_id,step,output,basis,summary,provider,context FROM public.report_runs
+         WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND job_id=$4 AND state='received' FOR UPDATE`, [job.scope, job.clientId, job.extensionId, job.id]);
       if (!run) {
         await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL WHERE ${jobKey}`, args(job));
         return true;
       }
-      if (performance.now() - fresh.at > freshMs) return undefined;
       const { rowCount: replaced } = await db.query(`SELECT 1 FROM public.report_jobs j JOIN public.report_originals o
           ON (o.scope,o.client_id,o.extension_id,o.period)=(j.scope,j.client_id,j.extension_id,j.period)
         WHERE j.scope=$1 AND j.client_id=$2 AND j.extension_id=$3 AND j.period=$4 AND j.id=$5 AND j.origin='auto' LIMIT 1`, args(job));
       if (replaced) { await end(db, job, "failed", "superseded"); return true; }
+      const { entries } = await read();
       const routing = await readRouting(db, session.scope);
-      if (!run.registered || !await stillHolds(db, job, run.basis, routing, authorize(), fresh.entries)) { await rewrite(db, job); return true; }
+      if (!await stillHolds(db, { target: job, basis: run.basis, routing, months: authorize(), entries, device: { id: run.device_id, run: run.id } })) { await rewrite(db, job); return true; }
       const body = await finished(db, job, run.output, run.context, run.basis, authorize);
       // Grants are code of the extension and have no lock. Ask once more after its other code has run.
       const granted = authorize();

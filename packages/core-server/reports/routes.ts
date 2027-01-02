@@ -4,11 +4,11 @@ import { bodyLimit } from "hono/body-limit";
 import { extensionScopeKey, extensionView, type ExtensionScope, type InstalledExtension } from "../extensions/registry.ts";
 import { validChange, type ReportChange } from "./review.ts";
 import { bulletBasis } from "./plan.ts";
-import { currentEntries, type Entries } from "./entries.ts";
+import { currentEntries, withinLimit, type Entries } from "./entries.ts";
 import { readRouting, stillHolds } from "./standing.ts";
 import { localDraft, reportMonths, selectMaterials, validPeriod } from "./materials.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
-import { Postponed } from "./postgres.ts";
+import { Postponed, refused } from "./postgres.ts";
 
 export interface ReportSession {
   scope: ExtensionScope;
@@ -35,7 +35,8 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
   // One reader per app avoids exhausting the DB pool. The lease on the job also covers other server processes.
   let worker = Promise.resolve();
   const scheduled = new Set<string>();
-  function schedule(target: ReportTarget, id: string, checkOwner: () => void) {
+  /** Without `checkOwner` the server goes on by itself with what the owner had asked for. */
+  function schedule(target: ReportTarget, id: string, checkOwner: () => void = () => {}) {
     const key = JSON.stringify([target, id]);
     if (scheduled.has(key)) return;
     scheduled.add(key);
@@ -56,14 +57,16 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     worker = worker.then(() => store.execute(target, id, {
       async open() {
         checkOwner();
-        session = await resolve();
-        authorize();
-        if (!reports.read) throw new Error("Report source unavailable");
-        rows = await reports.read(session.scope, target.period);
-        session.check();
-        session = await resolve();
+        // A connection that cannot be looked up now says nothing about the permission.
+        session = await resolve().catch(error => { throw refused(error) ? error : new Postponed(); });
         authorize();
         return session.scope;
+      },
+      async read() {
+        const { scope, timeZone } = session!;
+        try { rows = await withinLimit(async signal => reports.read!(scope, target.period, signal)); } catch { throw new Postponed(); }
+        entries = currentEntries({ rows, work: [] }, scope, target.clientId, timeZone);
+        authorize();
       },
       async select(db, setting) {
         const { scope, projects, timeZone } = session!;
@@ -78,17 +81,12 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
         if (typeof body !== "string" || body.includes("\0")) throw new Error("Invalid draft");
         return { body, included, excluded, basis };
       },
-      async refresh() {
-        const { scope, timeZone } = session!;
-        try { rows = await reports.read!(scope, target.period); } catch { throw new Postponed(); }
-        entries = currentEntries({ rows, work: [] }, scope, target.clientId, timeZone);
-      },
       async holds(db, { basis }) {
         const months = authorize();
-        return stillHolds(db, target, basis!, await readRouting(db, session!.scope), months, entries);
+        return stillHolds(db, { target, basis, routing: await readRouting(db, session!.scope), months, entries });
       },
     })).catch(() => {
-      // Nothing was saved. Another server, a re-read or a replay of the request resumes it once the lease ends.
+      // Nothing was saved. Another server or the next round resumes it once the lease ends.
     }).finally(() => { scheduled.delete(key); });
   }
 
@@ -192,5 +190,7 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     c.header("X-Content-Type-Options", "nosniff");
     return c.body(result.revisions[0].body);
   });
-  return app;
+  return { app, async resume() {
+    for (const { id, ...target } of await store.unattended([...providers.keys()])) schedule(target, id);
+  } };
 }

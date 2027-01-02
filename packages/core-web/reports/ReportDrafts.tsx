@@ -103,25 +103,27 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
     if (!changing || busy) return;
     const controller = new AbortController();
     // Devices can take minutes. Look again quietly, and leave an open text alone.
-    const timer = setInterval(async () => {
-      if (document.visibilityState !== "visible" || submission.current) return;
-      try {
-        const response = await fetch(url, { headers: { "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) },
-          cache: "no-store", signal: controller.signal });
-        if (response.status === 503) return;
-        if (!response.ok) { setRevision(r => r + 1); return; }
-        const data: { jobs: ReportJob[] } = await response.json();
-        if (controller.signal.aborted || submission.current) return;
-        setJobs(data.jobs);
-        const awaited = data.jobs.find(job => job.id === remembered(awaitedKey));
-        if (awaited && awaited.state !== "pending") {
-          remember(awaitedKey, null);
-          if (awaited.original && !edits.has(extensionId)) setOpened(awaited.id);
-        }
-      } catch { /* The next look or the owner's refresh tells. */ }
-    }, 5000);
+    const timer = setInterval(() => void quietly(controller.signal), 5000);
     return () => { clearInterval(timer); controller.abort(); };
   }, [changing, busy, url, stamp, version, awaitedKey, edits, extensionId]);
+
+  async function quietly(signal?: AbortSignal) {
+    if (document.visibilityState !== "visible" || submission.current) return;
+    try {
+      const response = await fetch(url, { headers: { "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) },
+        cache: "no-store", signal });
+      if (response.status === 503) return;
+      if (!response.ok) { setRevision(r => r + 1); return; }
+      const data: { jobs: ReportJob[] } = await response.json();
+      if (signal?.aborted || submission.current) return;
+      setJobs(data.jobs);
+      const awaited = data.jobs.find(job => job.id === remembered(awaitedKey));
+      if (awaited && awaited.state !== "pending") {
+        remember(awaitedKey, null);
+        if (awaited.original && !edits.has(extensionId)) setOpened(awaited.id);
+      }
+    } catch { /* The next look or the owner's refresh tells. */ }
+  }
 
   async function act(job: string, action: "cancel" | "bullets") {
     if (submission.current || busy) return;
@@ -192,7 +194,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
         </>}
       </div>
       <GenerationDetails job={job} url={url} headers={{ "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) }}
-        busy={busy || !!pending} act={action => void act(job.id, action)} again={() => edits.giveUp(extensionId, () => void create("ai"))} />
+        busy={busy || !!pending} act={action => void act(job.id, action)} again={() => edits.giveUp(extensionId, () => void create("ai"))} look={() => void quietly()} />
       {job.moved && <Alert type="warning">作成後に割り当てが変わりました。内容を確認して作り直してください。</Alert>}
       {job.original && <>
         {opened === job.id && !busy && <ReportEditor url={url + "/" + job.id} stamp={stamp} version={version}

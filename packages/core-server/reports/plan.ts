@@ -49,6 +49,8 @@ export interface PlanInput {
   /** Rows of the trusted material source and completed billable intervals, read just now, and what they say about each entry. */
   data: EntryData;
   entries: Entries;
+  /** Checks the whole basis once more. Called before the extension sees anything. */
+  confirm(basis: Basis): Promise<void>;
 }
 
 export type Plan = { kind: "empty"; sources: KeptSources } | {
@@ -180,14 +182,17 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   const order = reports.finish && projects.map(project => project.id).sort();
   const label = (id: string) => order ? `P${order.indexOf(id) + 1} ${projectName(id)}` : projectName(id);
 
-  async function write(step: string, prompt: string, final: boolean, maxOutput: number): Promise<Plan & { kind: "text" }> {
+  function basisNow(): Basis {
     const { issuer, subject, connectionId, organizationId, userId, memberId } = scope;
     const used = places.entries().map(([[workspace, id], days]): Basis["places"][number] => [workspace, id, days]);
     const work = named.entries().map(([[id], days]): Basis["work"][number] => [id, days]);
-    const basis: Basis = { format: 3, owner: { issuer, subject, connectionId, organizationId, userId, memberId }, materials, inherited, places: used,
+    return { format: 3, owner: { issuer, subject, connectionId, organizationId, userId, memberId }, materials, inherited, places: used,
       records: [...records.values()], work, reports: read, months: [...new Set([period, ...read.map(report => report.period)].map(value => value.slice(0, 7)))].sort(),
       assignments: Object.fromEntries(used.map(([workspace]) => [workspace, routing.assignments.get(workspace)?.version ?? 0])),
       projects: Object.fromEntries([...used.map(([, id]) => id), ...work.map(([id]) => id)].map(id => [id, routing.projectVersions.get(id) ?? 0])), setting: input.setting };
+  }
+  function write(step: string, prompt: string, final: boolean, maxOutput: number): Plan & { kind: "text" } {
+    const basis = basisNow();
     return { kind: "text", final, step, prompt, digest: promptDigest(prompt), maxOutput, basis, sources, versions };
   }
   /** The text that answers the prompt, or the step that has to write it first. */
@@ -263,8 +268,9 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   const context: ReportPromptContext = { clientId, clientName, period, kind: monthly ? "monthly" : "daily", projects,
     reports: [...daily.values()].map(({ period: date, body, approved }) => ({ date, body, approved })),
     instructions: generalInstructions(monthly ? "monthly" : "daily", !!order) };
+  await input.confirm(basisNow());
   const prompt = await reportPrompt(context, text, sources.omitted, reports.prompt, order);
-  return { ...await write(period, prompt, true, monthly ? limits.monthlyOutput : limits.dailyOutput), ...(order && { finish: { order, versions: chosen,
+  return { ...write(period, prompt, true, monthly ? limits.monthlyOutput : limits.dailyOutput), ...(order && { finish: { order, versions: chosen,
     context: { ...context, reports: context.reports.map(report => ({ ...report, body: "" })) } } }) };
 }
 

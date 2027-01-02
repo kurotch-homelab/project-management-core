@@ -46,11 +46,12 @@ async function write(f, pc, client, period) {
 const words = { id: "00000000-0000-4000-8000-000000000901", project_id: moving, type: "work", billable: true, description: mark + " の説明" };
 const entryOn = (n, extra = {}) => ({ ...words, start: at(date(n), "11:00"), end: at(date(n), "12:00"), ...extra });
 const more = (name, when) => material(name, "A社の作業", { at: when });
+const ofDay = ["records deleted"];
 const fromPlaces = ["assigned to the other company", "left out", "membership corrected back in time", "month no longer granted", "device revoked"];
 const fromEntries = ["membership corrected back in time", "month no longer granted", "entry given to another project", "entry dated into the time of the other company", "entry deleted"];
 
 const scenarios = {
-  "the materials of a day": { period: day, steps: 0, changes: fromPlaces, async seed({ first }) {
+  "the materials of a day": { period: day, steps: 0, changes: [...fromPlaces, ...ofDay], async seed({ first }) {
     await first.materials(more("a", at(day, "10:00")), material("m", mark + " の依頼", { workspace: "mover", at: at(day, "11:00") }));
   } },
   "a described time entry of a day": { period: day, steps: 0, changes: fromEntries, entries: [entryOn(15)], async seed({ first }) {
@@ -81,14 +82,15 @@ const changes = {
   } },
   "month no longer granted": { grants: true, async apply({ f }) { f.offered.months = () => [thisMonth]; } },
   "device revoked": { locked: true, revokes: true, async apply({ first }) { assert.equal((await first.revoke()).status, 204); } },
+  "records deleted": { locked: true, deletes: true, async apply({ f }) { assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "mover" })).status, 200); } },
   "entry given to another project": { entry: true, async apply({ f }) { f.upstream.entries = f.upstream.entries.map(row => ({ ...row, project_id: projectB })); } },
   "entry dated into the time of the other company": { entry: true, async apply({ f }) { f.upstream.entries = f.upstream.entries.map(() => entryOn(26)); } },
   "entry deleted": { entry: true, async apply({ f }) { f.upstream.entries = []; } },
 };
 
-const [beforeClaim, whileReading, whilePrompting, afterClaim, afterResult, whileWaiting, whileFinishing, afterSaving] = ["before the claim", "while the claim reads",
-  "while the prompt is written", "after the claim", "after the result arrived", "while saving waits for the period", "while the text is finished", "after the draft was saved"];
-const moments = [beforeClaim, whileReading, whilePrompting, afterClaim, afterResult, whileWaiting, whileFinishing, afterSaving];
+const moments = ["before the claim", "while the claim resolves the session", "before the claim reads the entries", "after the claim read the entries", "while the prompt is written",
+  "after the claim", "after the result arrived", "while saving waits for the period", "before saving reads the entries", "after saving read the entries", "while the text is finished", "after the draft was saved"];
+const [beforeClaim, whileResolving, claimReads, claimRead, whilePrompting, afterClaim, afterResult, whileWaiting, saveReads, saveRead, whileFinishing, afterSaving] = moments;
 const tables = ["report_materials", "report_summaries", "report_runs", "report_revisions", "report_originals", "report_automatic_periods", "report_generators", "workspace_assignments", "project_history", "report_jobs"];
 const waiting = async f => (await f.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%pg_advisory_xact_lock%'")).rowCount > 0;
 
@@ -116,6 +118,7 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       for (const name of Object.keys(hooks)) delete hooks[name];
       f.offered.months = months;
       f.upstream.entries = entries;
+      f.upstream.entriesRead = undefined;
       // Servers of earlier cases still look for work.
       for (let n = 0; ; n++) {
         try { await f.pool.query(`TRUNCATE ${tables.join(",")} CASCADE`); break; } catch (error) { if (error.code !== "40P01" || n > 5) throw error; }
@@ -135,23 +138,27 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
         assert.equal(await first.result(run, { text: report(`要約 ${run.prompt.includes(mark) ? mark : ""}`) }), 204);
       }
       await when(beforeClaim);
-      if (moment === whileReading) {
+      if (moment === whileResolving) {
         const held = f.holdMembership();
         void held.reached.then(apply).finally(held.release);
       }
-      if (moment === whilePrompting) hooks.prompt = async () => {
-        delete hooks.prompt;
+      /** The change is made now. One that the owner makes here has to wait until the decision is committed. */
+      const during = async () => {
         let done = false;
         void apply().then(() => { done = true; });
-        await delay(200);
-        assert.equal(done, !change.locked, "a choice of the owner waits for the decision that is being made from it");
+        await delay(60);
+        assert.equal(done, !change.locked, "waits for the decision that is being made");
       };
+      const atRead = when => { f.upstream.entriesRead = async now => { if (now === when) { f.upstream.entriesRead = undefined; await during(); } }; };
+      if (moment === claimReads) atRead("before");
+      if (moment === claimRead) atRead("after");
+      if (moment === whilePrompting) hooks.prompt = async () => { delete hooks.prompt; await during(); };
       if (moment === whileFinishing) hooks.finish = () => { delete hooks.finish; void apply(); };
-      const revokedEarly = change?.revokes && [beforeClaim, whileReading].includes(moment);
+      const revokedEarly = change?.revokes && [beforeClaim, whileResolving].includes(moment);
       let run = revokedEarly ? (await first.send("/v1/device-generation/claim", { ...first.base, providers: ["claude"] }), null) : await first.claim();
-      if ([whileReading, whilePrompting].includes(moment)) await changing;
-      // What changed without a lock while the prompt was written never leaves the server.
-      if (run && moment && moments.indexOf(moment) <= (change.entry ? 2 : 1)) assert.ok(!run.prompt.includes(mark));
+      await changing;
+      // What was complete before the entries were read never leaves the server. Neither does a month that lost its grant.
+      if (run && moment && moments.indexOf(moment) <= (change.entry ? 2 : change.grants ? 4 : 1)) assert.ok(!run.prompt.includes(mark));
       await when(afterClaim);
       const row = async () => (await f.pool.query("SELECT state,reason FROM report_jobs WHERE id=$1", [id])).rows[0];
       if (run) {
@@ -160,6 +167,8 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
           await db.query("BEGIN");
           await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [JSON.stringify([scope, clientA, extensionId, period])]);
         }
+        if (moment === saveReads) atRead("before");
+        if (moment === saveRead) atRead("after");
         assert.ok([204, 401, 409].includes(await first.result(run, { text: echo(run.prompt) })));
         if (moment === afterResult) {
           await apply();
@@ -168,12 +177,13 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
           await f.login();
         } else if (moment === whileWaiting) {
           await f.until(() => waiting(f), Boolean);
+          // However short the wait is. Nothing is decided from what was read before it.
           void apply();
-          await delay(200);
+          await delay(20);
           await db.query("COMMIT");
           await changing;
         }
-        if (!change || moments.indexOf(moment) > 4) await f.until(row, value => value.state !== "pending" || value.reason);
+        if (!change || moments.indexOf(moment) > 6) await f.until(row, value => value.state !== "pending" || value.reason);
         await when(afterSaving);
         await changing;
       }
@@ -191,8 +201,8 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       const marked = !!original?.body.includes(mark);
       if (!change) { assert.ok(marked, "the writer repeats what it is given"); return; }
       // Only a draft that was saved before the change may still have it.
-      // A save that had to wait lets go to read the entries again, and the change goes first.
-      const earlier = moment === afterSaving || (moment === whileFinishing && !change.grants);
+      const late = moments.indexOf(moment);
+      const earlier = moment === afterSaving || (change.locked ? late >= 7 : change.entry ? late >= 9 : false);
       if (change.revokes) {
         const { rows: [writer] } = await f.pool.query("SELECT device_id FROM report_runs WHERE job_id=$1 AND final AND state='completed'", [id]);
         assert.equal(writer.device_id, earlier ? first.deviceId : second.deviceId);
@@ -212,9 +222,10 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       const evidence = await (await f.act(clientA, period, id, "/materials")).json();
       const review = await (await f.act(clientA, period, id, "")).json();
       // What happened to a time entry is only known where it is kept, so the saved draft cannot say.
-      const moved = (earlier && !!change.locked) || undefined;
+      const moved = (earlier && !!change.locked && !change.deletes) || undefined;
       assert.deepEqual([job.moved, review.moved], [moved, moved]);
-      if (entries.length === 0) assert.equal(evidence.hidden > 0, earlier);
+      if (change.deletes) assert.deepEqual([evidence.hidden, evidence.materials.filter(row => row.text === null).length], [0, earlier ? 1 : 0]);
+      else if (entries.length === 0) assert.equal(evidence.hidden > 0, earlier);
       if (moved) {
         assert.equal((await f.act(clientA, period, id, "", { action: "approve", revision: 1 })).status, 409);
         assert.equal((await f.act(clientA, period, id, "", { action: "approve", revision: 1, moved: true })).status, 204);
@@ -223,7 +234,8 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       if (earlier) { delete job.original; review.revisions = []; }
       responses.push(JSON.stringify([job, review, evidence]));
       // Whatever is made next reads neither the record nor the drafts that came from it, even if they were approved.
-      for (const next of [period, month, thisMonth + "-03"]) {
+      // A saved daily report the owner kept may still be read by its month after its records were deleted.
+      for (const next of change.deletes && earlier ? [thisMonth + "-03"] : [period, month, thisMonth + "-03"]) {
         if (next.length === 10) await first.materials(more("next" + next, at(next, "15:00")));
         const made = await write(f, first, clientA, next);
         responses.push(JSON.stringify(made));
@@ -244,15 +256,25 @@ test("no moment lets a moved entry into bullets", { timeout: 60_000 }, async t =
   const db = await holder(t, f);
   const { rows: [{ scope }] } = await f.pool.query("SELECT scope FROM client_extensions LIMIT 1");
   const { months } = f.offered;
-  for (const name of fromEntries) for (const moment of ["before", "while generating", "while waiting", "after"]) await t.test(`${name}, ${moment}`, async () => {
+  const places = ["before", "before the first read", "after the first read", "while generating", "while waiting", "before the last read", "after the last read", "after"];
+  for (const name of fromEntries) for (const moment of places) await t.test(`${name}, ${moment}`, async () => {
     const change = changes[name];
     f.offered.months = months;
     f.upstream.entries = [entryOn(15)];
     await f.membership(moving, { "2020-01-01": clientA, [date(25)]: clientB });
     await f.pool.query("UPDATE project_history SET version=1");
     if (moment === "before" && !change.grants) await change.apply({ f });
-    let changing;
+    let changing, reads = 0;
     if (moment === "while generating") hooks.generate = async () => { delete hooks.generate; await change.apply({ f }); given.length = 0; };
+    const read = { "before the first read": [1, "before"], "after the first read": [1, "after"], "before the last read": [2, "before"], "after the last read": [2, "after"] }[moment];
+    f.upstream.entriesRead = read && (async when => {
+      if (when === "before") reads++;
+      if (changing || reads !== read[0] || when !== read[1]) return;
+      let done = false;
+      changing = change.apply({ f }).then(() => { done = true; });
+      await delay(60);
+      assert.equal(done, !change.locked);
+    });
     if (moment === "while waiting") {
       await db.query("BEGIN");
       await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [JSON.stringify([scope, clientA, extensionId, day])]);
@@ -262,29 +284,88 @@ test("no moment lets a moved entry into bullets", { timeout: 60_000 }, async t =
     if (moment === "while waiting") {
       await f.until(() => waiting(f), Boolean);
       changing = change.apply({ f });
-      await delay(200);
+      await delay(20);
       given.length = 0;
       await db.query("COMMIT");
       await changing;
     }
     const state = await f.until(async () => (await f.pool.query("SELECT j.state,o.body,j.basis FROM report_jobs j LEFT JOIN report_originals o ON o.job_id=j.id WHERE j.id=$1", [id])).rows[0], row => row.state !== "pending");
-    const earlier = moment === "after" || (moment === "before" && !!change.grants);
+    await changing;
+    const earlier = moment === "after" || (moment === "before" && !!change.grants) || (moment === "before the last read" && !!change.locked) || (moment === "after the last read" && !change.grants);
     assert.equal(!!state.body?.includes(mark), earlier);
     assert.equal(state.state, change.grants && !earlier ? "denied" : "completed");
-    if (!earlier) assert.ok(given.every(text => !text.includes(mark)));
+    if (["before", "before the first read", "while generating"].includes(moment) && !earlier && !(change.locked && moment !== "before")) assert.ok(given.every(text => !text.includes(mark)));
   });
   assert.equal(seen.prompts.length, 0);
 
-  // Unreadable is not the same as gone. The request waits and goes on.
-  f.offered.months = months;
+});
+
+test("postponed bullets go on by themselves, also on another server", { timeout: 60_000 }, async t => {
+  const hooks = {};
+  let generated = 0;
+  const { f } = await world(t, {}, { async generate(input) { generated++; hooks.generate?.(); return input.materials.map(row => row.text).join("\n") || "なし"; } });
   f.upstream.entries = [entryOn(15)];
-  hooks.generate = async () => { delete hooks.generate; f.upstream.fail = true; };
-  const id = await f.draft(clientA, day, "bullets");
-  const row = async () => (await f.pool.query("SELECT state,worker FROM report_jobs WHERE id=$1", [id])).rows[0];
-  await f.until(async () => hooks.generate === undefined && await row(), value => value && value.worker === null);
-  assert.equal((await row()).state, "pending");
-  f.upstream.fail = false;
-  assert.ok((await f.settled(clientA, day, id)).original.body.includes(mark));
+  const row = async id => (await f.pool.query("SELECT j.state,j.reason,j.worker,o.body FROM report_jobs j LEFT JOIN report_originals o ON o.job_id=j.id WHERE j.id=$1", [id])).rows[0];
+  for (const restarted of [false, true]) {
+    if (!restarted) f.restart({ tickMs: 20 });
+    await f.login();
+    generated = 0;
+    // Only the second read fails: the text is there, but may not be saved unchecked.
+    hooks.generate = () => { delete hooks.generate; f.upstream.fail = true; };
+    const id = await f.draft(clientA, day, "bullets");
+    await f.until(() => row(id), value => value.reason === "sourceUnavailable" && value.worker === null);
+    await delay(150);
+    assert.equal((await row(id)).state, "pending");
+    if (restarted) f.restart({ tickMs: 20 });
+    f.upstream.fail = false;
+    // Nobody asks for the history. The database alone tells.
+    const done = await f.until(() => row(id), value => value.state !== "pending");
+    assert.deepEqual([done.state, done.body.includes(mark), generated > 1], ["completed", true, true]);
+  }
+  assert.equal((await f.pool.query("SELECT 1 FROM report_originals")).rowCount, 2);
+});
+
+test("a source that does not answer holds the locks for five seconds at most", { timeout: 60_000 }, async t => {
+  const { f, first } = await world(t);
+  await first.materials(more("a", at(day, "10:00")));
+  const id = await f.draft(clientA, day);
+  const silent = Promise.withResolvers();
+  t.after(() => silent.resolve());
+  const reached = new Promise(resolve => { f.upstream.entriesRead = async () => { resolve(); await silent.promise; }; });
+  const started = performance.now();
+  const claiming = first.claim();
+  await reached;
+  const assigning = f.assign("mover", projectB).then(() => performance.now() - started);
+  assert.equal(await claiming, null);
+  assert.ok(performance.now() - started < 6500);
+  assert.ok(await assigning < 6500);
+  const { rows: [job] } = await f.pool.query("SELECT state,reason FROM report_jobs WHERE id=$1", [id]);
+  assert.deepEqual(job, { state: "pending", reason: "sourceUnavailable" });
+  assert.equal((await f.pool.query("SELECT 1 FROM report_runs")).rowCount, 0);
+  f.upstream.entriesRead = undefined;
+  await f.pool.query("UPDATE report_jobs SET retry_at=NULL");
+  assert.ok(await first.claim());
+});
+
+test("the prompt of the extension never sees a daily report whose entry has moved", { timeout: 60_000 }, async t => {
+  const { f, first, seen } = await world(t);
+  f.upstream.entries = [entryOn(10)];
+  await first.materials(more("a", at(day, "10:00")));
+  assert.ok((await write(f, first, clientA, date(10))).original.body.includes(mark));
+  await f.draft(clientA, month);
+  assert.equal(await first.result(await first.claim(), { text: report("要約") }), 204);
+  const db = await holder(t, f);
+  const { scope } = await (await f.request("/v1/projects")).json();
+  await db.query("BEGIN");
+  await lockCandidates(db, scopeKey({ ...scope, issuer: f.env.OIDC_ISSUER, subject: f.env.OIDC_OWNER_SUBJECT }));
+  seen.prompts.length = 0;
+  const claiming = first.claim();
+  await f.until(() => waiting(f), Boolean);
+  f.upstream.entries = [entryOn(10, { project_id: projectB })];
+  await db.query("COMMIT");
+  const run = await claiming;
+  assert.ok(run && !run.prompt.includes(mark));
+  assert.ok(seen.prompts.every(text => !text.includes(mark)));
 });
 
 test("the list names a workspace only while one of its days is the client's", { timeout: 60_000 }, async t => {
@@ -425,6 +506,13 @@ test("the evidence is read by the page and counts what moved", { timeout: 60_000
   const all = await pages();
   assert.deepEqual(all.totals, [[50, 120, 0], [50, 120, 0], [20, 120, 0]]);
   assert.deepEqual(all.rows.map(row => row.text), Array.from({ length: 120 }, (_, n) => "作業" + (119 - n)));
+  const unchanged = await pages();
+  assert.equal(unchanged.version, all.version);
+  // Deleting leaves the places but not the texts, which another page has to notice as well.
+  await f.pool.query("UPDATE report_materials SET text=NULL WHERE id=$1", [hash("n1")]);
+  const deleted = await pages();
+  assert.notEqual(deleted.version, all.version);
+  assert.equal(deleted.rows.filter(row => row.text === null).length, 1);
   await f.assign("mover", projectB);
   const rest = await pages();
   assert.notEqual(all.version, rest.version);

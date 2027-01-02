@@ -24,7 +24,7 @@ const reasons: Record<string, string> = {
 export const reasonText = (reason: string | null) => reason && (reasons[reason] ?? reasons.failed);
 
 /** One line for the state of a job. Jobs without a device keep the plain labels. */
-export function jobLabel({ state, generation }: ReportJob): { type: "in-progress" | "pending" | "success" | "error" | "stopped"; text: string } {
+export function jobLabel({ state, generation, postponed }: ReportJob): { type: "in-progress" | "pending" | "success" | "error" | "stopped"; text: string } {
   if (state === "completed") return { type: "success", text: "完了" };
   if (state === "denied") return { type: "stopped", text: "利用許可が変更されました" };
   if (state === "failed") {
@@ -32,6 +32,7 @@ export function jobLabel({ state, generation }: ReportJob): { type: "in-progress
     const quiet = generation?.reason === "cancelled" || generation?.reason === "superseded";
     return quiet ? { type: "stopped", text: reason! } : { type: "error", text: reason ? "作成に失敗しました：" + reason : "作成に失敗しました" };
   }
+  if (postponed) return { type: "pending", text: "時間記録サービスを読み取れないため、待っています。読み取れるようになると続けます" };
   if (!generation) return { type: "in-progress", text: "処理中" };
   const { progress, device, provider, reason } = generation;
   if (progress === "generating") return { type: "in-progress", text: `端末 ${device} で文章を作成中${provider ? `（${providerNames[provider]}）` : ""}` };

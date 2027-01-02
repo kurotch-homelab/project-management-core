@@ -110,13 +110,32 @@ export function holds(basis: unknown, clientId: string, routing: Routing, months
   });
 }
 
-/** For a text on its way. The materials it shows must not have been deleted either. */
-export async function stillHolds(db: PoolClient, target: { scope: string; clientId: string }, basis: unknown, routing: Routing, months: readonly string[], entries: Entries) {
+export interface Attempt {
+  target: { scope: string; clientId: string };
+  basis: unknown;
+  routing: Routing;
+  months: readonly string[];
+  entries: Entries;
+  /** The device that writes or wrote it, with its run once there is one. */
+  device?: { id: string; run?: string };
+}
+
+/**
+ * Everything at once, for a text on its way. Ask with all locks held and after the time entries were read under them:
+ * the choices of the owner, the granted months, the entries, the texts that were shown, the device and its lease.
+ */
+export async function stillHolds(db: PoolClient, { target, basis, routing, months, entries, device }: Attempt) {
   if (!holds(basis, target.clientId, routing, months, entries) || extensionScopeKey(basis.owner) !== target.scope) return false;
   const ids = [...new Set(basis.materials.map(([id]) => id))];
   const { rows: [{ count }] } = await db.query<{ count: number }>(
     "SELECT count(*)::int AS count FROM public.report_materials WHERE scope=$1 AND id=ANY($2) AND text IS NOT NULL", [target.scope, ids]);
-  return count === ids.length;
+  if (count !== ids.length) return false;
+  if (!device) return true;
+  const { rowCount } = await db.query(`SELECT 1 FROM public.sync_devices d WHERE d.device_id=$1 AND d.revoked_at IS NULL
+    AND (d.expires_at IS NULL OR d.expires_at > clock_timestamp())
+    AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM public.report_runs r WHERE r.id=$2 AND r.device_id=d.device_id
+      AND (r.state='received' OR r.state='running' AND r.lease_until > clock_timestamp())))`, [device.id, device.run ?? null]);
+  return rowCount === 1;
 }
 
 export type BasisState = "current" | "changed" | "unknown";
@@ -150,9 +169,9 @@ export async function reportBasisState(db: PoolClient, period: readonly string[]
   return basisState(job.basis, clientId, routingOf(job.assignments, job.histories));
 }
 
-/** Identifies the owner's choices, so a reader of several pages notices a change between them. */
-export function routingVersion({ assignments, projectVersions }: Routing) {
-  return createHash("sha256").update(JSON.stringify([[...assignments].map(([workspace, { version }]) => [workspace, version]).sort(), [...projectVersions].sort()])).digest("hex").slice(0, 32);
+/** Identifies what a reader of several pages saw: the owner's choices, and how many of the texts are left. */
+export function shownVersion({ assignments, projectVersions }: Routing, texts: number) {
+  return createHash("sha256").update(JSON.stringify([[...assignments].map(([workspace, { version }]) => [workspace, version]).sort(), [...projectVersions].sort(), texts])).digest("hex").slice(0, 32);
 }
 
 /**

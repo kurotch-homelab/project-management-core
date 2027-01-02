@@ -35,6 +35,23 @@ export const describedKey = (row: Record<string, unknown>) => typeof row.id === 
   : "h:" + createHash("sha256").update(JSON.stringify([row.projectId, row.start, row.end, row.text])).digest("hex");
 export const workKey = (row: WorkRow) => "w:" + row.id;
 
+/** How long a report may hold its locks for the other service. */
+export const readLimitMs = 5000;
+
+/** Gives up after the limit, whether or not the source reacts to the signal. */
+export async function withinLimit<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const reading = read(controller.signal);
+  reading.catch(() => {});
+  try {
+    return await Promise.race([reading, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Time entries took too long")), readLimitMs); })]);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
 /** An entry that is missing here was deleted, or is not the owner's any more. */
 export function currentEntries({ rows, work }: EntryData, scope: ExtensionScope, clientId: string, timeZone: string): Entries {
   const entries = new Map<string, { projectId: string; days: string[] }>();

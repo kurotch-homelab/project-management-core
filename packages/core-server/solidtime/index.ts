@@ -36,7 +36,7 @@ function instant(value: unknown): string {
   return value;
 }
 
-function makeReader({ apiBaseUrl, token, rejected, entryScope = "member" }: SolidtimeConnection): Read {
+function makeReader({ apiBaseUrl, token, rejected, entryScope = "member" }: SolidtimeConnection, until?: AbortSignal): Read {
   let base: URL;
   try {
     base = new URL(apiBaseUrl);
@@ -60,7 +60,7 @@ function makeReader({ apiBaseUrl, token, rejected, entryScope = "member" }: Soli
         method: "GET",
         headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
         redirect: "error",
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(until ? [until] : [])]),
       });
       if (response.status !== 200) {
         await response.body?.cancel();
@@ -132,7 +132,7 @@ async function readCollection<T extends { id: string }>(
       requireResponse(meta.current_page === page && meta.per_page === pageSize &&
         meta.last_page === Math.max(1, Math.ceil(total / pageSize)));
     } else {
-      pageSize = 100;
+      pageSize = Number(query.limit);
     }
     requireResponse(data.length === Math.min(pageSize, total - rows.size));
     for (const item of data) {
@@ -161,9 +161,10 @@ async function resolveIdentity(read: Read, selectedOrganization: string, expecte
 }
 
 function readTimeEntries<T extends { id: string }>(read: Read, identity: Awaited<ReturnType<typeof resolveIdentity>>,
-  scope: EntryScope | undefined, projectRow: (work: ReturnType<typeof entry>, row: Row) => T) {
+  scope: EntryScope | undefined, projectRow: (work: ReturnType<typeof entry>, row: Row) => T, range?: Record<string, string>) {
   const { organizationId, userId, memberId } = identity;
   const filter: Record<string, string> = scope === "organization" ? {} : { member_id: memberId };
+  Object.assign(filter, range);
   return readCollection(read, `organizations/${organizationId}/time-entries`,
     row => projectRow(entry(row, organizationId, userId, memberId, scope), row), filter);
 }
@@ -213,17 +214,18 @@ export async function openSolidtimeRead(connection: SolidtimeConnection) {
 
 /**
  * Completed, billable work entries with their own description, for report material only, and the intervals of all of them.
- * The summary readers never decode descriptions. Callers scope rows by client afterwards.
+ * The summary readers never decode descriptions. Callers scope rows by client afterwards. `range` limits the start of the
+ * entries, in UTC seconds, because a report holds its locks while it reads.
  */
-export async function readSolidtimeMaterials(connection: SolidtimeConnection) {
-  const read = makeReader(connection);
+export async function readSolidtimeMaterials(connection: SolidtimeConnection, range?: { start: string; end: string }, until?: AbortSignal) {
+  const read = makeReader(connection, until);
   const identity = await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
   const rows = await readTimeEntries(read, identity, connection.entryScope, (work, row) => {
     const description = row.description ?? null;
     requireResponse(description === null || typeof description === "string");
     requireResponse(description === null || !description.includes(connection.token));
     return { ...work, description };
-  });
+  }, range && { ...range, limit: "500" });
   const work = rows.filter(row => row.kind === "work" && row.billable === true && row.projectId !== null && row.end !== null && row.start < row.end);
   const materials = work.filter(row => typeof row.description === "string" && row.description.trim() !== "");
   return { ...identity, work: work.map(({ id, projectId, start, end }) => ({ id, projectId: projectId!, start, end: end! })), materials: materials.map(({ id, projectId, start, end, description }) =>
