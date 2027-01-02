@@ -406,5 +406,13 @@
   [
     "password: Bearer str=X7",
     "password: Bearer str=[伏せ字]"
+  ],
+  [
+    "password: str = <b>First42</b> Later42",
+    "password: str = <b>[伏せ字]</b> Later42"
+  ],
+  [
+    "password: str = field <b>Later42</b>",
+    "password: str = [伏せ字] <b>Later42</b>"
   ]
 ]
