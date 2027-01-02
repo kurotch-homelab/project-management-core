@@ -155,17 +155,34 @@ finish(context, text, sections, overview) {
 `finish` や `generate` が印や見出しを付けるなら、`reports.split(body)` も渡す。画面は `fixed` の部分を変更できない見出しにし、`text` の部分だけを欄にする。省略すると本文全体が 1 つの欄になり、印も本人が編集できてしまう。
 
 ```ts
-split(body: string): { parts: { kind: "fixed" | "text"; text: string; label: string }[] }
+split(body: string): { parts: (
+  | { kind: "fixed"; text: string; label: string; section?: boolean }
+  | { kind: "text"; text: string; label: string; saved?: string;
+      rule?: string; error?: string; collapsed?: boolean;
+      input?: { type: "date"; min?: string; max?: string }
+        | { type: "choice"; options: { value: string; label: string }[] } }
+)[] }
+write?(text: string, part): string
 ```
 
-- `text` を順につなぐと、元の本文と 1 文字も違わない。違う、例外、Promise のときは、その版を閲覧だけにする。
+- `saved ?? text` を順につなぐと、元の本文と 1 文字も違わない。違う、例外、Promise のときは、その版を閲覧だけにする。
 - `fixed` の `label` は画面に見せる見出し（案件名と時間、DONE など）。空なら何も見せない。`text` の `label` は欄の名前で、読み上げにも使う。同じ見出しが並ぶ月報では「案件A の DONE」のように区別できる名前にする。
-- 保存では、保存済みの版の `text` だけを差し替え、もう一度 `split` を呼ぶ。部分の数、`fixed` の文字、本人の文のどれかが違えば保存しない。本人が印と同じ形の行を書いた場合は、どの欄かを示して断る。
+- `section: true` の見出しから次の `section` までは、ひとまとまり（案件ごとなど）として畳める。2 つ以上あれば、見出しへ移動するメニューも出る。付けなければ見出しが並ぶだけになる。
+- `input` を省くと複数行の文章の欄になる。`date` は日付の欄で、`YYYY-MM-DD` を保存する。`choice` は選択の欄で、`value` を保存し `label` を見せる。空の値はいつでも受け付ける。選んだ後に空へ戻せるようにするなら、`value` が空の選択肢も入れる。
+- 保存済みの値が選択肢や日付の形に合わなければ、本体が値を変えずに文章の欄で見せ、合う書き方を添える。`input` は値によって付け外ししない。
+- `rule` は書き方の説明で、欄の下にいつも出る。
+- `error` は今の値が正しくない理由で、本人に見せる文にする。本文だけから決め、正しければ付けない。本人が変えた文に `error` が付くなら保存を断り、理由を示す。変えていない文の `error` は保存を止めない。1 つでもあるうちは承認できない。
+- `collapsed` の欄は、保存済みの文が空で `error` もなければ畳んでおく。
+- 形の誤り（知らない `type`、空や重複のある選択肢、存在しない日付、`min` が `max` より後）があると、その版を閲覧だけにする。
+- `saved` は、本文に入っている文字が本人の書いた文と違うときに付ける。画面、保存の要求、版の履歴、Markdown の出力は `text` だけを使う。
+- `write` は、本人の文を本文に入れる文字に変える。印や見出しに似た行に目印を付け、`split` がそれを外して元の文に戻せば、本人が書けない文はなくなる。目印そのものを書かれた場合も、もう一つ付けて区別する。本人が変えた欄にだけ使う。同期で、副作用なしに書く。省くと、印に似た行のある文はどの欄かを示して断る。
+- 保存では、本人が変えた文だけを差し替え、もう一度 `split` を呼ぶ。部分の数、`fixed` の文字、変えた欄の `text`、変えていない欄の `saved` のどれかが違えば保存しない。
+- 印が壊れて分けられない本文は、`label` が空の `text` 1 つで返す。本人が全体を直せる。この欄には `write` を使わず、直した結果が分けられる形になってもそのまま保存する。
 - 本人は欄を空にしたり、改行で始めたり終えたりする。`fixed` の前後の改行は `fixed` に含める。そうしないと、欄の最後の改行を消しただけで次の見出しとつながる。
-- 印は行全体の形で厳密に見分け、本人が普通に書く文とは重ならない形にする。以前の版、箇条書き、印のない本文でも呼ばれる。何も見つからなければ、全体を 1 つの `text` で返す。
+- 印は行全体の形で厳密に見分け、本人が普通に書く文とは重ならない形にする。以前の版、箇条書き、印のない本文でも呼ばれる。
 - `finish` は、本人が書く場所に必ず空の行を残す。固定の行が続くと、その間には欄ができない。
 
-固定の部分が行の単位なら、改行の扱いまで含めて `splitLines` で作れる。行ごとに、固定なら `{ label, field? }`、本人の文なら `null` を返す。`label` が空の行は前の固定の部分に続ける。`field` は、その下の欄の名前。2 つ目の引数は、最初の固定の部分より前の欄の名前。
+固定の部分が行の単位なら、改行の扱いまで含めて `splitLines` で作れる。行ごとに、固定なら `{ label, section?, field? }`、本人の文なら `null` を返す。`label` が空の行は前の固定の部分に続ける。`field` は、その下の欄の名前か `{ label, rule?, input?, collapsed? }`。2 つ目の引数は、最初の固定の部分より前の欄で、同じ形。`error` は値を見て決めるので、返ってきた `parts` に後から付ける。
 
 ```ts
 import { splitLines } from "@project-management/core-server/extensions/host";
@@ -176,7 +193,7 @@ const split = splitLines((line, index, lines) =>
     : line.startsWith("## ") && mark.test(lines[index + 1] ?? "") ? { label: line.slice(3) } : null, "概要");
 ```
 
-時間を添えた見出しと、DONE・NEXT の欄を持つ例は[試験用の書式](../test/parts-fixture.mjs)にある。
+時間を添えた見出しと、DONE・NEXT の欄を持つ例は[試験用の書式](../test/parts-fixture.mjs)、選択、日付、`error`、畳む欄、`write` の例は[もう一つの書式](../test/fields-fixture.mjs)にある。
 
 ## 本文の確認・承認と Markdown 出力
 

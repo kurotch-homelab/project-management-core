@@ -49,34 +49,138 @@
             ]
           },
           "parts": {
-            "description": "本文を分けられる拡張機能だけが返す。つなぐと body と同じ。分けられなかったときは null で、修正できない",
+            "description": "本文を分けられる拡張機能だけが返す。saved があれば saved、なければ text をつなぐと body と同じ。分けられなかったときは null で、修正できない",
             "anyOf": [
               {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "kind",
-                    "text",
-                    "label"
-                  ],
-                  "properties": {
-                    "kind": {
-                      "enum": [
-                        "fixed",
-                        "text"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "text",
+                        "label"
                       ],
-                      "description": "fixed はプログラムが付けた部分、text は本人が書く部分"
+                      "properties": {
+                        "kind": {
+                          "const": "fixed",
+                          "description": "プログラムが付けた部分"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "画面に見せる見出し。空なら何も見せない"
+                        },
+                        "section": {
+                          "const": true,
+                          "description": "次に section が付く部分までをひとまとまりとして畳める"
+                        }
+                      }
                     },
-                    "text": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string",
-                      "description": "画面に見せる見出し、または欄の名前"
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "text",
+                        "label"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "text",
+                          "description": "本人が書く部分"
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "本人が書いた文。画面と保存の要求はこれを使う"
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "欄の名前"
+                        },
+                        "saved": {
+                          "type": "string",
+                          "description": "body のこの場所にある文字。text と違うときだけ付く。画面には出さない"
+                        },
+                        "rule": {
+                          "type": "string",
+                          "description": "書き方の説明。欄の下にいつも出す"
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "今の値が正しくない理由。あるうちは承認できない"
+                        },
+                        "collapsed": {
+                          "const": true,
+                          "description": "保存済みの文が空のあいだは畳んでおく"
+                        },
+                        "input": {
+                          "description": "省略すると複数行の文章の欄。値が形に合わないときは、値を変えずに文章の欄で見せる",
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "type"
+                              ],
+                              "properties": {
+                                "type": {
+                                  "const": "date"
+                                },
+                                "min": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "max": {
+                                  "type": "string",
+                                  "format": "date"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "type",
+                                "options"
+                              ],
+                              "properties": {
+                                "type": {
+                                  "const": "choice"
+                                },
+                                "options": {
+                                  "type": "array",
+                                  "minItems": 1,
+                                  "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "value",
+                                      "label"
+                                    ],
+                                    "properties": {
+                                      "value": {
+                                        "type": "string",
+                                        "description": "保存する文字"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "description": "画面に見せる言葉"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
                     }
-                  }
+                  ]
                 }
               },
               {

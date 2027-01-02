@@ -1,0 +1,76 @@
+{
+  "originalVersion": 1,
+  "current": true,
+  "revisions": [
+    {
+      "revision": 1,
+      "body": "<!-- line --># 進めた作業\n## 案件A\n<!-- work project-a 2025-12-15 5400 -->\n### 場所\n自宅\n### 期日\n2025-12-20\n### 作業一覧\n",
+      "approvedAt": null,
+      "parts": [
+        {
+          "kind": "text",
+          "text": "# 進めた作業",
+          "label": "概要",
+          "saved": "<!-- line --># 進めた作業",
+          "rule": "全体を短くまとめます。"
+        },
+        {
+          "kind": "fixed",
+          "text": "\n## 案件A\n<!-- work project-a 2025-12-15 5400 -->\n",
+          "label": "案件A　1時間30分",
+          "section": true
+        },
+        {
+          "kind": "fixed",
+          "text": "### 場所\n",
+          "label": "場所"
+        },
+        {
+          "kind": "text",
+          "text": "自宅",
+          "label": "案件A の 場所",
+          "error": "場所を選んでください。",
+          "input": {
+            "type": "choice",
+            "options": [
+              {
+                "value": "remote",
+                "label": "リモート"
+              },
+              {
+                "value": "office",
+                "label": "出社"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "fixed",
+          "text": "\n### 期日\n",
+          "label": "期日"
+        },
+        {
+          "kind": "text",
+          "text": "2025-12-20",
+          "label": "案件A の 期日",
+          "rule": "作業日より後の日付を書きます。",
+          "input": {
+            "type": "date",
+            "min": "2025-12-16"
+          }
+        },
+        {
+          "kind": "fixed",
+          "text": "\n### 作業一覧\n",
+          "label": "作業一覧"
+        },
+        {
+          "kind": "text",
+          "text": "",
+          "label": "案件A の 作業一覧",
+          "collapsed": true
+        }
+      ]
+    }
+  ]
+}

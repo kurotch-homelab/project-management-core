@@ -2,7 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { isContractMonth } from "../contracts/index.ts";
 import type { ExtensionScope } from "../extensions/registry.ts";
 import type { BuildReportPrompt, ReportProject } from "./prompts.ts";
-import type { SplitReport } from "./parts.ts";
+import type { SplitReport, WriteReportText } from "./parts.ts";
 import type { FinishReport } from "./sections.ts";
 import { ExtensionFailure } from "./queue.ts";
 import { validDate } from "../projects/history.ts";
@@ -37,6 +37,8 @@ export interface ReportConfiguration {
   finish?: FinishReport;
   /** Tells what the program put into a saved text from what the owner may write. Without it the whole text is the owner's. */
   split?: SplitReport;
+  /** The other direction, for what the owner writes. Without it a text that looks like a part of the program is refused. */
+  write?: WriteReportText;
 }
 
 export function reportMonths(reports: ReportConfiguration, scope: ExtensionScope, clientId: string) {
