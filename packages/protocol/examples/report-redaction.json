@@ -302,5 +302,49 @@
   {
     "input": "tokenizer = example",
     "expected": "tokenizer = example"
+  },
+  {
+    "input": "API_TOKENS=example-value",
+    "expected": "API_TOKENS=[伏せ字]"
+  },
+  {
+    "input": "tokens=example-value",
+    "expected": "tokens=[伏せ字]"
+  },
+  {
+    "input": "passwordField=example-value",
+    "expected": "passwordField=[伏せ字]"
+  },
+  {
+    "input": "API_TOKENS=123sample",
+    "expected": "API_TOKENS=[伏せ字]"
+  },
+  {
+    "input": "password := \"example value\"",
+    "expected": "password := [伏せ字]"
+  },
+  {
+    "input": "const password: string = \"example\"",
+    "expected": "const password: string = [伏せ字]"
+  },
+  {
+    "input": "if password == \"example\"",
+    "expected": "if password == [伏せ字]"
+  },
+  {
+    "input": "password：example",
+    "expected": "password：[伏せ字]"
+  },
+  {
+    "input": "access_tokens: [\"example\", \"another\"]",
+    "expected": "access_tokens: [伏せ字]"
+  },
+  {
+    "input": "<password>example value</password>",
+    "expected": "<password>[伏せ字]</password>"
+  },
+  {
+    "input": "tokens=4096",
+    "expected": "tokens=4096"
   }
 ]

@@ -54,7 +54,7 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
             if (clean.Length <= 4000 || clean.EnumerateRunes().Take(4001).Count() <= 4000) return clean;
             return string.Concat(clean.EnumerateRunes().Take(3000)) + "\n［省略］\n" + string.Concat(clean.EnumerateRunes().TakeLast(900));
         }
-        catch (RegexMatchTimeoutException) { return ""; }
+        catch (RegexMatchTimeoutException) { return "［長いため省略］"; }
     }
     static readonly Regex Envelope = new(@"(?:\G[ \t]*|^[ \t]*|(?=<system-reminder>))<(?<name>bash-(?:input|stdout|stderr)|user-prompt-submit-hook|task-notification|system-reminder|(?:local-command-(?:stdout|stderr|output|caveat)|command-(?:name|args|message)|guardian_[\w-]+)|ide_opened_file|environment_context|permissions instructions|skills_instructions|INSTRUCTIONS|turn_aborted|subagent_notification)(?=[\s>])[^>\n]*>", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchLimit);
     static readonly Regex AutomaticHeading = new(@"^[ \t]*(?:\A# AGENTS\.md\b|\[Request interrupted by user|──── From:|\[Agent mail\.|This session is being continued\b|You are working inside [^\n]*dispatched worker)", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchLimit);
