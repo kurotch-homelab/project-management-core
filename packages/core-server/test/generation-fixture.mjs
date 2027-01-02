@@ -53,7 +53,13 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
   const address = await database(url);
   const stopped = new AbortController();
   t.after(() => stopped.abort());
-  const start = (overrides = timing) => serve(createApp({ ...env, ...extra, CONTRACT_DATABASE_URL: address }, undefined, config, undefined, undefined, { ...overrides, signal: stopped.signal }));
+  const passes = [];
+  const start = (overrides = timing) => {
+    const counts = [];
+    if (overrides.tickMs < 1000) passes.push(counts);
+    return launch({ ...overrides, passed(step, steps) { counts.length ||= steps; counts[step] = (counts[step] ?? 0) + 1; } });
+  };
+  const launch = overrides => serve(createApp({ ...env, ...extra, CONTRACT_DATABASE_URL: address }, undefined, config, undefined, undefined, { ...overrides, signal: stopped.signal }));
   let app = start();
   web.on("request", getRequestListener(request => app.fetch(request)));
   const { login, request } = ownerHttp(origin);
@@ -144,5 +150,10 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
   }
   return { ...fixture, url, ca: await readFile(fixture.certFile, "utf8"), pool, offered, request, view, toggle, draft, jobs, job, settled, until, act, assign, membership, device, path, login,
     clock: date => setClock(pool, date),
+    /** Waits until each server has gone through all of its background work once more from now on. */
+    async worked() {
+      const before = passes.map(counts => [...counts]);
+      while (passes.some((counts, server) => !counts.length || Array.from(counts).some((count = 0, step) => count < (before[server]?.[step] ?? 0) + 2))) await delay(5);
+    },
     restart(overrides) { app = start(overrides); } };
 }

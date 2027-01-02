@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { createPool } from "../database/index.ts";
 
 export async function disposableDatabase(t, migrations) {
@@ -20,6 +21,23 @@ export async function disposableDatabase(t, migrations) {
     await pool.query(await readFile(new URL("../" + migration, import.meta.url), "utf8"));
   }
   return { pool, url };
+}
+
+/** How many connections wait for a lock right now. Something that has to wait shows up here, however slow the machine is. */
+export const blocked = async pool => (await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")).rowCount;
+
+/**
+ * Waits until every transaction that is open now has ended, and with them their locks. Later ones are of no interest, so
+ * work that goes on in the background neither disturbs this nor hides one that was left behind.
+ */
+export async function earlierEnded(pool) {
+  const { rows: [{ now }] } = await pool.query("SELECT clock_timestamp()::text AS now");
+  for (;;) {
+    const { rowCount } = await pool.query(`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend'
+      AND pid<>pg_backend_pid() AND xact_start < $1`, [now]);
+    if (!rowCount) return;
+    await delay(10);
+  }
 }
 
 export function mailDatabase(t) {

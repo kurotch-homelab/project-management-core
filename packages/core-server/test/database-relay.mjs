@@ -36,6 +36,7 @@ export async function databaseRelay(t, url) {
         const type = started ? String.fromCharCode(message[0]) : "";
         started = true;
         if (type === "Q" || type === "P") {
+          end.used = true;
           const text = message.subarray(5).toString();
           const sql = type === "Q" ? text.slice(0, -1) : text.split("\0")[1];
           if (/^begin/i.test(sql)) statements = [];
@@ -52,7 +53,8 @@ export async function databaseRelay(t, url) {
     });
   }
   const up = () => new Promise(resolve => { server = createServer(link).listen(join(directory, ".s.PGSQL.5432"), resolve); });
-  const cut = () => { for (const end of [...links]) end(); };
+  /** Returns how many connections it broke that the server was already using. */
+  const cut = () => { const all = [...links]; for (const end of all) end(); return all.filter(end => end.used).length; };
   async function down() {
     const closed = new Promise(resolve => server.close(resolve));
     cut();

@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { reportBasisState } from "@project-management/core-server/extensions/host";
 import { createPool } from "../database/index.ts";
+import { blocked } from "../test/databases.mjs";
 import { lockCandidates, scopeKey } from "../sync/scope.ts";
 import { at, clientA, clientB, day, extensionId, generationFixture, hash, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
@@ -144,9 +145,10 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
       /** The change is made now. One that the owner makes here has to wait until the decision is committed. */
       const during = async () => {
         let done = false;
-        void apply().then(() => { done = true; });
-        await delay(60);
-        assert.equal(done, !change.locked, "waits for the decision that is being made");
+        const applying = apply().then(() => { done = true; });
+        if (!change.locked) return applying;
+        await f.until(async () => done || await blocked(f.pool) > 0, Boolean);
+        assert.equal(done, false, "waits for the decision that is being made");
       };
       const atRead = when => { f.upstream.entriesRead = async now => { if (now === when) { f.upstream.entriesRead = undefined; await during(); } }; };
       if (moment === claimReads) atRead("before");
@@ -177,8 +179,9 @@ for (const [scenario, { period, steps, entries = [], changes: applicable, seed }
         } else if (moment === whileWaiting) {
           await f.until(() => waiting(f), Boolean);
           // However short the wait is. Nothing is decided from what was read before it.
-          void apply();
-          await delay(20);
+          let done = false;
+          void apply().then(() => { done = true; });
+          await f.until(async () => done || await blocked(f.pool) > 1, Boolean);
           await db.query("COMMIT");
           await changing;
         }
@@ -276,8 +279,9 @@ test("no moment lets a moved entry into bullets", { timeout: 60_000 }, async t =
       if (changing || reads !== read[0] || when !== read[1]) return;
       let done = false;
       changing = change.apply({ f }).then(() => { done = true; });
-      await delay(60);
-      assert.equal(done, !change.locked);
+      if (!change.locked) return changing;
+      await f.until(async () => done || await blocked(f.pool) > 0, Boolean);
+      assert.equal(done, false);
     });
     if (moment === "while waiting") {
       await db.query("BEGIN");
@@ -287,8 +291,9 @@ test("no moment lets a moved entry into bullets", { timeout: 60_000 }, async t =
     const id = await f.draft(clientA, day, "bullets");
     if (moment === "while waiting") {
       await f.until(() => waiting(f), Boolean);
-      changing = change.apply({ f });
-      await delay(20);
+      let done = false;
+      changing = change.apply({ f }).then(() => { done = true; });
+      await f.until(async () => done || await blocked(f.pool) > 1, Boolean);
       given.length = 0;
       await db.query("COMMIT");
       await changing;
@@ -318,7 +323,7 @@ test("postponed bullets go on by themselves, also on another server", { timeout:
     hooks.generate = () => { delete hooks.generate; f.upstream.fail = true; };
     const id = await f.draft(clientA, day, "bullets");
     await f.until(() => row(id), value => value.reason === "sourceUnavailable" && value.worker === null);
-    await delay(150);
+    await f.worked();
     assert.equal((await row(id)).state, "pending");
     if (restarted) f.restart({ tickMs: 20 });
     f.upstream.fail = false;
@@ -431,14 +436,16 @@ test("an extension that always fails ends the draft with that reason, one that r
   let calls = 0;
   read = async () => { calls++; throw new Error("架空の障害"); };
   assert.deepEqual(await end(), ["pending", "extensionReadFailed"]);
-  await delay(300);
+  // However often its turn comes.
+  const turn = async () => { await f.pool.query("UPDATE report_jobs SET next_attempt_at=report_clock() WHERE state='pending'"); await f.worked(); };
+  await turn();
   assert.equal(calls, 6);
   calls = 0;
   read = async () => { if (++calls < 4) throw new TypeError("fetch failed", { cause: new Error("架空の切断") }); return []; };
   assert.deepEqual(await end(), ["completed", null]);
   let made = 0;
   for (const broken of [() => { made++; throw new Error("架空の不具合"); }, () => { made++; return 1; }]) { generate = broken; assert.deepEqual(await end(), ["pending", "extensionFailed"]); }
-  await delay(300);
+  await turn();
   assert.equal(made, 2);
   // A new request takes the place of one that is halted. The last one goes on by itself with the next version.
   const states = async () => (await f.jobs(clientA, day)).map(job => job.state + (job.halted ? "!" : ""));
@@ -446,7 +453,7 @@ test("an extension that always fails ends the draft with that reason, one that r
   generate = () => "直した本文";
   f.restart({ tickMs: 10, retryMs: 10 });
   await f.login();
-  await delay(300);
+  await turn();
   assert.equal((await states())[0], "pending!");
   f.offered.version = "2";
   f.restart({ tickMs: 10, retryMs: 10 });
@@ -704,6 +711,10 @@ test("asking while holding the period neither waits nor blocks saving, starting 
     await delay(30);
   } };
   await Promise.all([asked(), asked(), moved(), saved(), started()]);
+  // A connection adds what it has counted when it ends.
+  const others = "FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()";
+  const { rows: pids } = await f.pool.query(`SELECT pid,pg_terminate_backend(pid) ${others}`);
+  await f.until(async () => (await f.pool.query(`SELECT 1 ${others} AND pid=ANY($1)`, [pids.map(row => row.pid)])).rowCount, count => count === 0);
   const { rows: [{ deadlocks }] } = await f.pool.query("SELECT deadlocks::int FROM pg_stat_database WHERE datname=current_database()");
   assert.equal(deadlocks, 0);
 });
@@ -787,6 +798,7 @@ test("automatic drafts turned off while one is about to start do not start", { t
   const owner = { ...scope, issuer: f.env.OIDC_ISSUER, subject: f.env.OIDC_OWNER_SUBJECT };
   const count = async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL")).rowCount;
   const waits = async () => (await f.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%pg_advisory_xact_lock%'")).rowCount;
+  const turn = async () => { await f.pool.query("UPDATE report_jobs SET next_attempt_at=report_clock() WHERE state='planned'"); await f.worked(); };
   await first.claim();
   await first.materials(material("a", "A社の作業"));
   const db = await holder(t, f);
@@ -799,7 +811,7 @@ test("automatic drafts turned off while one is about to start do not start", { t
   await f.until(waits, n => n > 0);
   await db.query(`INSERT INTO report_automation (scope,client_id,extension_id,enabled,version) SELECT scope,client_id,extension_id,false,1 FROM client_extensions WHERE enabled`);
   await db.query("COMMIT");
-  await delay(400);
+  await turn();
   assert.equal(await count(), 0);
 
   // The other way round, the change waits for the draft that is being started, and nothing starts after its answer.
@@ -810,11 +822,11 @@ test("automatic drafts turned off while one is about to start do not start", { t
   await f.until(waits, n => n > 0);
   let answered = false;
   const off = f.request(`/v1/report-settings/${clientA}/${extensionId}/automatic`, "PUT", { enabled: false, version: 1 }).then(response => { answered = true; return response.status; });
-  await delay(150);
+  await f.until(async () => answered || await waits() > 1, Boolean);
   assert.equal(answered, false);
   await db.query("COMMIT");
   assert.equal(await off, 204);
   const settled = await count();
-  await delay(300);
+  await turn();
   assert.equal(await count(), settled);
 });

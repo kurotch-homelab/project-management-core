@@ -11,6 +11,7 @@ import test from "node:test";
 import { createApp } from "@project-management/core-server";
 import { getRequestListener, serve } from "@hono/node-server";
 import { clientId, organization, otherOrganization, ownerFixture } from "../test/owner-fixture.ts";
+import { blocked } from "../test/databases.mjs";
 import { ownerHttp } from "../test/owner-http.mjs";
 import { month, secondClient } from "../test/extension-fixture.mjs";
 import { day, extensionId, other, reportFixture, target, withDeadline } from "../test/report-fixture.mjs";
@@ -107,8 +108,10 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
     assert.deepEqual(await withDeadline(receipt.json(), "Report receipt did not finish"), { id: held });
     assert.equal((await submit(day, queued)).status, 202);
     // The setting waits for the input that is being read, and goes before the draft is saved.
-    disabled = toggle(false, 1, a);
-    assert.equal(await Promise.race([disabled, delay(200)]), undefined);
+    let answered = false;
+    disabled = toggle(false, 1, a).finally(() => { answered = true; });
+    while (!answered && !await blocked(pool)) await delay(10);
+    assert.equal(answered, false);
   } finally { release.resolve(); }
   assert.equal((await withDeadline(disabled, "The setting waited for the report")).status, 204);
   assert.equal((await request(target + "/" + day, "GET", undefined, a)).status, 403);

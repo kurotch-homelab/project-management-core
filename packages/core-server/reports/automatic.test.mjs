@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { at, clientA, clientB, day, extensionId, generationFixture, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
 const settle = pool => pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'");
+
+/** Gives every waiting period its turn, and waits until the servers have been through all of them. */
+async function looked(f) {
+  await f.pool.query("UPDATE report_jobs SET next_attempt_at=report_clock() WHERE state='planned'");
+  await f.worked();
+}
 
 /** As if everything had been turned on at that time. */
 async function turnedOn(pool, time = "2020-01-01T00:00:00Z") {
@@ -16,8 +21,7 @@ test("finished days and months start once, and never over the owner's own draft"
   const now = new Date(at(month + "-16", "04:59"));
   const f = await generationFixture(t, { now, timing: { tickMs: 15 } });
   const started = async () => (await f.pool.query("SELECT client_id,period,origin,method,state FROM report_jobs WHERE state NOT IN ('planned','skipped') ORDER BY created_at,period")).rows;
-  // Ten ticks pass between two looks at the calendar.
-  const pause = () => delay(600);
+  const pause = () => looked(f);
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
   assert.equal(await pc.claim(), null);
@@ -92,15 +96,15 @@ test("automatic drafts need settled materials, and stay off where the owner turn
   assert.equal(await pc.claim(), null);
   await turnedOn(f.pool);
   await settle(f.pool);
-  await delay(600);
+  await looked(f);
   assert.equal(await count(), 0);
   assert.equal((await f.request(settings + "/automatic", "PUT", { enabled: true, version: 1 })).status, 204);
   // Turned on again just now: what ended while it was off stays with the owner.
-  await delay(600);
+  await looked(f);
   assert.equal(await count(), 0);
   await pc.materials(material("r2", "まだ届いている途中"));
   await turnedOn(f.pool);
-  await delay(600);
+  await looked(f);
   assert.equal(await count(), 0);
   await settle(f.pool);
   await f.until(count, n => n === 1);
@@ -108,7 +112,7 @@ test("automatic drafts need settled materials, and stay off where the owner turn
   // A failed automatic draft is not started again.
   const [job] = await f.jobs(clientA, day);
   assert.equal((await f.act(clientA, day, job.id, "/generation", { action: "cancel" })).status, 204);
-  await delay(600);
+  await looked(f);
   assert.equal(await count(), 1);
 });
 
@@ -125,15 +129,15 @@ test("the first day starts nothing from before, and no day starts more than the 
   await pc.materials(...[10, 11, 12, 13, 14, 15].map(n => material("r" + n, "作業" + n, { at: at(date(n), "12:00") })));
   await settle(f.pool);
   await f.pool.query("UPDATE client_extensions SET enabled_at=$1", [at(date(10), "12:00")]);
-  await delay(500);
+  await looked(f);
   assert.deepEqual(await periods(), [], "no device can write yet");
   await pc.claim();
-  await delay(500);
+  await looked(f);
   assert.deepEqual(await periods(), [], "the device came after all of these days");
   // The later of the two decides. The day on which it happened is not over yet, so it counts.
   await f.pool.query("UPDATE report_generators SET first_at=$1", [at(date(13), "12:00")]);
   await f.until(periods, rows => rows.length === 2);
-  await delay(500);
+  await looked(f);
   assert.deepEqual(await periods(), [date(13), date(14)]);
   // The owner is not limited.
   await f.draft(clientA, date(10));
@@ -145,7 +149,7 @@ test("the first day starts nothing from before, and no day starts more than the 
   const next = new Date(Date.parse(month + "-28T00:00:00Z") + 5 * 86400_000).toISOString().slice(0, 7);
   await f.pool.query("UPDATE report_generators SET first_at=$1", [at(next + "-01", "00:00")]);
   await f.clock(new Date(at(next + "-01", "05:00")));
-  await delay(500);
+  await looked(f);
   assert.equal((await periods()).length, 4);
   await f.pool.query("UPDATE report_generators SET first_at=$1", [new Date(Date.parse(at(next + "-01", "00:00")) - 1000)]);
   await f.until(periods, rows => rows.includes(month));
@@ -212,7 +216,7 @@ test("two servers give a period one try, and it waits as long as one failure ask
   const { f, row } = await ready(t, { months: (_, client) => { if (client !== clientA) return []; calls++; throw new Error("架空の障害"); } });
   for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10_000 });
   await f.until(row, job => job?.attempts === 1 && !job.worker);
-  await delay(400);
+  await f.worked();
   const job = await row();
   assert.deepEqual([calls, job.attempts, job.faults, job.halted, job.reason], [1, 1, { extension: 1 }, [], "extensionFailed"]);
   assert.ok(job.wait > 5 && job.wait <= 10, String(job.wait));
@@ -223,7 +227,8 @@ test("an extension that grants nonsense is asked once for each of its versions",
   const { f, row } = await ready(t, { version: "1", months: (_, client) => { if (client !== clientA) return []; calls++; return months; } });
   for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10 });
   await f.until(row, job => job?.halted.length === 1);
-  await delay(400);
+  // However often its turn comes.
+  await looked(f);
   assert.equal(calls, 1);
   f.offered.version = "2";
   months = [month];
@@ -238,9 +243,9 @@ test("while the catalog is away it is asked once and then not before its turn", 
   for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10_000 });
   const away = async () => (await f.pool.query("SELECT reason,attempts,round(extract(epoch FROM next_attempt_at-report_clock()))::int AS wait FROM report_outages")).rows[0];
   await f.until(away, Boolean);
-  await delay(200);
+  await f.worked();
   const before = f.upstream.reads.length;
-  await delay(400);
+  await looked(f);
   assert.equal(f.upstream.reads.length, before);
   const { reason, attempts, wait } = await away();
   assert.deepEqual([reason, attempts, wait > 5 && wait <= 10], ["sourceUnavailable", 1, true]);
@@ -262,10 +267,10 @@ test("the day of the limit turns at midnight of the database", { timeout: 60_000
   const started = async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL")).rowCount;
   for (let n = 0; n < 2; n++) f.restart({ tickMs: 10 });
   await f.until(started, count => count === 1);
-  await delay(300);
+  await looked(f);
   assert.equal(await started(), 1);
   await f.clock(new Date(at(month + "-17", "00:01")));
   await f.until(started, count => count === 2);
-  await delay(300);
+  await looked(f);
   assert.equal(await started(), 2);
 });

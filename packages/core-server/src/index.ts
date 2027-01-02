@@ -61,7 +61,8 @@ export function publicApp() {
 }
 
 /** Replaces the pace of reports in tests. The time itself comes from `report_clock` in the database. */
-export interface ReportTiming { tickMs?: number; /** The first wait after a failure. */ retryMs?: number; signal?: AbortSignal }
+export interface ReportTiming { tickMs?: number; /** The first wait after a failure. */ retryMs?: number; signal?: AbortSignal;
+  /** Hears of every step of the background work that has come to an end, so that a test can wait for work instead of time. */ passed?(step: number, steps: number): void }
 
 /** `solidtime` supplies a renewable bearer token; leave `SOLIDTIME_TOKEN` unset when passing it. */
 export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration,
@@ -221,7 +222,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   };
   const providers = new Map(extensions?.installed.flatMap(({ extension, reports }) => reports ? [[extension.id, { reports, source: timeSource }] as const] : []));
   if (providers.size && pool) {
-    const { tickMs = 30_000, retryMs = tickMs, signal } = timing;
+    const { tickMs = 30_000, retryMs = tickMs, signal, passed } = timing;
     const versions = new Map([...providers].map(([id, { reports }]) => [id, extensionVersion(reports)]));
     const { app: reportApp, resume } = reportRoutes(providers, reportStore(pool, versions, retryMs), extensionSession, requestScope, pool, retryMs);
     app.route("/v1/reports", reportApp);
@@ -239,7 +240,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const timer = setInterval(() => steps.forEach((step, index) => {
       if (busy.has(index)) return;
       busy.add(index);
-      void step().catch(() => {}).finally(() => busy.delete(index));
+      void step().catch(() => {}).finally(() => { busy.delete(index); passed?.(index, steps.length); });
     }), tickMs).unref();
     signal?.addEventListener("abort", () => clearInterval(timer), { once: true });
   }

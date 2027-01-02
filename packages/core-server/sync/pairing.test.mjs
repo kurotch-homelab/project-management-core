@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
-import { disposableDatabase } from "../test/databases.mjs";
+import { blocked, disposableDatabase } from "../test/databases.mjs";
 import { organization, otherOrganization, ownerFixture, projectId } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
 import { registrationBudget } from "./routes.ts";
@@ -233,7 +233,7 @@ test("concurrent requests cannot use one code for two devices", async t => {
   await gate.query("BEGIN");
   await gate.query("UPDATE device_pairings SET expires_at = clock_timestamp() WHERE used_digest IS NULL");
   const late = post("/v1/device-registrations", registration(waiting.code, credential()));
-  await new Promise(resolve => setTimeout(resolve, 200));
+  while (!await blocked(pool)) await new Promise(resolve => setTimeout(resolve, 10));
   await gate.query("COMMIT");
   gate.release();
   assert.equal((await late).status, 410);
