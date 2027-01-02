@@ -184,8 +184,9 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
 
     // The assigned project is suggested. Work still going on cannot be registered.
     await page.route("**/v1/registration", route => route.fulfill({ json: { enabled: true, scope, pending: [] } }));
+    const candidate = { workspaces: [site], projectId, allocated: false };
     const option = { id: projectId, name: "Example project A", version: 1, clientId: "client", clientName: "A社", confirmation: "a".repeat(64) };
-    await page.route("**/v1/registration/review?*", route => route.fulfill({ json: { scope, state: "available",
+    await page.route("**/v1/registration/review?*", route => route.fulfill({ json: { scope, state: "available", candidate,
       options: [{ ...option, id: "other", name: "ほかの案件", confirmation: "b".repeat(64) }, option] } }));
     await openPage(page, "未登録時間");
     await row(`の候補 42分、作業中、${site} → Example project A`).press("Enter");
@@ -195,6 +196,13 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
     await row(/10:00:00の候補 42分、example/).press("Enter");
     await page.waitForFunction(() => document.querySelector("dialog select")?.selectedOptions[0]?.textContent === "A社 · Example project A");
     assert.ok(await detail.getByRole("button", { name: "内容を確認して登録" }).isEnabled());
+    await page.keyboard.press("Escape");
+    // The assignment changed after this list was read.
+    candidate.projectId = null;
+    await row(/10:00:00の候補 42分、example/).press("Enter");
+    await detail.getByText("候補の作業場所か案件が変わりました。最新の状態を確認してください。").waitFor();
+    assert.equal(await detail.getByRole("combobox").count(), 0);
+    assert.ok(await detail.getByRole("button", { name: "状態を再取得" }).isVisible());
     assert.ok(await narrowEnough(page));
   });
 }

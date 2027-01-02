@@ -58,6 +58,38 @@
           }
         }
       }
+    },
+    "candidate": {
+      "description": "確認の対象になった候補。state が available のときだけ返す。一覧で見た内容と違えば再取得する",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspaces",
+        "projectId",
+        "allocated"
+      ],
+      "properties": {
+        "workspaces": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "./devices.schema.json#/$defs/WorkspaceName"
+          }
+        },
+        "projectId": {
+          "anyOf": [
+            {
+              "$ref": "./common.schema.json#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "allocated": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "allOf": [

@@ -247,10 +247,10 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const snapshot = await readSolidtime(connection);
     const project = projectSession({ ...snapshot, connectionId: connection.connectionId });
     const context = { ...project.scope, asOf: project.asOf, timeZone: project.timeZone, weekStartsOn: "monday" as const };
-    const [directory, activity] = await Promise.all([projectDirectory(project),
-      readScopedActivity(pool, { issuer, subject, userId: snapshot.userId }, context)]);
+    const readActivity = (db: Pool | PoolClient | null) => readScopedActivity(db, { issuer, subject, userId: snapshot.userId }, context);
+    const [directory, activity] = await Promise.all([projectDirectory(project), readActivity(pool)]);
     access.check();
-    return { ...access, context, directory, activity, entries: snapshot.calculationEntries, issuer, subject };
+    return { ...access, context, directory, activity, readActivity, entries: snapshot.calculationEntries, issuer, subject };
   }));
   app.route("/v1", deviceSettingsRoutes(pool, {
     async session(c) {

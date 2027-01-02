@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { clientId, organization, otherOrganization, projectId } from "../test/owner-fixture.ts";
+import { scopeKey } from "../sync/scope.ts";
 import { registrationFixture } from "./fixture.mjs";
 
 test("a read-only grant sees scoped totals and cannot submit an owner's reviewed interval", { timeout: 45_000 }, async t => {
@@ -229,4 +230,74 @@ test("intervals with a workspace become candidates which register on the assigne
   assert.equal((await body(`/v1/devices/${deviceId}/revoke`, "POST", {})).status, 204);
   const left = await today();
   assert.ok(left.intervals.length > 0 && left.intervals.every(row => row.seconds <= 2 && !row.workspaces.length));
+});
+
+test("a confirmation ends when the workspace, its project or the sharing of the candidate changes", { timeout: 45_000 }, async t => {
+  const f = await registrationFixture(t);
+  f.restart(true);
+  await f.login();
+  const json = async (...request) => (await f.request(...request)).json();
+  const credential = randomUUID().replaceAll("-", "") + "-example-02";
+  const { code } = await json("/v1/devices/pairings", "POST", {});
+  const { deviceId } = await json("/v1/device-registrations", "POST", { protocolVersion: 2, code, name: "作業用PC", platform: "windows",
+    credentialSha256: createHash("sha256").update(credential).digest("hex") });
+  let position = 0;
+  const send = async (workspace, start, end) => assert.equal((await f.request("/v1/device-events", "POST", { protocolVersion: 2, deviceId,
+    events: [{ eventId: "interval-" + ++position, position, workspace, start: `2025-12-24T${start}Z`, end: `2025-12-24T${end}Z` }] },
+    { Authorization: "Bearer " + credential })).status, 200);
+  let version = 0;
+  const assign = async project => {
+    assert.equal((await f.request("/v1/workspaces", "PUT", { workspace: "site-a", projectId: project, excluded: false, version: version++ })).status, 200);
+  };
+  const selected = { period: "today", start: "2025-12-24T01:00:00Z", end: "2025-12-24T02:00:00Z" };
+  const review = () => json(f.root + "/review?" + new URLSearchParams(selected));
+  const confirm = ({ options }) => f.post({ ...selected, confirmation: options.find(option => option.id === projectId).confirmation });
+  await send("site-a", "01:02:00", "02:00:00");
+  await assign(projectId);
+  const assigned = await review();
+  assert.deepEqual(assigned.candidate, { workspaces: ["site-a"], projectId, allocated: false });
+
+  // The time of the candidate stays the same, but it is no longer suggested for the project.
+  await assign(null);
+  assert.equal((await confirm(assigned)).status, 409);
+  const unassigned = await review();
+  assert.deepEqual(unassigned.candidate, { workspaces: ["site-a"], projectId: null, allocated: false });
+  await assign(projectId);
+  assert.equal((await confirm(unassigned)).status, 409);
+
+  // A change which wins the lock first is seen by the confirmation waiting for it.
+  const gate = await f.pool.connect();
+  const change = async (sql, values) => {
+    const current = await review();
+    await gate.query("BEGIN");
+    await gate.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [scopeKey({ ...f.scope, issuer: f.issuer, subject: "example-owner" })]);
+    const waiting = confirm(current);
+    for (let tries = 0; ; tries++) {
+      const { rows } = await f.pool.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted");
+      if (rows.length) break;
+      assert.ok(tries < 200, "The confirmation waits for the lock");
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    await gate.query(sql, values);
+    await gate.query("COMMIT");
+    assert.equal((await waiting).status, 409);
+    assert.deepEqual(await f.rows(), []);
+  };
+  try {
+    await change("UPDATE workspace_assignments SET project_id = NULL");
+    await gate.query("UPDATE workspace_assignments SET project_id = $1", [projectId]);
+    await change("UPDATE sync_devices SET revoked_at = now() WHERE device_id = $1", [deviceId]);
+    await gate.query("UPDATE sync_devices SET revoked_at = NULL WHERE device_id = $1", [deviceId]);
+  } finally {
+    gate.release();
+  }
+  assert.equal(f.calls.length, 0);
+
+  // Another project in the same hour shares it out. A new record of the same workspace changes nothing.
+  const alone = await review();
+  await send("site-a", "01:10:00", "01:20:00");
+  assert.equal((await review()).options[0].confirmation, alone.options[0].confirmation);
+  await send("site-b", "01:30:00", "01:40:00");
+  assert.equal((await confirm(alone)).status, 409);
+  assert.equal(f.calls.length, 0);
 });

@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import type { ProjectScope } from "../projects/history.ts";
+import { lockCandidates } from "../sync/scope.ts";
 
 export interface Interval { start: string; end: string }
 interface ReviewedProject { id: string; version: number; clientId: string }
@@ -20,7 +21,7 @@ export function registrationStore(pool: Pool) {
     try {
       await db.query("BEGIN");
       await db.query("SET LOCAL lock_timeout = '5s'");
-      await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+      await lockCandidates(db, key);
       const history = await db.query(`SELECT version FROM public.project_history WHERE
         (connection_id,organization_id,user_id,member_id,project_id)=($1,$2,$3,$4,$5) FOR SHARE`,
         [scope.connectionId, scope.organizationId, scope.userId, scope.memberId, project.id]);
@@ -58,8 +59,11 @@ export function registrationStore(pool: Pool) {
         [key, interval.start, interval.end]);
       return rowCount === 1;
     },
-    reserve(key: string, scope: ProjectScope, interval: Interval, project: ReviewedProject, check: () => void) {
+    /** `unchanged` reads what the owner reviewed once more, after every wait and before the reservation. */
+    reserve(key: string, scope: ProjectScope, interval: Interval, project: ReviewedProject, check: () => void,
+      unchanged: (db: PoolClient) => Promise<boolean>) {
       return withReviewedProject(key, scope, project, check, async db => {
+        if (!await unchanged(db)) return false;
         const result = await db.query(
           `INSERT INTO public.candidate_registrations (scope_key,starts_at,ends_at,project_id,client_id)
            SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (
