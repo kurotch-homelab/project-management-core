@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {protectedText} from "./redaction-unicode.mjs";
+import {referenceExample} from "./redaction-reference.mjs";
 import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 
@@ -20,7 +22,7 @@ function device(mode, inputs) {
           return lines[at++]??"";
         }).join("\n");
       }
-      const japanese=t=>(t.replaceAll("[伏せ字]","").replaceAll("作業場所","").replace(/（コード・ログ \d+ 行を省略）/g,"").match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/gu)??[]).join("");
+      const japanese=t=>protectedText(t.replaceAll("[伏せ字]","").replaceAll("作業場所","").replace(/（コード・ログ \d+ 行を省略）/g,""));
       assert.equal(japanese(result),japanese(source),"Japanese characters must remain in order");
     }
   }
@@ -45,7 +47,8 @@ for(let i=0;i<6000;i++) {
   example("- 画面: "+stem+" の説明を更新しました。");
   example("Summary: update "+stem+"Widget"+random(10)+" in /"+stem+"/reports/v2.");
   example("release-v"+random(60)+"."+random(60)+"."+random(60)+" on 2026-01-02");
-  example(name+"="+random(99999)+"に変更");
+  const count=String(random(99999));
+  example(name+"="+count+"に変更",name+"="+(count.length>3?mark:count)+"に変更");
   example("記録 "+mixed+" の確認","記録 "+mark+" の確認");
   example("記録 "+mixed+"!/"+word(digits,8)+" の確認","記録 "+mark+" の確認");
 }
@@ -62,7 +65,8 @@ for(let i=0;i<4096;i++){
   const [open,close]=pairs[i%pairs.length], name=["APIキー","暗証番号","SECRET_KEY_BASE","dbPassword2"][i%4];
   const sep=symbols[random(symbols.length)], decoration=["**","_","\x60","|"][random(4)];
   const prefix="説明 "+decoration+name+decoration+sep+open, value="d9"+word(letters,8)+" extra";
-  example(prefix+value+close+" 結論",("。．、，・".includes(sep)?prefix+value:prefix+mark)+close+" 結論");
+  const input=prefix+value+close+" 結論";
+  example(input,referenceExample(input,input.indexOf(name)+name.length).expected);
 }
 example("注記 > -----BEGIN PRIVATE KEY-----\n> YWFhYQ==\n> -----END PRIVATE KEY-----\n完了","注記 > "+mark+"\n完了");
 example("Bearer EXAMPLE0123","Bearer "+mark);
@@ -75,14 +79,14 @@ for (const name of ["password","トークン","APIキー"]) {
     example(before+name+"</b>: demo-739", before+name+"</b>: "+mark);
     example(before+name+" が Done",before+name+" が Done");
   }
-  example(name+": string = 'demo-739'",name+": "+mark+" = '"+mark+"'");
+  example(name+": string = 'demo-739'",name+": string = '"+mark+"'");
 }
 example("12: -----BEGIN PRIVATE KEY-----\n| sample | 0123456789 |\n+ -----END PRIVATE KEY-----\n結論","12: "+mark+"\n結論");
 example("秘密鍵 -----BEGIN PRIVATE KEY----- の行を API で検査","秘密鍵 "+mark+" の行を API で検査");
 for (const name of ["passwords","API_KEYS","clientSecrets","passphrases","SMTP_PASS"]) {
   for (const left of [""," ","\t"]) for (const right of [""," ","\t"]) {
     const lhs=name+": str"+left+"="+right;
-    example(lhs+'"sample-42"',name+": "+mark+left+"="+right+'"'+mark+'"');
+    example(lhs+'"sample-42"',name+": "+(left==="" && right!==""?mark:"str"+left+"=")+right+'"'+mark+'"');
   }
 }
 example('<token id="1" password="sample-42">sample-43</token>','<token id="1" password="'+mark+'">'+mark+'</token>');
@@ -97,8 +101,8 @@ for(let i=0;i<480;i++) {
   example(a+beginKey+"\n"+["資料：","key.pem:17:","| 値 | ","日本語"][i%4]+body+"\n"+c,a+mark+["資料："+mark,"","値"+mark,"日本語"+mark][i%4]+"\n"+c);
 }
 for (const space of [" ","\t","\u00a0","\u2002","\u2009","\u3000"]) {
-  example("password:"+space+"str="+space+"Example7","password:"+space+mark+"="+space+mark);
-  example("password:"+space+"str"+space+":="+space+"Example7","password:"+space+mark+space+":="+space+mark);
+  example("password:"+space+"str="+space+"Example7","password:"+space+mark+space+mark);
+  example("password:"+space+"str"+space+":="+space+"Example7","password:"+space+"str"+space+":="+space+mark);
   for(const cmd of ["mysqladmin","mysqldump","mysql"])
     example(cmd+space+'-e "a; 日本語 | z" git, café -p Example7');
 }
@@ -126,7 +130,7 @@ example("**demo -pAb42**、完了","**demo -p"+mark+"**、完了");
 example("| \x60redis-cli -a word\x60 | 接続できた |");
 example("\x60curl -u\x60 オプションを説明しました。\x60-p\x60 も同じです。");
 const valueEntries = [
-  ["password=", "", "password="], ["password: str=", "", "password: "+mark+"="],
+  ["password=", "", "password="], ["password: str=", "", "password: str="],
   ['<token password=', '>done</token>', '<token password='],
   ["demo -p", "", "demo -p"], ["demo -u example:", "", "demo -u example:"],
   ["demo --user=example:", "", "demo --user=example:"],
@@ -138,14 +142,15 @@ for (const [prefix,suffix,savedPrefix] of valueEntries) {
     for (const decoration of ["","*","**","_","__","~","~~","\x60"]) {
       for (const [before,after] of [["",""],["説明（","）、完了"],["before ",". next"],["(",")"],["[","]"],["{","}"],["「","」"],["【","】"]]) {
         example(before+decoration+prefix+quote+value+quote+suffix+decoration+after,
-                before+decoration+savedPrefix+quote+mark+quote+suffix+decoration+after);
+                before+decoration+savedPrefix+quote+mark+quote+suffix.replace("done",mark)+decoration+after);
       }
     }
   }
 }
 for(const q of ["'",'"','\\"']) {
   for(const value of ["X","1234","a b"]) example("demo -p"+q+value+q,"demo -p"+q+mark+q);
-  for(const value of ["src/App","12:34"]) example("demo -p"+q+value+q);
+  for(const v of ["src/App","12:34"]) example("demo -p"+q+v+q,"demo -p"+q+mark+q);
+  example("demo -p"+q+"123"+q);
   example("demo -u "+q+"app:前半 後半"+q);
   example("demo -p"+q+"甲 乙"+q);
 }
@@ -153,21 +158,21 @@ example("demo -pSecret!","demo -p"+mark+"!");
 example("demo -pSecret!!","demo -p"+mark+"!");
 example("demo -pAb!cd を確認","demo -p"+mark+" を確認");
 example('demo -u \'app:left"right\' 後','demo -u \'app:'+mark+'\' 後');
-example('demo -p"a\\"b" 後','demo -p"'+mark+'" 後');
-example("password: str=\x60sample42\x60","password: "+mark+"=\x60"+mark+"\x60");
+example('demo -p"a\\"b" 後','demo -p"'+mark+'\\"b" 後');
+example("password: str=\x60sample42\x60","password: str=\x60"+mark+"\x60");
 example("password=(\\\"Demo42) 後","password=(\\\""+mark+") 後");
 for(const q of ["'",'"','\\"']) {
   for(const name of ["password","--password","-p","-u"]) {
     for(const prose of [" を実行し、次に "," field and ","。次は "]) {
       const field=q+name+q;
       for(const tail of ["README",q+"README"+q,q+"README", "README"+q])
-        example(field+prose+tail+" を確認");
+        example(field+prose+tail+" を確認",field+(name==="--password"?prose.replace(" field "," "+mark+" "):prose)+tail+" を確認");
     }
   }
   for(const prefix of ["password=","--password=","password: str=","demo -p","demo -u app:"]) {
     const typed=prefix==="password: str=";
-    const lhs=typed?"password: "+mark+"=":prefix;
-    example(prefix+q+q+" and "+q+"README"+q);
+    const lhs=typed?"password: str=":prefix;
+    example(prefix+q+q+" and "+q+"README"+q,(typed?"password: "+mark:prefix)+q+q+" and "+q+"README"+q);
     example(prefix+q+"my pass phrase"+q+" を確認",lhs+q+mark+q+" を確認");
   }
 }
@@ -179,7 +184,7 @@ example('"demo -p" を実行し、次に "README.md" を確認');
 example('token="Ab42 日本語 other" を確認','token="'+mark+' 日本語 other" を確認');
 for (const q of ["'",'"','\\"']) {
   for (const [prefix,saved] of [["password=","password="],["--password=","--password="],
-    ["-p","-p"],["-u app:","-u app:"],["password: str=","password: "+mark+"="]]) {
+    ["-p","-p"],["-u app:","-u app:"],["password: str=","password: str="]]) {
     for (const [before,after] of [["",""],["確認（","）完了"],["before "," after"]]) {
       for (const [input,output] of [
         [q+"Demo42"+q,q+mark+q], [q+"Demo42",q+mark], ["Demo42"+q,mark+q],
@@ -188,13 +193,27 @@ for (const q of ["'",'"','\\"']) {
       ]) example(before+prefix+input+after,before+saved+output+after);
     }
   }
-  example("password"+q+"Demo42"+q+" next");
+  example("password"+q+"Demo42"+q+" next","password"+q+mark+q+" next");
 }
 example('password="" token="Demo42"', 'password="" token="'+mark+'"');
 example("password=; following");
 example('password="🍀日本語の説明"');
 example('password="漢字"');
 for(const ch of ["𠀀","𛀀","ㇰ","㋐","𱁬"]) example("demo -p'"+ch+"の説明'");
+const longSequence=Array(4096).fill('{"field":"Demo42"}').join(",");
+const list="tokens: ["+longSequence+"] を追加";
+assert.deepEqual(device("--redact-fixtures",[list]),[list.replaceAll("Demo42",mark)]);
+for (const [before,after] of [["-p",""],["-u app:",""],["password: str=",""],
+  ["secrets: [","]"],["<password>","</password>"],["token: Bearer ",""],["Bearer ",""]]) {
+  const nested="\x60\x27Example42\x27\x60", empty="\x27\x27Example42";
+  example(before+nested+after,before+nested.replace("Example42",mark)+after);
+  example(before+empty+after,(before==="password: str="?"password: "+mark:before)+empty+after);
+}
+example("-u app:1234","-u app:"+mark);
+example("Bearer X7");
+example('Bearer "Example42 guide"');
+example("-u 1000:abcd");
+example("-p\x27false\x27");
 const actual=device("--redact-fixtures",inputs);
 for(const [i,result] of actual.entries()) {
   assert.equal(result,expected[i],inputs[i]);

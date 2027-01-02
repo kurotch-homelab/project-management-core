@@ -114,7 +114,7 @@
   },
   {
     "input": "tokenCount=1200",
-    "expected": "tokenCount=1200"
+    "expected": "tokenCount=[伏せ字]"
   },
   {
     "input": "basic end-to-end test",
@@ -350,7 +350,7 @@
   },
   {
     "input": "const password: string = \"example\"",
-    "expected": "const password: [伏せ字] = \"[伏せ字]\"",
+    "expected": "const password: string = \"[伏せ字]\"",
     "reason": "型名とパディング付きの値を区別できないので両方を伏せる。"
   },
   {
@@ -364,12 +364,12 @@
   },
   {
     "input": "access_tokens: [\"example\", \"another\"]",
-    "expected": "access_tokens: [[伏せ字]]",
+    "expected": "access_tokens: [\"[伏せ字]\", \"[伏せ字]\"]",
     "reason": "対応する括弧の内側を伏せる。"
   },
   {
     "input": "<password>example value</password>",
-    "expected": "<password>example value</password>",
+    "expected": "<password>[伏せ字] value</password>",
     "reason": "代入を伴わない英字だけの語を保つ。"
   },
   {

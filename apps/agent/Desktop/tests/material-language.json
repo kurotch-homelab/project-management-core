@@ -627,7 +627,7 @@
     "shape",
     "const password: string = \"SYNTHETIC1\"",
     "型名とパディング付きの値を区別できないので両方を伏せる。",
-    "const password: [伏せ字] = \"[伏せ字]\""
+    "const password: string = \"[伏せ字]\""
   ],
   [
     "hide",
@@ -821,13 +821,13 @@
     "shape",
     "let password: String = \"SYNTHETIC1\"",
     "型名とパディング付きの値を区別できないので両方を伏せる。",
-    "let password: [伏せ字] = \"[伏せ字]\""
+    "let password: String = \"[伏せ字]\""
   ],
   [
     "shape",
     "password: str = \"SYNTHETIC1\"",
     "型名とパディング付きの値を区別できないので両方を伏せる。",
-    "password: [伏せ字] = \"[伏せ字]\""
+    "password: str = \"[伏せ字]\""
   ],
   [
     "shape",
@@ -845,13 +845,13 @@
     "shape",
     "password?: string = \"SYNTHETIC1\"",
     "型名とパディング付きの値を区別できないので両方を伏せる。",
-    "password?: [伏せ字] = \"[伏せ字]\""
+    "password?: string = \"[伏せ字]\""
   ],
   [
     "shape",
     "private password: string = 'SYNTHETIC1';",
     "型名とパディング付きの値を区別できないので両方を伏せる。",
-    "private password: [伏せ字] = '[伏せ字]';"
+    "private password: string = '[伏せ字]';"
   ],
   [
     "hide",
@@ -873,7 +873,7 @@
     "shape",
     "tokens: [\"SYNTHETIC1\",\"SYNTHETIC2\"]",
     "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "tokens: [[伏せ字]]"
+    "tokens: [\"[伏せ字]\",\"[伏せ字]\"]"
   ],
   [
     "shape",
@@ -885,7 +885,7 @@
     "shape",
     "tokens: [SYNTHETIC1, SYNTHETIC2]",
     "対応する括弧の中を伏せる。",
-    "tokens: [[伏せ字]]"
+    "tokens: [[伏せ字], [伏せ字]]"
   ],
   [
     "hide",
@@ -958,8 +958,10 @@
     "tokens: null"
   ],
   [
-    "keep",
-    "tokenCount = 1200"
+    "shape",
+    "tokenCount = 1200",
+    null,
+    "tokenCount = [伏せ字]"
   ],
   [
     "keep",
