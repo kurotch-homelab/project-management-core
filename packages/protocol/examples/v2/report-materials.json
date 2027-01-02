@@ -1,0 +1,215 @@
+{
+  "request": {
+    "protocolVersion": 2,
+    "deviceId": "demo-device",
+    "items": [
+      {
+        "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+        "workspace": "sample-app",
+        "at": "2025-12-15T01:00:00Z",
+        "kind": "request",
+        "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+        "text": "一覧の並び順を日付の新しい順にしてください。"
+      },
+      {
+        "materialId": "c5c0ac02d585ce4932a1f441a65b6d49758fbff455771fe1f134ac679586eb7b",
+        "workspace": "sample-app",
+        "at": "2025-12-15T01:12:00Z",
+        "kind": "reply",
+        "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+        "text": "並び順を変更し、試験を追加しました。\n画面での確認は残っています。"
+      },
+      {
+        "materialId": "9e67ca7e9558c09fafcaf8ed3cbabcae2b9986fd4cda85c324aae28309b59547",
+        "workspace": "sample-app",
+        "at": "2025-12-15T01:15:00Z",
+        "kind": "commit",
+        "session": "50848436517ccb2cd80c4eaa2286c9e1ede0a6690d7bcae40c2ec8dbe1e01e24",
+        "text": "一覧を日付の新しい順に並べる"
+      }
+    ]
+  },
+  "response": {
+    "protocolVersion": 2,
+    "deviceId": "demo-device",
+    "accepted": [
+      "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+      "c5c0ac02d585ce4932a1f441a65b6d49758fbff455771fe1f134ac679586eb7b",
+      "9e67ca7e9558c09fafcaf8ed3cbabcae2b9986fd4cda85c324aae28309b59547"
+    ]
+  },
+  "otherDevice": {
+    "request": {
+      "protocolVersion": 2,
+      "deviceId": "demo-other",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": "sample-app",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "request",
+          "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+          "text": "別の端末にある同じ記録。内容が違っても最初の文章を残す。"
+        }
+      ]
+    },
+    "response": {
+      "protocolVersion": 2,
+      "deviceId": "demo-other",
+      "accepted": [
+        "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5"
+      ]
+    }
+  },
+  "expected": {
+    "stored": 3,
+    "text": "一覧の並び順を日付の新しい順にしてください。"
+  },
+  "invalid": [
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": []
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": "sample-app",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "request",
+          "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+          "text": "一覧の並び順を日付の新しい順にしてください。"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": "sample-app",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "tool",
+          "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+          "text": "一覧の並び順を日付の新しい順にしてください。"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": "sample-app",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "request",
+          "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+          "text": ""
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": " sample-app",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "request",
+          "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+          "text": "一覧の並び順を日付の新しい順にしてください。"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": "sample\napp",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "request",
+          "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+          "text": "一覧の並び順を日付の新しい順にしてください。"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "workspace": "sample-app",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "request",
+          "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+          "text": "一覧の並び順を日付の新しい順にしてください。"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": "sample-app",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "request",
+          "session": null,
+          "text": "一覧の並び順を日付の新しい順にしてください。"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": "sample-app",
+          "at": "2025-12-15T10:00:00+09:00",
+          "kind": "request",
+          "session": "33de0f4656daa675b52667875d86167acf191c5046dac777d98a1a755c5701a2",
+          "text": "一覧の並び順を日付の新しい順にしてください。"
+        }
+      ]
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "items": [
+        {
+          "materialId": "1e17c8963667c5663cd792fe2eeba5e3a663438a1880434a2b036cde4c4cd5a5",
+          "workspace": "sample-app",
+          "at": "2025-12-15T01:00:00Z",
+          "kind": "request",
+          "text": "一覧の並び順を日付の新しい順にしてください。"
+        }
+      ]
+    }
+  ],
+  "errors": {
+    "400": {
+      "protocolVersion": 2,
+      "code": "invalidRequest"
+    },
+    "401": {
+      "protocolVersion": 2,
+      "code": "credentialExpired"
+    },
+    "422": {
+      "protocolVersion": 2,
+      "code": "unsupportedVersion"
+    }
+  }
+}
