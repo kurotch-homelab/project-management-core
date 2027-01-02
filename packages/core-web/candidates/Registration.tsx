@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Button from "@cloudscape-design/components/button";
 import { periods, type Period } from "../home/summary";
+import { Loading } from "../src/states";
 import type { WorkSource } from "../work/contracts";
 import type { CandidateInterval, CandidateReport } from "./report";
 
@@ -37,6 +38,11 @@ export function useRegistration(report: CandidateReport | null) {
 
 /** The names of the directory the page has already read. Each falls back to the ID it was asked for. */
 export type Names = Pick<WorkSource, "projectName" | "clientName">;
+
+/** Unconfirmed registrations push down what follows, so it waits until they are known. */
+export function RegistrationCheck({ report, status }: { report: CandidateReport | null; status?: RegistrationStatus | null }) {
+  return report && status === undefined ? <Loading>時間登録の状態を確認中</Loading> : null;
+}
 
 export function PendingRegistrations({ status, timeZone, names }: { status?: RegistrationStatus | null; timeZone: string; names: Names }) {
   if (!status?.enabled || !status.pending.length) return null;

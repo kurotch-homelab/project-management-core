@@ -2,9 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
     "Device": {
-      "type": "object", "additionalProperties": false, "required": ["number", "latestCapture", "lagSeconds"],
+      "type": "object", "additionalProperties": false, "required": ["number", "name", "platform", "registeredAt", "latestCapture", "lagSeconds"],
       "properties": {
-        "number": {"type": "integer", "minimum": 1},
+        "number": {"description": "応答どうしを結び付ける番号。画面には名前を出す", "type": "integer", "minimum": 1},
+        "name": {"$ref": "./devices.schema.json#/$defs/Device/properties/name"},
+        "platform": {"$ref": "./devices.schema.json#/$defs/Device/properties/platform"},
+        "registeredAt": {"$ref": "./devices.schema.json#/$defs/Device/properties/registeredAt"},
         "latestCapture": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Instant"}, {"type": "null"}]},
         "lagSeconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]}
       },

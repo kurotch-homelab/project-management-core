@@ -139,6 +139,8 @@ html:has(.home-detail[open]) { overflow: hidden; }
   background: var(--surface);
 }
 @media (max-width: 760px) {
+  /* Side by side neither part pushes the other. Here the second one waits for the first. */
+  .home-lower > :has([data-loading="page"]:not(dialog *)) ~ :not(:has(dialog[open])) { display: none; }
   .home-periods, .home-lower { grid-template-columns: minmax(0, 1fr); }
   .home-periods .home-period { padding: 12px 0; }
   .home-period + .home-period { border: 0; border-top: 1px solid var(--line); }

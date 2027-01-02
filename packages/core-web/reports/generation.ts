@@ -27,7 +27,7 @@ const reasons: Record<string, string> = {
 export const reasonText = (reason: string | null) => reason && (reasons[reason] ?? reasons.failed);
 
 /** One line for the state of a job. Jobs without a device keep the plain labels. */
-export function jobLabel({ state, generation, reason: failure, retry }: ReportJob): { type: "in-progress" | "pending" | "success" | "error" | "stopped"; text: string } {
+export function jobLabel({ state, generation, reason: failure, retry }: ReportJob, devices: ReadonlyMap<number, string>): { type: "in-progress" | "pending" | "success" | "error" | "stopped"; text: string } {
   if (state === "completed") return { type: "success", text: "完了" };
   if (state === "denied") return { type: "stopped", text: "利用許可が変更されました" };
   if (state === "failed") {
@@ -39,7 +39,7 @@ export function jobLabel({ state, generation, reason: failure, retry }: ReportJo
   if (!generation && retry) return { type: "pending", text: `待っています：${reasonText(retry.reason)}${again}` };
   if (!generation) return { type: "in-progress", text: "処理中" };
   const { progress, device, provider, reason } = generation;
-  if (progress === "generating") return { type: "in-progress", text: `端末 ${device} で文章を作成中${provider ? `（${providerNames[provider]}）` : ""}` };
+  if (progress === "generating") return { type: "in-progress", text: `${device !== null && devices.has(device) ? devices.get(device) + " " : "端末"}で文章を作成中${provider ? `（${providerNames[provider]}）` : ""}` };
   if (progress === "preparing") return { type: "in-progress", text: "素材を準備中" };
   if (progress === "checking") return { type: "in-progress", text: "割り当てを確認中" };
   return { type: "pending", text: "端末を待っています" + (reason ? `（${reasonText(reason)}）` : "") + (again ?? "") };

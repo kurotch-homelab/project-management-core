@@ -3,10 +3,15 @@ import { bridgeSeconds, type WorkspaceChoice, type WorkspaceInterval } from "@pr
 import { summaryCalendar, summaryRange, type TimeContext } from "@project-management/domain/time";
 import type { Pool, PoolClient } from "pg";
 import { latestCaptureSql } from "./devices.ts";
+import type { Platform } from "./pairing.ts";
 import { scopeColumns, scopeValues } from "./scope.ts";
 
 export interface DeviceStatus {
   number: number;
+  /** For the owner's own screen only. A connected app gets totals and never a device. */
+  name: string | null;
+  platform: Platform | null;
+  registeredAt: string | null;
   latestCapture: string | null;
   lagSeconds: number | null;
 }
@@ -23,6 +28,9 @@ export interface ScopedActivity {
 
 interface DeviceRow {
   display_number: number;
+  name: string | null;
+  platform: Platform | null;
+  registered_at: Date | null;
   latest_capture: string | null;
   captures: string | null;
   choices: WorkspaceChoice[] | null;
@@ -45,7 +53,7 @@ export async function readScopedActivity(pool: Pool | PoolClient | null, owner: 
   // One statement observes the same registration, contiguous receipt, events and choices throughout.
   // UTC second strings use the wire format, including years before PostgreSQL's AD era. No workspace has control characters.
   const { rows } = await pool.query<DeviceRow>(`
-    SELECT d.display_number, ${latestCaptureSql("$7")} AS latest_capture, (
+    SELECT d.display_number, d.name, d.platform, d.registered_at, ${latestCaptureSql("$7")} AS latest_capture, (
       SELECT string_agg(concat_ws(E'\\t', e.captured_at, e.ended_at, e.workspace), E'\\n' ORDER BY e.captured_at COLLATE "C")
       FROM public.device_events e
       WHERE e.device_id = d.device_id AND e.position <= d.received_through
@@ -58,9 +66,9 @@ export async function readScopedActivity(pool: Pool | PoolClient | null, owner: 
     WHERE (${scopeColumns.replace(/\w+/g, "d.$&")}) = ($1, $2, $3, $4, $5, $6)
       AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > statement_timestamp())
     ORDER BY d.display_number`, [...scope, snapshot, ...nearby]);
-  const devices = rows.map(({ display_number: number, latest_capture: latest }) => {
+  const devices = rows.map(({ display_number: number, name, platform, registered_at: registered, latest_capture: latest }) => {
     const latestCapture = latest !== null && latest > snapshot ? snapshot : latest;
-    return { number, latestCapture,
+    return { number, name, platform, registeredAt: registered && wire(Math.floor(registered.getTime() / 1000) * 1000), latestCapture,
       lagSeconds: latestCapture === null ? null : (Date.parse(context.asOf) - Date.parse(latestCapture)) / 1000 };
   });
   // v1 samples one second. Compress contiguous seconds per device before the

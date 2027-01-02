@@ -76,6 +76,8 @@ test("owner reviews scoped device observations without changing registered work"
   await page.getByText("端末は未接続です。").waitFor();
   await provision("source-one", 1, scopeFields);
   await provision("source-two", 2, scopeFields);
+  await pool.query("UPDATE sync_devices SET name = '机のPC' WHERE device_id = 'source-one'");
+  await pool.query("UPDATE sync_devices SET platform = 'windows', registered_at = '2025-12-01T00:00:00Z' WHERE device_id = 'source-two'");
   const bearerOnly = await fetch(origin + candidates, { headers: { Authorization: "Bearer " + devices.get("source-one") } });
   assert.equal(bearerOnly.status, 401);
   assert.equal((await context.request.post(origin + "/v1/device-events", { data: {} })).status(), 401);
@@ -119,8 +121,9 @@ test("owner reviews scoped device observations without changing registered work"
   page.on("request", track);
   await page.reload();
   await page.getByText(/基準時 .*21:00:00/).waitFor();
-  await page.getByText(/端末 1 .*遅延 59分56秒/).waitFor();
-  await page.getByText(/端末 2 .*遅延 59分58秒/).waitFor();
+  await page.getByText(/^机のPC · .*遅延 59分56秒/).waitFor();
+  await page.getByText(/^Windows（2025\/12\/01 登録） · .*遅延 59分58秒/).waitFor();
+  assert.equal(await page.getByText(/端末 \d/).count(), 0);
   const labels = ["今日", "今週", "今月"];
   for (const [i, seconds] of [3, 5, 7].entries()) {
     const trigger = page.getByRole("button", { name: labels[i] + "の未登録 " + seconds + "秒", exact: true });

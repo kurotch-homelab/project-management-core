@@ -21,7 +21,7 @@ export interface ConnectionPanel {
   load: () => Promise<{ default: ComponentType<PageProps> }>;
 }
 
-/** Shown above the content of every page. The component may render null. */
+/** Shown at the lower edge of every page. The component may render null, and may appear or grow at any time. */
 export interface Banner {
   id: string;
   load: () => Promise<{ default: ComponentType }>;

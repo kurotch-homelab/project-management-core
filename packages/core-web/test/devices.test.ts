@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { deviceNames } from "../src/deviceNames.ts";
 import { ago, arrange, deviceStates, remaining, type Device, type Workspace } from "../settings/devices.ts";
 
 const now = Date.UTC(2026, 1, 2);
@@ -17,6 +18,18 @@ test("a device names what needs the owner before its ordinary state", () => {
   assert.deepEqual(states(-minute, 30 * day), ["期限まであと30日"]);
   assert.deepEqual(states(-3 * day, 1000), ["期限まであと1日", "3日間通信がありません"]);
   assert.deepEqual(states(-minute, 0), ["期限切れ。再接続が必要です"]);
+});
+
+test("a device is called by its name, or by its kind and day, and never by its number", () => {
+  const row = (number: number, name: string | null, platform: Device["platform"], registeredAt: string | null) => ({ number, name, platform, registeredAt });
+  const names = (...rows: ReturnType<typeof row>[]) => [...deviceNames(rows, "Asia/Tokyo").values()];
+  assert.deepEqual(names(row(1, "机のPC", "windows", at(0)), row(2, null, "macos", "2026-02-01T15:30:00Z"), row(3, null, null, null)),
+    ["机のPC", "macOS（2026/02/02 登録）", "種類不明の端末（登録日不明）"]);
+  // Two that would read the same say more, and others stay short.
+  assert.deepEqual(names(row(1, "机のPC", "windows", at(0)), row(2, "机のPC", "macos", at(0)), row(3, "居間", "windows", at(0))),
+    ["机のPC（Windows、2026/02/02 登録）", "机のPC（macOS、2026/02/02 登録）", "居間"]);
+  assert.deepEqual(names(row(1, null, "windows", at(0)), row(2, null, "windows", at(minute))),
+    ["Windows（2026/02/02 9:00 登録）", "Windows（2026/02/02 9:01 登録）"]);
 });
 
 test("times are short words and the remaining time never goes below zero", () => {

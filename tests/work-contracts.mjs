@@ -33,7 +33,7 @@ export async function checkWorkContracts(page, origin, width) {
   await page.keyboard.press("Enter");
   const detail = dialog(page, "A社 · 2025-12 の内訳");
   const bounds = await detail.boundingBox();
-  assert.equal(Math.round(bounds.x + bounds.width), width);
+  assert.equal(Math.round(bounds.x + bounds.width), await page.locator("#app-header").evaluate(bar => bar.getBoundingClientRect().right));
   assert.equal(bounds.x === 0, width === 375);
   const table = detail.getByRole("table", { name: "案件・日別の請求実績" });
   assert.equal(await table.locator("tbody tr").count(), 5);

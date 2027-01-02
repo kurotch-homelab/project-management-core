@@ -11,6 +11,9 @@
   "devices": [
     {
       "number": 1,
+      "name": "自宅のPC",
+      "platform": "windows",
+      "registeredAt": "2025-12-01T00:00:00Z",
       "latestCapture": "2025-12-24T12:00:00Z",
       "lagSeconds": 0
     }

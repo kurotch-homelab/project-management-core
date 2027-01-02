@@ -18,6 +18,7 @@
   "core-web": [
     "src/DetailPanel.tsx",
     "src/ServiceStatus.tsx",
+    "src/deviceNames.ts",
     "src/duration.ts",
     "src/states.tsx",
     "src/useExtensionDirectory.ts",
@@ -67,7 +68,6 @@
     "shell/routes.ts",
     "shell/search.ts",
     "shell/shell.css",
-    "shell/useReportsOffered.ts",
     "work/ContractEditor.tsx",
     "work/UnattributedNotice.tsx",
     "work/WorkPage.tsx",

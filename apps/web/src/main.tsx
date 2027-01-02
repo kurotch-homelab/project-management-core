@@ -14,6 +14,8 @@ updateMode();
 colorScheme.addEventListener("change", updateMode);
 
 const server = document.querySelector<HTMLMetaElement>('meta[name="demo-mode"]')?.content as DemoServer | undefined;
-createRoot(document.getElementById("root")!).render(
-  <AppShell extensions={extensions} server={server ?? null} loadPage={loadPage} />,
-);
+// The faces are part of the style sheet but decoded on first use. Text drawn before that would change its size afterwards.
+void Promise.allSettled([...document.fonts].filter(face => face.style === "normal").map(face => face.load())).then(() =>
+  createRoot(document.getElementById("root")!).render(
+    <AppShell extensions={extensions} server={server ?? null} loadPage={loadPage} />,
+  ));
