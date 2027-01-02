@@ -10,12 +10,14 @@ import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { useShown } from "../src/useShown";
-import type { ReportJob } from "@project-management/core-server";
+import type { ReportJob, ReportMethod } from "@project-management/core-server";
+import { GenerationDetails } from "./GenerationDetails";
+import { jobLabel } from "./generation";
+import { ReportAutomation } from "./ReportAutomation";
+import { useReportSettings } from "./useReportSettings";
 import "../settings/settings.css";
 
 interface Props { edits: ReportEdits; clientId: string; clientName: string; extensionId: string; months: string[]; stamp: string; version: number }
-const labels = { pending: ["in-progress", "処理中"], completed: ["success", "完了"],
-  failed: ["error", "作成に失敗しました"], denied: ["stopped", "利用許可が変更されました"] } as const;
 const kinds = [{ value: "month", label: "月報" }, { value: "day", label: "日報" }];
 
 // Only the selected period and the UUIDs of unconfirmed or awaited requests belong to the navigation entry.
@@ -34,9 +36,11 @@ function remember(key: string, value: string | null) {
 
 interface HistoryProps {
   edits: ReportEdits; extensionId: string; url: string; stamp: string; version: number; client: string; period: string;
+  /** Whether a device has offered to write. Undefined until it is known. */
+  devices: boolean | undefined;
 }
 
-function DraftHistory({ edits, extensionId, url, stamp, version, client, period }: HistoryProps) {
+function DraftHistory({ edits, extensionId, url, stamp, version, client, period, devices }: HistoryProps) {
   const [opened, setOpened] = useState<string | null>(null);
   const [jobs, setJobs] = useState<ReportJob[] | null>(null);
   const [message, setMessage] = useState("");
@@ -46,6 +50,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
   const [pending, setPending] = useState(() => remembered(requestKey));
   // A requested version opens as soon as a read finds it completed, also after the page was reloaded.
   const awaitedKey = requestKey + "/awaited";
+  const methodKey = requestKey + "/method";
   const { shown, list, more } = useShown(jobs?.length ?? 0, 10, (jobs?.findIndex(job => job.id === opened) ?? -1) + 1);
   const submission = useRef<AbortController | null>(null);
   useEffect(() => () => submission.current?.abort(), []);
@@ -93,22 +98,65 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
       : "報告書を表示できません。設定と利用許可を確認して履歴を更新してください。");
   }, [edits, extensionId]);
 
-  async function create() {
+  const changing = jobs?.some(job => job.state === "pending") ?? false;
+  useEffect(() => {
+    if (!changing || busy) return;
+    const controller = new AbortController();
+    // Devices can take minutes. Look again quietly, and leave an open text alone.
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible" || submission.current) return;
+      try {
+        const response = await fetch(url, { headers: { "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) },
+          cache: "no-store", signal: controller.signal });
+        if (response.status === 503) return;
+        if (!response.ok) { setRevision(r => r + 1); return; }
+        const data: { jobs: ReportJob[] } = await response.json();
+        if (controller.signal.aborted || submission.current) return;
+        setJobs(data.jobs);
+        const awaited = data.jobs.find(job => job.id === remembered(awaitedKey));
+        if (awaited && awaited.state !== "pending") {
+          remember(awaitedKey, null);
+          if (awaited.original && !edits.has(extensionId)) setOpened(awaited.id);
+        }
+      } catch { /* The next look or the owner's refresh tells. */ }
+    }, 5000);
+    return () => { clearInterval(timer); controller.abort(); };
+  }, [changing, busy, url, stamp, version, awaitedKey, edits, extensionId]);
+
+  async function act(job: string, action: "cancel" | "bullets") {
+    if (submission.current || busy) return;
+    const controller = new AbortController();
+    submission.current = controller;
+    setBusy(true);
+    try {
+      const response = await fetch(`${url}/${job}/generation`, { method: "POST", headers: { "Content-Type": "application/json",
+        "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) }, body: JSON.stringify({ action }), signal: controller.signal });
+      // A job that has just finished refuses the change. The new list shows it.
+      if (response.ok && action === "bullets") remember(awaitedKey, job);
+    } catch { /* The list shows what became of it. */ }
+    submission.current = null;
+    if (!controller.signal.aborted) setRevision(r => r + 1);
+  }
+
+  async function create(chosen: ReportMethod) {
     if (submission.current || busy || (!pending && !jobs)) return;
     const id = pending ?? crypto.randomUUID();
+    const method: ReportMethod = !pending ? chosen : remembered(methodKey) === "ai" ? "ai" : "bullets";
     const controller = new AbortController();
     submission.current = controller;
     setOpened(null);
     setBusy(true);
     try {
       remember(requestKey, id);
+      remember(methodKey, method === "ai" ? method : null);
       setPending(id);
       const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json",
-        "Extension-View-Scope": stamp }, body: JSON.stringify({ id, settingVersion: version }),
+        "Extension-View-Scope": stamp }, body: JSON.stringify({ id, settingVersion: version, method }),
         signal: controller.signal });
       if (response.status !== 202) throw new Error();
       if (!controller.signal.aborted) {
         remember(requestKey, null);
+        remember(methodKey, null);
         remember(awaitedKey, id);
         setPending(null);
         setRevision(r => r + 1);
@@ -124,16 +172,17 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
 
   return <SpaceBetween size="s">
     <SpaceBetween direction="horizontal" size="xs">
-      <Button disabled={busy || (!pending && !jobs)} onClick={() => edits.giveUp(extensionId, () => void create())}>
+      <Button disabled={busy || (!pending && (!jobs || devices === undefined))} onClick={() => edits.giveUp(extensionId, () => void create(devices ? "ai" : "bullets"))}>
         {pending ? "同じ依頼を再試行" : jobs?.length ? "新しい版を作成" : "下書きを作成"}
       </Button>
+      {devices && !pending && <Button disabled={busy || !jobs} onClick={() => edits.giveUp(extensionId, () => void create("bullets"))}>箇条書きで作成</Button>}
       <Button iconName="refresh" disabled={busy} onClick={() => setRevision(r => r + 1)}>下書きの履歴を更新</Button>
     </SpaceBetween>
     {pending && jobs?.some(job => job.id === pending) && <p role="status">前回の依頼は受付済みです。同じ依頼を再試行しても版は増えません。</p>}
     {message && <Alert type="error">{message}</Alert>}
     {!!jobs?.length && <ul className="report-jobs" ref={list}>{jobs.slice(0, shown).map(job => <li key={job.id}>
       <div className="report-job">
-        <StatusIndicator type={labels[job.state][0]}>{labels[job.state][1]}</StatusIndicator>
+        <StatusIndicator type={jobLabel(job).type}>{jobLabel(job).text}</StatusIndicator>
         {job.original && <>
           <Box color="text-body-secondary">版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）</Box>
           <Button ariaExpanded={opened === job.id} disabled={busy}
@@ -142,6 +191,8 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period 
           </Button>
         </>}
       </div>
+      <GenerationDetails job={job} url={url} headers={{ "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) }}
+        busy={busy} act={action => void act(job.id, action)} />
       {job.original && <>
         {opened === job.id && !busy && <ReportEditor url={url + "/" + job.id} stamp={stamp} version={version}
           edits={edits} extensionId={extensionId} jobId={job.id} invalidate={invalidate} client={client} period={period} originalVersion={job.original.version} />}</>}
@@ -160,6 +211,8 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
     return { month, daily: period.length === 10, date: period.length === 10 ? period : month + "-01" };
   });
   const { month, daily, date } = selection;
+  const settings = useReportSettings(clientId, extensionId);
+  const devices = settings.settings ? settings.settings.devices.length > 0 : settings.failed ? false : undefined;
   function select(next: typeof selection) {
     edits.giveUp(extensionId, () => {
       setSelection(next);
@@ -184,7 +237,8 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
           onChange={({ detail }) => select({ ...selection, date: detail.value })} />
       </FormField>}
     </SpaceBetween>
-    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} />
+    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} devices={devices} />
       : <p role="status">対象月の日付を選んでください。</p>}
+    <ReportAutomation state={settings} clientName={clientName} />
   </SpaceBetween>;
 }

@@ -11,6 +11,7 @@ import { useSite } from "../shell/context";
 import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
 import { useExtensionDirectory, type ExtensionView } from "../src/useExtensionDirectory";
 import { ReportDrafts } from "./ReportDrafts";
+import { ReportMaterials } from "./ReportMaterials";
 import { useReportEdits } from "./useReportEdits";
 
 type Item = ExtensionView["extensions"][number];
@@ -68,6 +69,7 @@ export function ReportDraftsPage() {
             onChange={({ detail }) => edits.giveUp(null, () => select(detail.selectedOption.value!))} />
         </FormField></Container>
         {providers.map(item => <Container key={item.id} header={<Header variant="h2">{item.name}</Header>}>{content(item)}</Container>)}
+        {providers.some(item => item.enabled) && <ReportMaterials />}
       </SpaceBetween>}
     </SpaceBetween>
   </ContentLayout>;
