@@ -9,6 +9,7 @@ import { organization, otherOrganization, ownerFixture, projectId } from "../tes
 import { ownerHttp } from "../test/owner-http.mjs";
 import { registrationBudget } from "./routes.ts";
 import { readScopedActivity } from "./activity.ts";
+import { scopeKey, scopeOf } from "./scope.ts";
 import { findCandidates } from "@project-management/domain/candidates";
 
 const example = async name => JSON.parse(await readFile(new URL(`../../protocol/examples/v2/${name}.json`, import.meta.url), "utf8"));
@@ -181,7 +182,7 @@ test("a code registers one device, and a lost reply is recovered by the same req
   const second = await post("/v1/device-registrations", registration(fresh, credential(), { name: " ノートPC ", platform: "macos" }));
   assert.deepEqual([second.status, second.body.number], [201, 2]);
   assert.deepEqual(await post("/v1/device-status", { protocolVersion: 2, deviceId, appVersion: "0.9.0", pending: 12 }, secret)
-    .then(r => [r.status, r.text]), [204, ""]);
+    .then(r => [r.status, r.body]), [200, { protocolVersion: 2, receivedThrough: 2 }]);
   const { body: { devices } } = await call("/v1/devices");
   assert.deepEqual(devices.map(d => [d.number, d.name, d.platform, d.appVersion, d.pending, d.latestCapture, d.revokedAt]),
     [[1, "作業用PC", "windows", "0.9.0", 12, "2026-02-02T00:03:00Z", null], [2, "ノートPC", "macos", null, null, null, null]]);
@@ -419,4 +420,48 @@ test("the days of a read have the same candidates whatever range was read", asyn
   // The pause of 29 minutes after midnight is bridged although its other side belongs to the day before.
   assert.deepEqual(next(await read("2025-12-24", "2025-12-25")).map(row => [row.start, row.end]), [[at("23", "15:00:00"), at("23", "15:40:00")]]);
   assert.deepEqual(next(await read("2025-12-24", "2025-12-25")), next(await read("2025-12-18", "2025-12-25")));
+});
+
+test("a status answers after the batches which the server has begun to save", async t => {
+  const { pool, pair, receiver } = await fixture(t);
+  const post = receiver();
+  const secret = credential();
+  const { body: { deviceId } } = await post("/v1/device-registrations", registration((await pair()).code, secret));
+  const send = (...events) => post("/v1/device-events", { protocolVersion: 2, deviceId, events }, secret);
+  const status = () => post("/v1/device-status", { protocolVersion: 2, deviceId, appVersion: "0.9.0", pending: 1 }, secret);
+  const waiting = async count => {
+    for (let tries = 0; ; tries++) {
+      const { rows } = await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+      if (rows.length === count) return;
+      assert.ok(tries < 150, `${rows.length} of ${count} requests wait`);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+  assert.equal((await send(interval(1, 1))).status, 200);
+  // A gap is not received yet, so the position stays before it.
+  assert.equal((await send(interval(4, 20))).body.receivedThrough, 1);
+  assert.deepEqual((await status()).body, { protocolVersion: 2, receivedThrough: 1 });
+  const { rows: [row] } = await pool.query("SELECT * FROM sync_devices");
+  const gate = await pool.connect();
+  try {
+    // First the batch waits for its candidates, then for its own row. The status stays behind it both times.
+    for (const [position, lock] of [[2, ["SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [scopeKey(scopeOf(row))]]],
+      [3, ["SELECT 1 FROM sync_devices WHERE device_id = $1 FOR UPDATE", [deviceId]]]]) {
+      let batch, report;
+      await gate.query("BEGIN");
+      try {
+        await gate.query(...lock);
+        batch = send(interval(position, position * 3));
+        await waiting(1);
+        report = status();
+        await waiting(2);
+      } finally {
+        await gate.query("COMMIT");
+      }
+      const through = position === 3 ? 4 : 2;
+      assert.deepEqual([(await batch).body.receivedThrough, (await report).body], [through, { protocolVersion: 2, receivedThrough: through }]);
+    }
+  } finally {
+    gate.release();
+  }
 });

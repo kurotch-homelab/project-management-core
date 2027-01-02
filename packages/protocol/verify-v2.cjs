@@ -28,7 +28,7 @@ function example(operation, schema, value, status) {
 }
 const sync = (value, status) => example("syncDeviceEvents", v2(status === 200 ? "Receipt" : status ? errors[status] : "Batch"), value, status);
 const register = (value, status) => example("registerDevice", v2(status < 300 ? "Registered" : status ? errors[status] : "Registration"), value, status);
-const report = (value, status) => example("reportDeviceStatus", v2(status ? errors[status] : "Status"), value, status);
+const report = (value, status) => example("reportDeviceStatus", v2(status === 200 ? "StatusReceipt" : status ? errors[status] : "Status"), value, status);
 
 // Rules which JSON Schema leaves out: a real calendar day, and an interval of up to 24 hours.
 function validBatch(request) {
@@ -152,6 +152,9 @@ for (const request of malformed.requests) assert.equal(v2("Registration")(reques
 
 const status = read("examples/v2/status.json");
 report(status.request);
+assert.equal(status.status, 200);
+report(status.response, 200);
+for (const response of status.invalidResponses) assert.equal(v2("StatusReceipt")(response), false, JSON.stringify(response));
 report(status.invalidResponse, 400);
 report(status.expiredResponse, 401);
 for (const request of status.invalid) assert.equal(v2("Status")(request), false, JSON.stringify(request));
