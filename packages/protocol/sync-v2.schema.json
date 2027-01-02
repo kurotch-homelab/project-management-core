@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Version": {"type": "integer", "const": 2},
+    "Instant": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
+    },
+    "Workspace": {
+      "description": "1〜200 文字（Unicode の符号位置で数える）。制御文字と前後の空白は使えない。大文字と小文字を区別する",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^(?!\\s)[^\\u0000-\\u001f\\u007f-\\u009f]*(?<!\\s)$"
+    },
+    "Interval": {
+      "description": "start を含み end を含まない区間。start < end で、長さは最大 24 時間",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eventId", "position", "start", "end", "workspace"],
+      "properties": {
+        "eventId": {"$ref": "./sync.schema.json#/$defs/Identifier"},
+        "position": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "start": {"$ref": "#/$defs/Instant"},
+        "end": {"$ref": "#/$defs/Instant"},
+        "workspace": {"$ref": "#/$defs/Workspace"}
+      }
+    },
+    "Batch": {
+      "description": "本文は 512 KiB まで",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "events"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "./sync.schema.json#/$defs/Identifier"},
+        "events": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"$ref": "#/$defs/Interval"}}
+      }
+    },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "receivedThrough"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "./sync.schema.json#/$defs/Identifier"},
+        "receivedThrough": {"$ref": "./sync.schema.json#/$defs/Position"}
+      }
+    },
+    "Registration": {
+      "description": "本文は 2 KiB まで。資格情報そのものは載せない",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code", "credentialSha256", "name", "platform"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "code": {
+          "description": "画面に出たコード。大文字と小文字、区切り、空白は区別せず、O は 0、I と L は 1 と読む",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "credentialSha256": {
+          "description": "base64url 43 文字の資格情報を ASCII の文字列のまま SHA-256 にした値",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "name": {
+          "description": "端末の名前。前後の空白は保存時に取り除く",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*\\S[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        },
+        "platform": {"type": "string", "enum": ["windows", "macos"]}
+      }
+    },
+    "Registered": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "number", "expiresAt", "receivedThrough"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "./sync.schema.json#/$defs/Identifier"},
+        "number": {"type": "integer", "minimum": 1},
+        "expiresAt": {"$ref": "#/$defs/Instant"},
+        "receivedThrough": {"$ref": "./sync.schema.json#/$defs/Position"}
+      }
+    },
+    "Status": {
+      "description": "本文は 2 KiB まで",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "appVersion", "pending"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "./sync.schema.json#/$defs/Identifier"},
+        "appVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+        },
+        "pending": {"$ref": "./sync.schema.json#/$defs/Position"}
+      }
+    },
+    "StatusReceipt": {
+      "description": "この端末で先頭から連続して保存した位置",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "receivedThrough"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "receivedThrough": {"$ref": "./sync.schema.json#/$defs/Position"}
+      }
+    },
+    "InvalidRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "code": {"type": "string", "const": "invalidRequest"}
+      }
+    },
+    "CredentialExpired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "code": {"type": "string", "const": "credentialExpired"}
+      }
+    },
+    "EventConflict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "code": {"type": "string", "const": "eventConflict"}
+      }
+    },
+    "UnsupportedVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "code": {"type": "string", "const": "unsupportedVersion"}
+      }
+    },
+    "CodeInvalid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "code": {"type": "string", "const": "codeInvalid"}
+      }
+    },
+    "TooManyRequests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "code": {"type": "string", "const": "tooManyRequests"}
+      }
+    }
+  }
+}

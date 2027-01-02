@@ -1,0 +1,78 @@
+{
+  "request": {
+    "protocolVersion": 2,
+    "deviceId": "demo-device",
+    "appVersion": "0.9.0",
+    "pending": 12
+  },
+  "status": 200,
+  "response": {
+    "protocolVersion": 2,
+    "receivedThrough": 3
+  },
+  "invalidResponses": [
+    {
+      "protocolVersion": 2
+    },
+    {
+      "protocolVersion": 1,
+      "receivedThrough": 3
+    },
+    {
+      "protocolVersion": 2,
+      "receivedThrough": -1
+    },
+    {
+      "protocolVersion": 2,
+      "receivedThrough": 3,
+      "deviceId": "demo-device"
+    }
+  ],
+  "invalid": [
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "appVersion": "0.9.0",
+      "pending": -1
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "appVersion": "0.9.0",
+      "pending": 1.5
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "appVersion": "",
+      "pending": 0
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "appVersion": "11111111111111111111111111111111111111111",
+      "pending": 0
+    },
+    {
+      "protocolVersion": 1,
+      "deviceId": "demo-device",
+      "appVersion": "0.9.0",
+      "pending": 0
+    },
+    {
+      "protocolVersion": 2,
+      "deviceId": "demo-device",
+      "appVersion": "0.9.0",
+      "pending": 0,
+      "extra": true
+    }
+  ],
+  "invalidResponse": {
+    "protocolVersion": 2,
+    "code": "invalidRequest"
+  },
+  "expiredResponse": {
+    "protocolVersion": 2,
+    "code": "credentialExpired"
+  }
+}

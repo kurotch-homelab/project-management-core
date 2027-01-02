@@ -26,6 +26,7 @@ pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/contracts/001_monthly_cont
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/projects/001_project_history.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/sync/001_device_events.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/sync/002_candidate_scope.sql" >/dev/null
+pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/sync/003_device_pairing.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/extensions/001_client_extensions.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/extensions/002_running_jobs.sql" >/dev/null
 pg_tool psql -X -v ON_ERROR_STOP=1 -1 -f "$migrations/mail/001_owner_mail.sql" >/dev/null

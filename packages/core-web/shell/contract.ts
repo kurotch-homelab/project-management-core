@@ -33,6 +33,8 @@ export interface WebExtensions {
   banners: Banner[];
   hiddenPages: string[];
   demo: boolean;
+  /** Where the owner gets the device app: an https address, or a path on this site. */
+  deviceAppUrl?: string;
 }
 
 export const sections: readonly { id: Section; title: string }[] = [
@@ -48,6 +50,7 @@ export const corePages = [
   { id: "projects", section: "clients", title: "案件の所属" },
   { id: "report-drafts", section: "reports", title: "報告書の下書き" },
   { id: "connections", section: "settings", title: "接続" },
+  { id: "devices", section: "settings", title: "端末" },
   { id: "extensions", section: "settings", title: "クライアント別の拡張機能" },
   { id: "mail", section: "settings", title: "メール" },
   { id: "mcp", section: "settings", title: "MCP連携" },
@@ -61,7 +64,10 @@ const reserved = [...corePages.map(page => page.id), "settings"];
 
 /** A wrong composition must stop with a message that names the id, before any page is shown. */
 export function checkExtensions(extensions: WebExtensions) {
-  const { pages, connections, banners, hiddenPages } = extensions;
+  const { pages, connections, banners, hiddenPages, deviceAppUrl } = extensions;
+  if (deviceAppUrl !== undefined && !/^(https:\/\/[^/]|\/(?![/\\]))/.test(deviceAppUrl)) {
+    throw new Error(`deviceAppUrl は https のアドレスか "/" で始まるパスにしてください: ${JSON.stringify(deviceAppUrl)}`);
+  }
   const seen = new Set<string>(reserved);
   for (const { id } of [...pages, ...connections, ...banners]) {
     if (!/^[a-z][a-z0-9-]{0,39}$/.test(id)) throw new Error(`拡張の ID が不正です: ${JSON.stringify(id)}`);

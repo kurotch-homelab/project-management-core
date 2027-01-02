@@ -72,7 +72,7 @@ test("a composition replaces extensions.ts to add pages, connections and banners
       if (width === 375) await page.getByRole("button", { name: "メニューを開く" }).press("Enter");
       const menu = page.getByRole("navigation", { name: "メニュー" });
       assert.deepEqual(await menu.getByRole("link").allInnerTexts(), ["ホーム", "稼働一覧", "未登録時間", "案件の所属", "再試行の例",
-        "拡張ページの例", "遅いページの例", "接続", "クライアント別の拡張機能", "メール"]);
+        "拡張ページの例", "遅いページの例", "接続", "端末", "クライアント別の拡張機能", "メール"]);
       const menuText = await menu.innerText();
       const order = ["稼働\\n", "取引先と案件", "請求", "報告書", "設定"].map(name => menuText.search(name));
       assert.deepEqual(order, order.toSorted((a, b) => a - b));
@@ -107,7 +107,7 @@ test("a composition replaces extensions.ts to add pages, connections and banners
 
       await t.test("lists the settings pages of this composition in the header", async () => {
         await page.getByRole("banner").getByRole("button", { name: "設定", exact: true }).press("Enter");
-        assert.deepEqual(await page.getByRole("menuitem").allInnerTexts(), ["接続", "クライアント別の拡張機能", "メール"]);
+        assert.deepEqual(await page.getByRole("menuitem").allInnerTexts(), ["接続", "端末", "クライアント別の拡張機能", "メール"]);
         await page.getByRole("menuitem", { name: "メール" }).press("Enter");
         await headingFocused(page, "メール");
       });
@@ -256,6 +256,17 @@ test("a composition replaces extensions.ts to add pages, connections and banners
         await heading("メール").waitFor();
         await page.goto(origin + "/?view=settings");
         await heading("接続").waitFor();
+      });
+
+      await t.test("links to the device app of this composition", async () => {
+        await page.route("**/v1/{devices,workspaces}", route => route.fulfill({ json: { devices: [], workspaces: [] } }));
+        await page.route("**/v1/devices/pairings", route => route.fulfill({ status: 201, json: { code: "7K3M-9QRT-0VWX-1YZ2-4ABC", expiresAt: "2026-02-02T00:10:00Z" } }));
+        await openPage(page, "端末");
+        await main.getByRole("button", { name: "端末を追加", exact: true }).press("Enter");
+        const link = page.getByRole("dialog", { name: "端末を追加" }).getByRole("link", { name: /配布ページを開く/ });
+        assert.equal(await link.getAttribute("href"), "https://example.test/device-app");
+        await page.getByText("7K3M-9QRT-0VWX-1YZ2-4ABC", { exact: true }).waitFor();
+        await page.keyboard.press("Escape");
       });
 
       await t.test("signs out from the header on any page", async () => {

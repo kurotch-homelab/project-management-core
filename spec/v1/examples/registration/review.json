@@ -15,5 +15,12 @@
       "clientName": "架空A社",
       "confirmation": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
-  ]
+  ],
+  "candidate": {
+    "workspaces": [
+      "example.test/demo/site-a"
+    ],
+    "projectId": "project-a",
+    "allocated": false
+  }
 }

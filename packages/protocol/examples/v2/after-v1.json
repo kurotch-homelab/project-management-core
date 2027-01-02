@@ -1,0 +1,58 @@
+{
+  "v1Request": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-1",
+        "position": 1,
+        "capturedAt": "2026-02-02T00:00:00Z"
+      },
+      {
+        "eventId": "sample-2",
+        "position": 2,
+        "capturedAt": "2026-02-02T00:01:00Z"
+      }
+    ]
+  },
+  "v1Response": {
+    "protocolVersion": 1,
+    "deviceId": "demo-device",
+    "receivedThrough": 2
+  },
+  "request": {
+    "protocolVersion": 2,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "interval-3",
+        "position": 3,
+        "start": "2026-02-02T01:10:00Z",
+        "end": "2026-02-02T01:10:01Z",
+        "workspace": "メモ"
+      }
+    ]
+  },
+  "response": {
+    "protocolVersion": 2,
+    "deviceId": "demo-device",
+    "receivedThrough": 3
+  },
+  "conflictingRequest": {
+    "protocolVersion": 2,
+    "deviceId": "demo-device",
+    "events": [
+      {
+        "eventId": "sample-2",
+        "position": 2,
+        "start": "2026-02-02T00:01:00Z",
+        "end": "2026-02-02T00:01:01Z",
+        "workspace": "メモ"
+      }
+    ]
+  },
+  "conflictResponse": {
+    "protocolVersion": 2,
+    "code": "eventConflict"
+  }
+}

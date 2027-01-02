@@ -12,7 +12,8 @@ const api = require("yaml").parse(fs.readFileSync(path.join(__dirname, "openapi.
 assert.ok(api.paths["/v1/settings"].put.responses["409"]);
 assert.ok(api.components.responses.ConnectionSettings.headers.ETag);
 assert.deepEqual(api.paths["/auth/logout"].post.security, []);
-for (const path of ["/v1/settings", "/v1/settings/mail", "/v1/settings/mail/{kind}", "/v1/candidates", "/v1/registration", "/v1/registration/review", "/v1/registration/confirm", "/v1/time-summary", "/v1/monthly-contracts", "/v1/projects"]) {
+for (const path of ["/v1/settings", "/v1/settings/mail", "/v1/settings/mail/{kind}", "/v1/candidates", "/v1/registration", "/v1/registration/review", "/v1/registration/confirm", "/v1/time-summary", "/v1/monthly-contracts", "/v1/projects",
+  "/v1/devices", "/v1/devices/pairings", "/v1/devices/{deviceId}", "/v1/devices/{deviceId}/revoke", "/v1/workspaces"]) {
   for (const operation of Object.values(api.paths[path])) {
     assert.deepEqual(operation.security ?? api.security, [{ ownerSession: [] }]);
   }
@@ -264,7 +265,7 @@ assert.deepEqual(unavailable.screenMonths, []);
 for (const invalid of [{enabled: false}, {screenMonths: ["2025-12"]}, {screenGrantsUnavailable: false}]) {
   assert.equal(ajv.validate("extension-directory.schema.json", {...extensionDirectory, extensions: [{...unavailable, ...invalid}]}), false);
 }
-const reports = ["available", "empty", "unconnected"].map(name => example("candidates", name, "candidate-report"));
+const reports = ["available", "workspaces", "empty", "unconnected"].map(name => example("candidates", name, "candidate-report"));
 for (const report of reports) {
   for (const device of report.devices) {
     assert.equal(device.lagSeconds, device.latestCapture === null ? null :
@@ -275,7 +276,7 @@ for (const report of reports) {
       sum + (Date.parse(row.end) - Date.parse(row.start)) / 1000, 0));
   }
 }
-const [available, empty, unconnected] = reports;
+const [available, , empty, unconnected] = reports;
 for (const invalid of [{ ...empty, devices: [] }, { ...unconnected, periods: empty.periods },
   { ...available, devices: [{ ...available.devices[0], eventId: "sample" }] }]) {
   assert.equal(ajv.validate("candidate-report.schema.json", invalid), false);
@@ -339,6 +340,20 @@ for (const name of ["Settings", "Change", "Request", "Reply", "Summary", "Foreca
   assert.ok(validateMcp(fixture), ajv.errorsText(validateMcp.errors));
   samples.push(["Mcp" + name, fixture]);
 }
+for (const [name, file] of [["Directory", "directory"], ["Pairing", "pairing"], ["Workspaces", "workspaces"],
+  ["WorkspaceChoice", "workspace-update"], ["WorkspaceChoice", "workspace-saved"]]) {
+  const fixture = read(`examples/devices/${file}.json`);
+  const check = ajv.getSchema("devices.schema.json#/$defs/" + name);
+  assert.ok(check(fixture), ajv.errorsText(check.errors));
+  assert.equal(check({ ...fixture, credential: "example" }), false);
+  samples.push(["Device" + name, fixture]);
+}
+const pairingRequest = ajv.getSchema("devices.schema.json#/$defs/PairingRequest");
+for (const request of [{}, { deviceId: "demo-device" }]) assert.ok(pairingRequest(request));
+assert.equal(pairingRequest({ deviceId: null }), false);
+const rename = ajv.getSchema("devices.schema.json#/$defs/Rename");
+assert.ok(rename({ name: "机のPC" }));
+for (const name of ["", "  ", "PC\n", "あ".repeat(61)]) assert.equal(rename({ name }), false);
 const mcpSummary = read("examples/mcp/summary.json");
 const checkMcpSummary = ajv.getSchema("mcp.schema.json#/$defs/Summary");
 for (const status of ["unattributed", "unavailable", "unconnected"]) {

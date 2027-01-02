@@ -29,7 +29,11 @@
         {
           "start": "2025-12-24T11:00:00Z",
           "end": "2025-12-24T11:00:02Z",
-          "seconds": 2
+          "seconds": 2,
+          "workspaces": [],
+          "projectId": null,
+          "allocated": false,
+          "open": false
         }
       ]
     },
@@ -41,7 +45,11 @@
         {
           "start": "2025-12-24T11:00:00Z",
           "end": "2025-12-24T11:00:02Z",
-          "seconds": 2
+          "seconds": 2,
+          "workspaces": [],
+          "projectId": null,
+          "allocated": false,
+          "open": false
         }
       ]
     },
@@ -53,7 +61,11 @@
         {
           "start": "2025-12-24T11:00:00Z",
           "end": "2025-12-24T11:00:02Z",
-          "seconds": 2
+          "seconds": 2,
+          "workspaces": [],
+          "projectId": null,
+          "allocated": false,
+          "open": false
         }
       ]
     }

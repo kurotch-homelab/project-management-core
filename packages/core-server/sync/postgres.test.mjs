@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { request as httpRequest } from "node:http";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
@@ -286,14 +287,48 @@ test("registered devices synchronize over HTTP with the disposable PostgreSQL da
       ...examples.invalid.map(b => ({ ...b, deviceId })),
     ]) assert.deepEqual(await post(endpoint, token, body), malformed);
     assert.deepEqual(await post(endpoint, token, retry.request, { headers: { "Content-Type": "text/plain" } }), malformed);
-    for (const body of [old.request, { protocolVersion: 2, events: null }, { protocolVersion: Number.MAX_SAFE_INTEGER }]) {
-      assert.deepEqual(await post(endpoint, token, body), { status: 422, body: old.response });
+    // The published reply comes from a receiver of version 1 only. This one names its latest version.
+    for (const body of [old.request, { protocolVersion: 3, events: null }, { protocolVersion: Number.MAX_SAFE_INTEGER }]) {
+      assert.deepEqual(await post(endpoint, token, body), { status: 422, body: { ...old.response, protocolVersion: 2 } });
     }
+    assert.deepEqual(await post(endpoint, token, { protocolVersion: 2, events: null }), { status: 400, body: { ...invalid.response, protocolVersion: 2 } });
     assert.deepEqual(await stored(deviceId), []);
     const valid = { ...examples.valid, deviceId };
     assert.deepEqual(await post(endpoint, token, valid), ok(deviceId, 1));
     assert.deepEqual(await post(endpoint, token, JSON.parse(JSON.stringify(valid))), ok(deviceId, 1));
     assert.deepEqual((await stored(deviceId)).map(e => e.position), [1, Number.MAX_SAFE_INTEGER]);
+  });
+
+  await t.test("a body beyond 4 MiB is refused without being read to its end", async () => {
+    const deviceId = "large-device";
+    const token = await register(deviceId);
+    const text = JSON.stringify({ ...retry.request, deviceId });
+    const limit = 4 * 1024 * 1024;
+    assert.deepEqual(await post(endpoint, token, text + " ".repeat(limit - text.length)), ok(deviceId, 3));
+    assert.deepEqual(await post(endpoint, token, text + " ".repeat(limit - text.length + 1)), { status: 413, body: "" });
+    // Without a length the server stops by itself. This sender would go on for 400 MiB.
+    for (const [credential, status] of [[token, 413], [key(), 401]]) {
+      let sent = 0;
+      const { port } = new URL(endpoint.origin);
+      const outcome = await new Promise((resolve, reject) => {
+        const request = httpRequest({ port, host: "127.0.0.1", method: "POST", path: "/v1/device-events",
+          headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked", Authorization: "Bearer " + credential } },
+          response => { response.resume(); response.on("end", () => resolve(response.statusCode)); stopped = true; });
+        let stopped = false;
+        const chunk = Buffer.alloc(64 * 1024, " ");
+        request.on("error", error => stopped ? undefined : reject(error));
+        (function more() {
+          while (!stopped && sent < 400 * 1024 * 1024) {
+            sent += chunk.length;
+            if (!request.write(chunk)) { request.once("drain", more); return; }
+          }
+          request.destroy();
+        })();
+      });
+      assert.equal(outcome, status);
+      assert.ok(sent < 40 * 1024 * 1024, `${sent} bytes were taken`);
+    }
+    assert.deepEqual(await post(endpoint, token, text), ok(deviceId, 3));
   });
 
   await t.test("the ordinary DB-free server starts and explicitly selected demos have no device receiver", async t => {

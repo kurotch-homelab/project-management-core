@@ -1,0 +1,102 @@
+{
+  "requests": [
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 1,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "自宅のPC",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "自宅のPC",
+      "platform": "windows",
+      "extra": true
+    },
+    {
+      "protocolVersion": 2,
+      "code": "",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "自宅のPC",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "77777777777777777777777777777777777777777777777777777777777777777",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "自宅のPC",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "EA866A757E4C38BABFA8127CBE9A409D3E1F93A00FF1488FF735FCF917AFFFD0",
+      "name": "自宅のPC",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "name": "自宅のPC",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "  ",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "あああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "PC\n",
+      "platform": "windows"
+    },
+    {
+      "protocolVersion": 2,
+      "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+      "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+      "name": "自宅のPC",
+      "platform": "linux"
+    }
+  ],
+  "response": {
+    "protocolVersion": 2,
+    "code": "invalidRequest"
+  },
+  "tooManyRequests": {
+    "status": 429,
+    "headers": {
+      "Retry-After": "2"
+    },
+    "response": {
+      "protocolVersion": 2,
+      "code": "tooManyRequests"
+    }
+  }
+}

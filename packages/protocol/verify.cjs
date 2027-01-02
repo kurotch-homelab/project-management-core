@@ -34,7 +34,7 @@ const typeChecks = [
   'import type { operations } from "./api";',
   'type Sync = operations["syncDeviceEvents"];',
   'type Request = Sync["requestBody"]["content"]["application/json"];',
-  'type Response<S extends keyof Sync["responses"]> = Sync["responses"][S]["content"]["application/json"];',
+  'type Response<S extends keyof Sync["responses"]> = Sync["responses"][S] extends { content: { "application/json": infer Body } } ? Body : never;',
 ];
 const responseSchemas = {200: "Receipt", 400: "InvalidRequest", 401: "CredentialExpired",
   409: "EventConflict", 422: "UnsupportedVersion"};
@@ -49,7 +49,8 @@ function example(value, status) {
 
 const error = code => ({protocolVersion: 1, code});
 
-// In-memory receipt oracle. Only the events map survives the simulated disconnection.
+// Receipt oracle of a receiver which knows v1 only; verify-v2.cjs covers both versions.
+// Only the events map survives the simulated disconnection.
 function receive(stored, request, authorizedDevice, persistLimit = Infinity) {
   if (!authorizedDevice) return error("credentialExpired");
   const version = request?.protocolVersion;

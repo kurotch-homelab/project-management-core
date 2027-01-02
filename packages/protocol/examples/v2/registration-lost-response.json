@@ -1,0 +1,46 @@
+{
+  "credential": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "pairing": {
+    "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+    "expiresAt": "2026-02-02T00:10:00Z"
+  },
+  "steps": [
+    {
+      "at": "2026-02-02T00:01:00Z",
+      "request": {
+        "protocolVersion": 2,
+        "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+        "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+        "name": "自宅のPC",
+        "platform": "windows"
+      },
+      "responseLost": true,
+      "status": 201,
+      "response": {
+        "protocolVersion": 2,
+        "deviceId": "demo-device",
+        "number": 1,
+        "expiresAt": "2027-02-02T00:01:00Z",
+        "receivedThrough": 0
+      }
+    },
+    {
+      "at": "2026-02-02T00:09:59Z",
+      "request": {
+        "protocolVersion": 2,
+        "code": "7K3M-9QRT-0VWX-1YZ2-4ABC",
+        "credentialSha256": "ea866a757e4c38babfa8127cbe9a409d3e1f93a00ff1488ff735fcf917afffd0",
+        "name": "自宅のPC",
+        "platform": "windows"
+      },
+      "status": 200,
+      "response": {
+        "protocolVersion": 2,
+        "deviceId": "demo-device",
+        "number": 1,
+        "expiresAt": "2027-02-02T00:01:00Z",
+        "receivedThrough": 0
+      }
+    }
+  ]
+}

@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
-  title: 端末イベントの同期
-  version: 1.0.0
+  title: 端末の登録とイベントの同期
+  version: 2.0.0
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 paths:
   /v1/device-events:
     post:
       operationId: syncDeviceEvents
-      summary: 登録済み端末のイベントを再送可能なバッチで受け付ける
+      summary: 登録済み端末のイベントを再送可能なバッチで受け付ける。v1 は取得時刻、v2 は作業場所つきの区間
       security:
         - deviceCredential: []
       requestBody:
@@ -15,38 +15,138 @@ paths:
         content:
           application/json:
             schema:
-              $ref: './sync.schema.json#/$defs/Batch'
+              oneOf:
+                - $ref: './sync.schema.json#/$defs/Batch'
+                - $ref: './sync-v2.schema.json#/$defs/Batch'
       responses:
         '200':
-          description: この端末で先頭から連続して保存した位置
+          description: この端末で先頭から連続して保存した位置。protocolVersion は要求の版
           content:
             application/json:
               schema:
-                $ref: './sync.schema.json#/$defs/Receipt'
+                oneOf:
+                  - $ref: './sync.schema.json#/$defs/Receipt'
+                  - $ref: './sync-v2.schema.json#/$defs/Receipt'
         '400':
           description: 形式の不正
           content:
             application/json:
               schema:
-                $ref: './sync.schema.json#/$defs/InvalidRequest'
+                oneOf:
+                  - $ref: './sync.schema.json#/$defs/InvalidRequest'
+                  - $ref: './sync-v2.schema.json#/$defs/InvalidRequest'
         '401':
           description: 端末の資格情報が無効または失効
           content:
             application/json:
               schema:
-                $ref: './sync.schema.json#/$defs/CredentialExpired'
+                oneOf:
+                  - $ref: './sync.schema.json#/$defs/CredentialExpired'
+                  - $ref: './sync-v2.schema.json#/$defs/CredentialExpired'
         '409':
           description: 同じ端末のイベント ID または位置が別の内容と衝突
           content:
             application/json:
               schema:
-                $ref: './sync.schema.json#/$defs/EventConflict'
+                oneOf:
+                  - $ref: './sync.schema.json#/$defs/EventConflict'
+                  - $ref: './sync-v2.schema.json#/$defs/EventConflict'
+        '413':
+          description: 本文が 4 MiB を超えた。本文なし
         '422':
-          description: 指定の通信版に未対応。応答の protocolVersion は対応版
+          description: 指定の通信版に未対応。応答の protocolVersion は最新の対応版。1 は v1 だけに対応する旧サーバーの応答
           content:
             application/json:
               schema:
-                $ref: './sync.schema.json#/$defs/UnsupportedVersion'
+                oneOf:
+                  - $ref: './sync.schema.json#/$defs/UnsupportedVersion'
+                  - $ref: './sync-v2.schema.json#/$defs/UnsupportedVersion'
+        '503':
+          description: 保存先の障害。本文なし
+  /v1/device-registrations:
+    post:
+      operationId: registerDevice
+      summary: 本人が画面で発行したコードで端末を登録または再接続する
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './sync-v2.schema.json#/$defs/Registration'
+      responses:
+        '201':
+          description: 登録または再接続した
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/Registered'
+        '200':
+          description: 同じコードと同じダイジェストの再送。201 と同じ登録を返し、receivedThrough は現在の連続受領位置
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/Registered'
+        '400':
+          description: 形式の不正
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/InvalidRequest'
+        '410':
+          description: コードが無効、期限切れ、または使用済み。どれかは区別しない
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/CodeInvalid'
+        '429':
+          description: サーバー全体で登録の要求が多すぎる
+          headers:
+            Retry-After:
+              description: 次に試せるまでの秒数
+              required: true
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/TooManyRequests'
+        '503':
+          description: 保存先の障害。本文なし。同じ内容で再送できる
+  /v1/device-status:
+    post:
+      operationId: reportDeviceStatus
+      summary: 端末の版と未送信の件数を知らせる。起動時と 5 分ごとに送る
+      security:
+        - deviceCredential: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './sync-v2.schema.json#/$defs/Status'
+      responses:
+        '200':
+          description: 保存した。応答は、保存中のイベントがあればその完了後の連続受領位置
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/StatusReceipt'
+        '400':
+          description: 形式の不正
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/InvalidRequest'
+        '401':
+          description: 端末の資格情報が無効または失効
+          content:
+            application/json:
+              schema:
+                $ref: './sync-v2.schema.json#/$defs/CredentialExpired'
+        '503':
+          description: 保存先の障害。本文なし
 components:
   securitySchemes:
     deviceCredential:

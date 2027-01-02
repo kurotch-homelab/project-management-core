@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -6,7 +6,9 @@ import { HTTPException } from "hono/http-exception";
 import type { TimeContext, TimeEntry } from "@project-management/domain/time";
 import type { ProjectDirectory, ProjectScope } from "../projects/index.ts";
 import { candidateReport } from "../sync/candidates.ts";
+import type { PoolClient } from "pg";
 import type { ScopedActivity } from "../sync/activity.ts";
+import { scopeKey as ownerScopeKey } from "../sync/scope.ts";
 import type { Interval, registrationStore } from "./store.ts";
 
 type Period = "today" | "week" | "month";
@@ -16,6 +18,8 @@ interface Session {
   directory: ProjectDirectory;
   entries: readonly (TimeEntry & { otherMember?: true })[];
   activity: ScopedActivity;
+  /** The same read at the same snapshot, inside a transaction. */
+  readActivity(db: PoolClient): Promise<ScopedActivity>;
   issuer: string;
   subject: string;
   stamp: string;
@@ -44,8 +48,7 @@ function target(value: Record<string, unknown>): Target | null {
 }
 
 function scopeKey(s: Session) {
-  const { connectionId, organizationId, memberId, userId } = s.directory.scope;
-  return createHash("sha256").update(JSON.stringify([s.issuer, s.subject, connectionId, organizationId, memberId, userId])).digest("hex");
+  return ownerScopeKey({ ...s.directory.scope, issuer: s.issuer, subject: s.subject });
 }
 
 export function registrationRoutes(store: ReturnType<typeof registrationStore> | null, mock: TimeRegistration | undefined,
@@ -73,15 +76,20 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
         row.start === selected.start && row.end === selected.end && row.kind === "work" && row.billable === true);
   }
 
-  function choices(s: Session, selected: Target) {
-    const period = candidateReport(s.context, s.activity, s.entries).periods[selected.period];
-    if (!period.intervals.some(row => row.start === selected.start && row.end === selected.end)) throw new HTTPException(409);
-    return assignments(s, selected).map(project => {
+  function choices(s: Session, selected: Target, activity = s.activity) {
+    const period = candidateReport(s.context, activity, s.entries).periods[selected.period];
+    const candidate = period.intervals.find(row => row.start === selected.start && row.end === selected.end);
+    // Work going on in an open candidate would change it after it was registered.
+    if (!candidate || candidate.open) throw new HTTPException(409);
+    const { workspaces, projectId, allocated, open } = candidate;
+    const options = assignments(s, selected).map(project => {
       const proof = [s.stamp, scopeKey(s), selected.period, period.startDate, period.endDateExclusive, selected.start,
-        selected.end, project.clientId, project.clientName, project.id, project.name, project.version];
+        selected.end, project.clientId, project.clientName, project.id, project.name, project.version,
+        workspaces, projectId, allocated, open];
       const confirmation = createHmac("sha256", secret).update(JSON.stringify(proof)).digest("hex");
       return { ...project, confirmation };
     });
+    return { candidate: { workspaces, projectId, allocated }, options };
   }
 
   app.get("/", async c => {
@@ -97,14 +105,14 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
     if (!selected) return c.body(null, 400);
     const s = await session(c);
     const previous = await store.previous(scopeKey(s), selected);
-    const options = previous ? [] : choices(s, selected);
+    const { candidate, options } = previous ? { options: [] } : choices(s, selected);
     s.check();
     let state: "available" | "pending" | "confirmed" | "needsReview" = previous?.state ?? "available";
     if (previous?.state === "confirmed" && !(previous.exact && previous.entryId && previous.version !== null &&
         matchesReceipt(s, selected, previous.entryId, previous.projectId, previous.clientId, Number(previous.version)))) {
       state = "needsReview";
     }
-    return c.json({ scope: s.directory.scope, state, options });
+    return c.json({ scope: s.directory.scope, state, options, ...(candidate && { candidate }) });
   });
   app.post("/confirm", bodyLimit({ maxSize: 2048 }), async c => {
     if (!mock || !store) return c.body(null, 403);
@@ -116,10 +124,12 @@ export function registrationRoutes(store: ReturnType<typeof registrationStore> |
     if (!selected) return c.body(null, 400);
     const s = await session(c);
     const key = scopeKey(s);
-    const option = choices(s, selected).find(o => o.confirmation === body.confirmation);
+    const option = choices(s, selected).options.find(o => o.confirmation === body.confirmation);
     if (!option) return c.body(null, 409);
     s.check();
-    if (!await store.reserve(key, s.directory.scope, selected, option, s.check)) return c.body(null, 409);
+    const reserved = await store.reserve(key, s.directory.scope, selected, option, s.check, async db =>
+      choices(s, selected, await s.readActivity(db)).options.some(o => o.confirmation === body.confirmation));
+    if (!reserved) return c.body(null, 409);
     // The reservation is committed before crossing the registration boundary. Every ambiguous exit stays pending.
     try {
       s.check();

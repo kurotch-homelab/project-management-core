@@ -8,7 +8,8 @@ type Scope = Pick<CandidateReport["context"], "memberId" | "connectionId" | "org
 type Pending = Pick<CandidateInterval, "start" | "end"> & { projectId: string; clientId: string };
 export type RegistrationStatus = { enabled: false } | { enabled: true; scope: Scope; pending: Pending[] };
 type Option = { id: string; name: string; clientId: string; clientName: string; confirmation: string };
-type Review = { scope: Scope; state: "available" | "pending" | "confirmed" | "needsReview"; options: Option[] };
+type Review = { scope: Scope; state: "available" | "pending" | "confirmed" | "needsReview"; options: Option[];
+  candidate?: Pick<CandidateInterval, "workspaces" | "projectId" | "allocated"> };
 const base = "/v1/registration";
 
 function sameIdentity(a: Scope, b: Omit<Scope, "userId">) {
@@ -50,7 +51,8 @@ export function Registration({ period, row, report, status, refresh, settled }: 
   period: Period; row: CandidateInterval; report: CandidateReport; status: Extract<RegistrationStatus, { enabled: true }>;
   refresh: () => void; settled: (message: string) => void;
 }) {
-  const { start, end } = row;
+  const { start, end, projectId, workspaces, allocated } = row;
+  const shown = JSON.stringify([workspaces, projectId, allocated]);
   const [review, setReview] = useState<Review>();
   const [choice, setChoice] = useState("");
   const [message, setMessage] = useState("");
@@ -60,10 +62,18 @@ export function Registration({ period, row, report, status, refresh, settled }: 
     void read<Review>(base + "/review?" + new URLSearchParams({ period, start, end }), controller.signal).then(data => {
       if (controller.signal.aborted) return;
       if (!sameIdentity(data.scope, status.scope) || data.scope.userId !== status.scope.userId) throw new Error();
+      // The list was read earlier. What it shows must be what the owner confirms now.
+      const { candidate } = data;
+      if (candidate && JSON.stringify([candidate.workspaces, candidate.projectId, candidate.allocated]) !== shown) {
+        setMessage("候補の作業場所か案件が変わりました。最新の状態を確認してください。");
+        return;
+      }
       setReview(data);
+      // The owner's choice for the workspace comes first. It is still shown, and confirmed like any other.
+      setChoice(data.options.find(option => option.id === projectId)?.confirmation ?? "");
     }).catch(() => { if (!controller.signal.aborted) setMessage("登録対象を再取得してください。"); });
     return () => controller.abort();
-  }, [status, period, start, end]);
+  }, [status, period, start, end, projectId, shown]);
   async function confirm() {
     if (submitted.current || !choice) return;
     submitted.current = true;
