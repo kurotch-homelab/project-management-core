@@ -192,7 +192,7 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
         </>}
       </div>
       <GenerationDetails job={job} url={url} headers={{ "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version) }}
-        busy={busy} act={action => void act(job.id, action)} />
+        busy={busy || !!pending} act={action => void act(job.id, action)} again={() => edits.giveUp(extensionId, () => void create("ai"))} />
       {job.moved && <Alert type="warning">作成後に割り当てが変わりました。内容を確認して作り直してください。</Alert>}
       {job.original && <>
         {opened === job.id && !busy && <ReportEditor url={url + "/" + job.id} stamp={stamp} version={version}

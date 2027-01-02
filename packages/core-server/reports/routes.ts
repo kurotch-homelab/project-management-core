@@ -4,9 +4,11 @@ import { bodyLimit } from "hono/body-limit";
 import { extensionScopeKey, extensionView, type ExtensionScope, type InstalledExtension } from "../extensions/registry.ts";
 import { validChange, type ReportChange } from "./review.ts";
 import { bulletBasis } from "./plan.ts";
+import { currentEntries, type Entries } from "./entries.ts";
 import { readRouting, stillHolds } from "./standing.ts";
 import { localDraft, reportMonths, selectMaterials, validPeriod } from "./materials.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
+import { Postponed } from "./postgres.ts";
 
 export interface ReportSession {
   scope: ExtensionScope;
@@ -50,6 +52,7 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
       return months;
     }
     let rows: readonly unknown[] = [];
+    let entries: Entries = new Map();
     worker = worker.then(() => store.execute(target, id, {
       async open() {
         checkOwner();
@@ -67,7 +70,7 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
         const routing = await readRouting(db, scope, new Set(projects.map(project => project.id)));
         const selected = selectMaterials(scope, target.clientId, target.period, timeZone, [...routing.memberships.values()].flat(), rows);
         authorize();
-        return { input: selected.input, excluded: selected.excluded, basis: bulletBasis(scope, target.period, setting, timeZone, routing, selected) };
+        return { input: selected.input, excluded: selected.excluded, basis: bulletBasis(scope, target.period, setting, routing, selected.records) };
       },
       async write({ input, excluded, basis }) {
         const included = input.materials.length;
@@ -75,9 +78,14 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
         if (typeof body !== "string" || body.includes("\0")) throw new Error("Invalid draft");
         return { body, included, excluded, basis };
       },
+      async refresh() {
+        const { scope, timeZone } = session!;
+        try { rows = await reports.read!(scope, target.period); } catch { throw new Postponed(); }
+        entries = currentEntries({ rows, work: [] }, scope, target.clientId, timeZone);
+      },
       async holds(db, { basis }) {
         const months = authorize();
-        return stillHolds(db, target, basis!, await readRouting(db, session!.scope), months);
+        return stillHolds(db, target, basis!, await readRouting(db, session!.scope), months, entries);
       },
     })).catch(() => {
       // Nothing was saved. Another server, a re-read or a replay of the request resumes it once the lease ends.

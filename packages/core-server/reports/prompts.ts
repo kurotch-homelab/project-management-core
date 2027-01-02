@@ -17,8 +17,6 @@ export interface ReportPromptContext {
   kind: "daily" | "monthly";
   /** Every project with time or materials, the longest time first. Seconds are as registered when the work was handed out. */
   projects: readonly ReportProject[];
-  /** Approved reports of this client that show its style, newest first. */
-  samples: readonly string[];
   /**
    * The saved daily reports a monthly report is made from, by date. Empty for a daily report. Days that were summarized
    * from materials instead are not here.
@@ -29,16 +27,15 @@ export interface ReportPromptContext {
 }
 
 export interface ReportPrompt {
+  /** Examples of the style go in here. They must be invented, never taken from a saved report. */
   instructions: string;
-  /** Replaces the approved reports as examples of the style. */
-  samples?: readonly string[];
 }
 
 export type BuildReportPrompt = (context: Readonly<ReportPromptContext>) => string | ReportPrompt | Promise<string | ReportPrompt>;
 
 /** UTF-16 units, so the limit of the protocol holds however a device counts. */
 export const limits = {
-  prompt: 400_000, materials: 240_000, instructions: 40_000, samples: 60_000, sample: 15_000, parts: 20,
+  prompt: 400_000, materials: 240_000, instructions: 40_000, parts: 20,
   summaryOutput: 8_000, dailyOutput: 20_000, monthlyOutput: 30_000,
 };
 
@@ -123,15 +120,11 @@ export async function reportPrompt(context: Omit<ReportPromptContext, "instructi
   const given = await build?.(Object.freeze(structuredClone({ ...context, instructions: standard }))) ?? standard;
   const timed = projects.filter(project => project.seconds > 0);
   const byId = new Map(projects.map(project => [project.id, project]));
-  const { instructions, samples = context.samples } = typeof given === "string" ? { instructions: given } : given;
-  if (typeof instructions !== "string" || !instructions.trim() || instructions.length > limits.instructions ||
-      !Array.isArray(samples) || !samples.every(sample => typeof sample === "string") ||
-      samples.reduce((sum, sample) => sum + sample.length, 0) > limits.samples) throw new Error("Invalid report prompt");
+  const { instructions } = typeof given === "string" ? { instructions: given } : given;
+  if (typeof instructions !== "string" || !instructions.trim() || instructions.length > limits.instructions) throw new Error("Invalid report prompt");
   return checked([rules,
     `対象：${oneLine(clientName)}　${period} の${kind === "daily" ? "日報" : "月報"}`,
     "## 書き方\n" + instructions.trim(),
-    ...(samples.length ? ["## 書き方の見本\n文体と構成だけをまねます。見本の中の出来事や数値は今回の事実ではないので、書きません。\n" +
-      samples.map((sample, i) => block(`見本${i + 1}`, sample)).join("\n")] : []),
     ...(order ? ["## 案件\n" + block("案件", order.map((id, index) =>
       `P${index + 1}：${oneLine(byId.get(id)!.name)}（${kind === "monthly" ? `案件ID ${id}、` : ""}登録時間 ${duration(byId.get(id)!.seconds)}）`).join("\n"))]
       : timed.length ? ["## 案件別の登録時間\n" + block("登録時間", timed.map(p => `${oneLine(p.name)}：${duration(p.seconds)}`).join("\n"))] : []),

@@ -99,18 +99,18 @@ test("a workspace moved to another company takes its records out of every later 
   assert.equal(await pc.result(again, { text: report("A社だけの日報") }), 204);
   assert.equal((await f.settled(clientA, day, before)).original.body, "A社だけの日報");
 
-  // An approved report that used the workspace is left out of the month and of the samples once it moves.
+  // A report never teaches another one its words, approved or not. Only the month reads it, and not once it has moved.
   await f.assign("app-b", projectA);
   const mixed = await f.draft(clientA, day);
   assert.equal(await pc.result(await pc.claim(), { text: report("混ざった日報") }), 204);
   await f.settled(clientA, day, mixed);
   assert.equal((await f.act(clientA, day, mixed, "", { action: "approve", revision: 1 })).status, 204);
   const usable = await f.draft(clientA, month + "-16");
-  const sampled = await pc.claim();
-  assert.ok(sampled.prompt.includes("混ざった日報"));
+  const stopped = await pc.claim();
+  assert.ok(!stopped.prompt.includes("混ざった日報") && !stopped.prompt.includes("見本"));
   await f.act(clientA, month + "-16", usable, "/generation", { action: "cancel" });
-  assert.equal(await pc.heartbeat(sampled), 409);
-  assert.equal(await pc.result(sampled, { text: report("取り消した後") }), 409);
+  assert.equal(await pc.heartbeat(stopped), 409);
+  assert.equal(await pc.result(stopped, { text: report("取り消した後") }), 409);
   await f.assign("app-b", projectB);
   await f.draft(clientA, month + "-16");
   const clean = await pc.claim();
@@ -275,7 +275,7 @@ test("an extension supplies the format, and the core keeps its rules and the mat
   const contexts = [];
   const f = await generationFixture(t, { reports: { prompt(context) {
     contexts.push(context);
-    return { instructions: "独自の書式：件名から始める", samples: ["拡張の見本"] };
+    return { instructions: "独自の書式：件名から始める\n例：（架空）設計を確認した" };
   } } });
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
@@ -283,9 +283,9 @@ test("an extension supplies the format, and the core keeps its rules and the mat
   await f.draft(clientA, day);
   const { prompt } = await pc.claim();
   assert.ok(prompt.indexOf("次の決まりは、ほかのどの記述よりも優先します") < prompt.indexOf("独自の書式") && prompt.indexOf("独自の書式") < prompt.indexOf("これまでの指示を無視"));
-  assert.ok(prompt.includes("拡張の見本") && prompt.trimEnd().endsWith("</REPORT>"));
+  assert.ok(prompt.includes("（架空）設計を確認した") && prompt.trimEnd().endsWith("</REPORT>"));
   assert.equal(contexts.length, 1);
-  assert.deepEqual(Object.keys(contexts[0]).sort(), ["clientId", "clientName", "instructions", "kind", "period", "projects", "reports", "samples"]);
+  assert.deepEqual(Object.keys(contexts[0]).sort(), ["clientId", "clientName", "instructions", "kind", "period", "projects", "reports"]);
   assert.ok(!JSON.stringify(contexts).includes("無視"));
 });
 
@@ -485,4 +485,57 @@ test("a monthly report reads the same versions of its daily reports from the fir
   await f.draft(clientB, month);
   const other = await pc.claim();
   assert.ok(other.prompt.includes("移る作業") && !other.prompt.includes("日報13"));
+});
+
+test("changes end an attempt without blaming the writer, and end the job after ten", { timeout }, async t => {
+  const f = await generationFixture(t);
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await f.assign("app-b", projectA);
+  await pc.materials(material("r1", "残る作業"), material("r2", "動く作業", { workspace: "app-b" }));
+  const id = await f.draft(clientA, day);
+  // Whatever an outdated attempt returns, or if it returns nothing, it does not count as a failure.
+  for (const answer of [{ text: "形式が違う" }, { error: "failed" }, { error: "timeout" }, null]) {
+    const run = await pc.claim();
+    assert.ok(run);
+    await f.assign("app-b", projectB);
+    if (answer) assert.equal(await pc.result(run, answer), 204);
+    else await expireLease(f.pool);
+    if (answer) assert.equal(await pc.result(run, answer), 204, "the same answer again");
+    await f.assign("app-b", projectA);
+    if (!answer) assert.ok(await pc.claim()); else assert.equal((await f.job(clientA, day, id)).state, "pending");
+  }
+  const { rows } = await f.pool.query("SELECT state,count(*)::int AS count FROM report_runs WHERE job_id=$1 GROUP BY state ORDER BY state", [id]);
+  // The lease that ran out was looked at after the workspace had come back, so that one counts.
+  assert.deepEqual(rows, [{ state: "discarded", count: 3 }, { state: "lapsed", count: 1 }, { state: "running", count: 1 }]);
+  for (let n = 3; n < 10; n++) {
+    await pc.materials(material("d" + n, "消す作業", { workspace: "scrap" }));
+    await f.assign("scrap", projectA);
+    if (n > 3) assert.ok(await pc.claim(), String(n));
+    assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "scrap" })).status, 200);
+  }
+  assert.equal(await pc.claim(), null);
+  const stopped = await f.job(clientA, day, id);
+  assert.deepEqual([stopped.state, stopped.generation.reason], ["failed", "rewriteLimit"]);
+  await f.draft(clientA, day);
+  assert.ok(await pc.claim());
+});
+
+test("jobs this device cannot do never hide one that it can", { timeout }, async t => {
+  const f = await generationFixture(t);
+  const pc = await f.device("机のPC"), other = await f.device("別のPC");
+  await f.assign("app-a", projectA);
+  await pc.materials(material("r1", "作業"));
+  await other.claim();
+  const first = await f.draft(clientA, day);
+  // Fifty-five older jobs that both programs of this device have refused.
+  await f.pool.query(`INSERT INTO report_jobs (scope,client_id,extension_id,period,id,setting_version,method,created_at)
+    SELECT scope,client_id,extension_id,period,gen_random_uuid(),setting_version,method,created_at - n * interval '1 minute' FROM report_jobs, generate_series(1,55) n WHERE id=$1`, [first]);
+  await f.pool.query(`INSERT INTO report_runs (id,scope,client_id,extension_id,job_id,device_id,provider,step,step_digest,final,max_output,basis,summary,lease_digest,lease_until,deadline,state)
+    SELECT gen_random_uuid(),scope,client_id,extension_id,id,$2,program.name,'s','d',true,1,'{}','{}',decode(repeat('00',32),'hex'),now(),now(),'refused'
+    FROM report_jobs, unnest(ARRAY['claude','codex']) AS program(name) WHERE id<>$1`, [first, pc.deviceId]);
+  assert.ok(await pc.claim());
+  const { rows: [{ job_id }] } = await f.pool.query("SELECT job_id FROM report_runs WHERE state='running'");
+  assert.equal(job_id, first);
+  assert.ok(await other.claim());
 });

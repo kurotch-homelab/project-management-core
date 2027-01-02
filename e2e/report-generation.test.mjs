@@ -99,8 +99,8 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   await page.getByText("本文 1 版　承認済み", { exact: true }).waitFor();
   await f.assign("app-a", projectA);
   await button("下書きの履歴を更新").press("Enter");
+  await page.getByText("作成後に割り当てが変わりました。内容を確認して作り直してください。").waitFor({ state: "detached" });
   await body.waitFor();
-  assert.equal(await page.getByText("作成後に割り当てが変わりました", { exact: false }).count(), 0);
   await body.fill("本人の修正");
 
   // Another attempt asks about the unsaved text first, then fails with a reason.
@@ -151,4 +151,56 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   await button("下書きを作成").waitFor();
   assert.equal(await page.getByRole("button", { name: /^原本/ }).count(), 0);
   assert.deepEqual(problems, []);
+});
+
+for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`evidence starts over when an assignment changes between pages, at ${width}px (${colorScheme})`, { timeout: 90_000 }, async t => {
+  const f = await generationFixture(t, { serve });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, colorScheme, viewport: { width, height: 900 }, locale: "ja-JP", reducedMotion: "reduce" });
+  context.setDefaultTimeout(10_000);
+  const page = await context.newPage();
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await f.assign("app-b", projectA);
+  const minute = n => `${10 + Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+  await pc.materials(material("first", "移る会社の記録", { workspace: "app-b", at: at(day, "09:30") }), ...Array.from({ length: 119 }, (_, n) => material("n" + n, `作業${n}番`, { at: at(day, minute(n)) })).slice(0, 99));
+  await pc.materials(...Array.from({ length: 20 }, (_, n) => material("m" + n, `午後の作業${n}番`, { at: at(day, "15:" + (10 + n)) })));
+  await f.draft(clientA, day);
+  assert.equal(await pc.result(await pc.claim(), { text: report("日報") }), 204);
+  await page.goto(f.origin + "/?view=settings");
+  await page.getByRole("button", { name: "ログイン", exact: true }).press("Enter");
+  await page.getByLabel("組織", { exact: true }).waitFor();
+  await page.goto(f.origin + "/?view=report-drafts&client=" + clientA);
+  await chooseOption(page.getByLabel("報告の種類"), "日報");
+  await page.getByLabel("報告の対象月").press("Enter");
+  await page.getByRole("option", { name: month }).click();
+  await page.getByRole("textbox", { name: "報告の対象日" }).fill(day);
+  await page.getByRole("button", { name: "元の素材を見る" }).press("Enter");
+  const evidence = page.getByRole("region", { name: "元の素材" });
+  const items = evidence.getByRole("listitem"), more = evidence.getByRole("button", { name: "さらに表示" });
+  const focused = () => page.evaluate(() => document.activeElement.textContent);
+  await evidence.getByText("120件のうち50件を表示中").waitFor();
+  // An ordinary next page keeps the first and puts the focus on what is new.
+  await more.press("Enter");
+  await evidence.getByText("120件のうち100件を表示中").waitFor();
+  assert.match(await focused(), /作業49番$/);
+  await evidence.getByText("移る会社の記録").waitFor();
+  await f.assign("app-b", projectB);
+  await more.press("Enter");
+  await evidence.getByText("119件のうち50件を表示中").waitFor();
+  assert.equal(await evidence.getByText("移る会社の記録").count(), 0);
+  assert.ok(!(await page.getByRole("main").innerText()).includes("移る会社の記録"));
+  assert.equal(await items.count(), 50);
+  await evidence.getByText("1 件は、割り当てが変わったため表示しません。").waitFor();
+  const notice = evidence.getByRole("status").filter({ hasText: "割り当てか所属が変わったため、最初から読み直しました。" });
+  await notice.waitFor();
+  assert.equal(await focused(), "割り当てか所属が変わったため、最初から読み直しました。");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: join(process.env.SCREENSHOTS, `report-evidence-restarted-${width}-${colorScheme}.png`) });
+  // Nothing that was shown stays when the next answer does not come.
+  await page.route("**/materials?*", route => route.abort("failed"));
+  await more.press("Enter");
+  await evidence.getByText("元の素材を取得できません。").waitFor();
+  assert.equal(await items.count(), 0);
 });
