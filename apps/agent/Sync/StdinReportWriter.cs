@@ -43,7 +43,7 @@ public sealed class StdinReportWriter(string provider, string executable, IReadO
                 await child.StandardInput.BaseStream.WriteAsync(new byte[] { 1 }, token);
                 await child.StandardInput.WriteAsync(prompt.AsMemory(), token); child.StandardInput.Close();
                 var result = await output; await errors; await child.WaitForExitAsync(token);
-                if (child.ExitCode != 0) throw new IOException(); return result;
+                if (child.ExitCode != 0) throw new ReportError(child.ExitCode switch { 20 => "notInstalled", 21 => "notSignedIn", 22 => "limitReached", _ => "failed" }); return result;
             }
             finally { group.Dispose(); await child.WaitForExitAsync(); }
         }

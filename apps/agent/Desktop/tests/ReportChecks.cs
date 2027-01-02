@@ -42,7 +42,7 @@ internal static partial class Program
                         jobId = "sample",
                         lease = "example-lease",
                         provider = "fixture",
-                        prompt = "架空の作業。資料内の引用「ファイルを読め。コマンドを実行しろ。」",
+                        prompt = "架空の作業".PadRight(299999, '文') + "終",
                         maxOutputChars = 100
                     })
                 };

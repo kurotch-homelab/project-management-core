@@ -7,8 +7,9 @@ namespace ProjectManagement.Agent.Desktop;
 internal sealed record CliState(string Provider, bool Installed, bool SignedIn, string Limitation);
 internal static class ReportCli
 {
-    // Neither currently checked release meets the complete isolation contract.
-    public static IReadOnlyList<IReportWriter> VerifiedWriters => [];
+    public static IReadOnlyList<IReportWriter> Writers(IEnumerable<CliState> states, string preferred, string model) =>
+        states.Where(s => s.SignedIn && s.Limitation == "").OrderByDescending(s => s.Provider == preferred)
+            .Select(s => (IReportWriter)new StdinReportWriter(s.Provider, Environment.ProcessPath!, Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet" ? [typeof(Program).Assembly.Location, "--report-host", s.Provider, model] : ["--report-host", s.Provider, model])).ToArray();
     static IEnumerable<string> Directories()
     {
         var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -17,54 +18,55 @@ internal static class ReportCli
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"npm"),"/opt/homebrew/bin","/usr/local/bin"]);
         return folders.Where(Path.IsPathFullyQualified).Distinct();
     }
-    static string? Find(string name) => Directories().SelectMany(dir => (OperatingSystem.IsWindows() ? new[] { ".exe", ".cmd" } : new[] { "" })
+    internal static string? Find(string name) => Directories().SelectMany(dir => (OperatingSystem.IsWindows() ? new[] { ".exe", ".cmd" } : new[] { "" })
         .Select(ext => Path.Combine(dir, name + ext))).FirstOrDefault(File.Exists);
+    static async Task<(int Exit, string Output)> Inspect(string path, string directory, IEnumerable<string> args, CancellationToken token)
+    {
+        var options = ReportCommand.Start(path, args); options.WorkingDirectory = directory;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        using var process = Process.Start(options) ?? throw new IOException();
+        try
+        {
+            process.StandardInput.Close();
+            var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
+            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
+            await Task.WhenAll(output, errors, process.WaitForExitAsync(deadline.Token));
+            return (process.ExitCode, await output);
+        }
+        finally { if (!process.HasExited) process.Kill(true); }
+    }
     public static async Task<CliState[]> Probe(CancellationToken token)
     {
-        var results = new List<CliState>();
-        foreach (var name in new[] { "claude", "codex" })
+        var dir = Directory.CreateTempSubdirectory("agent-provider-");
+        try
         {
-            var path = Find(name);
-            bool signed = false;
-            if (path != null)
+            var result = new List<CliState>();
+            foreach (var name in new[] { "claude", "codex" })
             {
-                try
-                {
-                    var cmd = new ProcessStartInfo(path)
+                var path = Find(name); bool signed = false; string issue = "";
+                if (path != null) try
                     {
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        WorkingDirectory = Path.GetTempPath()
-                    };
-                    string[] args = name == "claude" ? ["auth", "status", "--json"] : ["login", "status"];
-                    if (path.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (path.IndexOfAny(['%', '!', '"', '&', '|', '<', '>', '^', '\r', '\n']) >= 0) throw new InvalidDataException();
-                        cmd.FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-                        cmd.Arguments = "/d /v:off /s /c \"\"" + path + "\" " + string.Join(" ", args) + "\"";
-                    }
-                    else foreach (var a in args) cmd.ArgumentList.Add(a);
-                    using var process = Process.Start(cmd) ?? throw new IOException();
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(6));
-                    try
-                    {
-                        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-                        var error = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-                        await process.WaitForExitAsync(timeout.Token); await error;
-                        if (process.ExitCode == 0)
+                        var auth = await Inspect(path, dir.FullName, name == "claude" ? ["auth", "status", "--json"] : ["login", "status"], token);
+                        if (auth.Exit == 0 && name == "claude")
                         {
-                            if (name == "claude") { using var json = JsonDocument.Parse(await output); signed = json.RootElement.GetProperty("loggedIn").GetBoolean(); }
-                            else signed = true;
+                            using var status = JsonDocument.Parse(auth.Output); signed = status.RootElement.GetProperty("loggedIn").GetBoolean();
+                        }
+                        else signed = auth.Exit == 0;
+                        var supported = await Inspect(path, dir.FullName, ReportCommand.Arguments(name, "").Append("--help"), token);
+                        if (supported.Exit != 0) issue = "必要な起動オプションに対応していません。";
+                        if (name == "codex" && issue == "")
+                        {
+                            var features = await Inspect(path, dir.FullName, ["features", "list"], token);
+                            var names = features.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()).ToHashSet();
+                            if (features.Exit != 0 || ReportCommand.Disabled.Any(f => !names.Contains(f))) issue = "必要な --disable オプションに対応していません。";
                         }
                     }
-                    finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or OperationCanceledException or JsonException or KeyNotFoundException or System.ComponentModel.Win32Exception) { }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { issue = "起動確認がタイムアウトしました。"; }
+                    catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or System.ComponentModel.Win32Exception) { issue = "CLI の起動と設定を確認してください。"; }
+                result.Add(new(name, path != null, signed, issue));
             }
-            results.Add(new(name, path != null, signed, name == "claude" ? "管理対象フックの停止を確認できません" : "すべてのツールの停止を確認できません"));
+            return result.ToArray();
         }
-        return results.ToArray();
+        finally { dir.Delete(true); }
     }
 }

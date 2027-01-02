@@ -8,11 +8,15 @@ public interface IReportWriter
     string Provider { get; }
     Task<string> Write(string prompt, int maxOutput, CancellationToken token);
 }
+public sealed class ReportError(string code) : IOException("Report provider could not complete the job")
+{
+    public string Code { get; } = code;
+}
 
-// Only providers whose installed version has a verified tool-free, hook-free mode
-// may reach the claim endpoint. A discovered CLI alone does not qualify.
+// The device advertises providers in the owner's preference order.
 public sealed class ReportGeneration(DeviceProfile profile, IReadOnlyList<IReportWriter> writers)
 {
+    public string? LastError { get; private set; }
     public async Task Poll(CancellationToken stop)
     {
         if (profile.Get("generation") != "on" || writers.Count == 0) return;
@@ -50,6 +54,7 @@ public sealed class ReportGeneration(DeviceProfile profile, IReadOnlyList<IRepor
             result = new { protocolVersion = 2, deviceId, lease, text };
         }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested) { result = new { protocolVersion = 2, deviceId, lease, error = "timeout" }; }
+        catch (ReportError e) { LastError = e.Code; result = new { protocolVersion = 2, deviceId, lease, error = e.Code }; }
         catch (Exception e) when (e is not OperationCanceledException) { result = new { protocolVersion = 2, deviceId, lease, error = "failed" }; }
         finally { await limit.CancelAsync(); await pulse; }
         if (lost) return;

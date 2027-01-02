@@ -26,6 +26,7 @@ internal static partial class Program
 
     public static async Task Main(string[] args)
     {
+        if (args is ["--setup-image", var output, var state, var theme]) { await SetupChecks(output, state, theme == "dark"); return; }
         if (args is ["--wait-descendant", var channel])
         {
             using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", channel, System.IO.Pipes.PipeDirection.Out);
@@ -46,9 +47,15 @@ internal static partial class Program
             Console.InputEncoding = new System.Text.UTF8Encoding(false);
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             var text = await Console.In.ReadToEndAsync();
-            if (!text.Contains("架空の作業") || Directory.GetFileSystemEntries(Environment.CurrentDirectory).Length != 0)
+            if (text.Length != 300000 || !text.EndsWith('終') || !text.StartsWith("架空の作業") || Directory.GetFileSystemEntries(Environment.CurrentDirectory).Length != 0)
                 throw new InvalidDataException();
             Console.Write("検証用の下書き"); return;
+        }
+        if (args is ["--check-providers"])
+        {
+            foreach (var provider in await ReportCli.Probe(default))
+                Console.WriteLine($"{provider.Provider}: installed={provider.Installed}, signedIn={provider.SignedIn}, check={provider.Limitation}");
+            return;
         }
         if (args is ["--read-only-trial"]) { ReadOnlyTrial(); return; }
         if (args is ["--published-v2", var exe]) { await PublishedCheck(exe); return; }
@@ -82,6 +89,8 @@ internal static partial class Program
         if (args is ["--native-file-identity", var rid]) CheckNativeFileIdentity(rid);
         else if (args.Length != 0) throw new ArgumentException("Unknown DesktopChecks arguments.");
         await ActivityChecks();
+        await ProtocolExamples();
+        OutputChecks();
         await WorkspaceChecks();
         await MaterialChecks();
         var runtime = Environment.ProcessPath!;
@@ -115,7 +124,8 @@ internal static partial class Program
             }
             await ReviewChecksAsync();
             var settingsRoot = Directory.CreateTempSubdirectory("agent-settings-");
-            try {
+            try
+            {
                 var settings = new DeviceWindow(settingsRoot.FullName, new FakePlatform()) { Width = 340 };
                 settings.Show();
                 var fields = settings.GetVisualDescendants().OfType<TextBox>().ToArray();
@@ -123,7 +133,8 @@ internal static partial class Program
                 Check(fields[1].IsFocused && fields.All(f => f.Bounds.Width <= 340), "Narrow registration form and keyboard order");
                 Press(settings, PhysicalKey.Escape); Check(!settings.IsVisible, "Escape hides the v2 settings");
                 await settings.Finish();
-            } finally { settingsRoot.Delete(true); }
+            }
+            finally { settingsRoot.Delete(true); }
             await RegistrationsAndRetry(f, hub);
             await KeyboardAndExit(f, hub);
             return true;

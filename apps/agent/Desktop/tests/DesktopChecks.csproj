@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../../../../packages/protocol/examples/v2/*.json" Link="protocol/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Agent.Desktop.csproj" />
     <PackageReference Include="Avalonia.Headless" Version="11.3.24" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
