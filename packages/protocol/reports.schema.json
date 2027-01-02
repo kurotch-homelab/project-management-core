@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Version": {"type": "integer", "const": 2},
+    "Identifier": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]+$"},
+    "Digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "Lease": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"},
+    "Provider": {"type": "string", "enum": ["claude", "codex"]},
+    "Material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["materialId", "workspace", "at", "kind", "session", "text"],
+      "properties": {
+        "materialId": {"$ref": "#/$defs/Digest"},
+        "workspace": {
+          "type": "string", "minLength": 1, "maxLength": 200,
+          "pattern": "^(?!\\s)[^\\u0000-\\u001f\\u007f-\\u009f]*(?<!\\s)$"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
+        },
+        "kind": {"type": "string", "enum": ["request", "reply", "commit"]},
+        "session": {"$ref": "#/$defs/Digest"},
+        "text": {"type": "string", "minLength": 1, "maxLength": 4000, "pattern": "\\S"}
+      }
+    },
+    "MaterialBatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "items"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "#/$defs/Identifier"},
+        "items": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/$defs/Material"}}
+      }
+    },
+    "MaterialReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "accepted"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "#/$defs/Identifier"},
+        "accepted": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": {"$ref": "#/$defs/Digest"}}
+      }
+    },
+    "Claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "providers"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "#/$defs/Identifier"},
+        "providers": {"type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/Provider"}}
+      }
+    },
+    "Job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "jobId", "lease", "provider", "prompt", "maxOutputChars"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "jobId": {"type": "string", "format": "uuid"},
+        "lease": {"$ref": "#/$defs/Lease"},
+        "provider": {"$ref": "#/$defs/Provider"},
+        "prompt": {"type": "string", "minLength": 1, "maxLength": 400000},
+        "maxOutputChars": {"type": "integer", "minimum": 1, "maximum": 100000}
+      }
+    },
+    "Heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "lease"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "#/$defs/Identifier"},
+        "lease": {"$ref": "#/$defs/Lease"}
+      }
+    },
+    "GeneratedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "lease", "text"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "#/$defs/Identifier"},
+        "lease": {"$ref": "#/$defs/Lease"},
+        "text": {"type": "string", "maxLength": 100000}
+      }
+    },
+    "GenerationFailure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "deviceId", "lease", "error"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/Version"},
+        "deviceId": {"$ref": "#/$defs/Identifier"},
+        "lease": {"$ref": "#/$defs/Lease"},
+        "error": {"type": "string", "enum": ["notInstalled", "notSignedIn", "limitReached", "timeout", "failed"]}
+      }
+    },
+    "Result": {"oneOf": [{"$ref": "#/$defs/GeneratedText"}, {"$ref": "#/$defs/GenerationFailure"}]},
+    "InvalidRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {"protocolVersion": {"$ref": "#/$defs/Version"}, "code": {"type": "string", "const": "invalidRequest"}}
+    },
+    "CredentialExpired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {"protocolVersion": {"$ref": "#/$defs/Version"}, "code": {"type": "string", "const": "credentialExpired"}, "reason": {"type": "string", "enum": ["expired", "revoked"]}}
+    },
+    "LeaseExpired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {"protocolVersion": {"$ref": "#/$defs/Version"}, "code": {"type": "string", "const": "leaseExpired"}}
+    },
+    "UnsupportedVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "code"],
+      "properties": {"protocolVersion": {"$ref": "#/$defs/Version"}, "code": {"type": "string", "const": "unsupportedVersion"}}
+    }
+  }
+}

@@ -9,6 +9,10 @@
       "types": "./src/index.ts",
       "default": "./dist/src/index.js"
     },
+    "./database": {
+      "types": "./database/index.ts",
+      "default": "./dist/database/index.js"
+    },
     "./mail": {
       "types": "./mail/index.ts",
       "default": "./dist/mail/index.js"
@@ -37,6 +41,10 @@
       "types": "./summary/demo.ts",
       "default": "./dist/summary/demo.js"
     },
+    "./reports/fields": {
+      "types": "./reports/fields.ts",
+      "default": "./dist/reports/fields.js"
+    },
     "./extensions/host": {
       "types": "./extensions/host.ts",
       "default": "./dist/extensions/host.js"
@@ -54,6 +62,9 @@
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@hono/node-server": "2.1.13"
+    "@hono/node-server": "2.1.13",
+    "mdast-util-from-markdown": "2.0.2",
+    "micromark": "4.0.3",
+    "micromark-extension-gfm": "3.0.0"
   }
 }

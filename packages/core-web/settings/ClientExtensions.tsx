@@ -14,7 +14,8 @@ import Table from "@cloudscape-design/components/table";
 import Toggle from "@cloudscape-design/components/toggle";
 import { labels } from "../projects/names";
 import { useSite } from "../shell/context";
-import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
+import { Steady } from "../shell/Steady";
+import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { useExtensionDirectory, type ExtensionView } from "../src/useExtensionDirectory";
 
 type Item = ExtensionView["extensions"][number];
@@ -93,7 +94,8 @@ export function ClientExtensions() {
   return <section ref={section}><ContentLayout header={<Header variant="h1" description="取引先ごとに、導入済みの機能を切り替えます。"
     actions={<Button iconName="refresh" disabled={busy} onClick={() => void load()}>再読み込み</Button>}>クライアント別の拡張機能</Header>}>
     <SpaceBetween size="l">
-      {message && <Alert type={view ? "info" : "warning"} action={!view && <ConnectionsLink>接続を確認</ConnectionsLink>}>{message}</Alert>}
+      <Notice>{view && message && <Alert type="info">{message}</Alert>}</Notice>
+      {!view && message && <Alert type="warning" action={<ConnectionsLink>接続を確認</ConnectionsLink>}>{message}</Alert>}
       {busy && <Container><Loading>拡張機能を確認中</Loading></Container>}
       {signedOut && <Container><SignedOut>拡張機能を表示するには、本人確認のためログインしてください。</SignedOut></Container>}
       {view && !view.clients.length && <Container><EmptyState title="設定できる拡張機能はありません。">
@@ -107,7 +109,7 @@ export function ClientExtensions() {
             onChange={({ detail }) => { focus.current = "client"; select(detail.selectedOption.value!); }} />
         </FormField></div>
       </Container>
-      {view!.extensions.map(item => <Container key={item.id}><div data-control={"extension-" + item.id}><SpaceBetween size="m">
+      <Steady id={"extensions-" + client.id}><SpaceBetween size="l">{view!.extensions.map(item => <Container key={item.id}><div data-control={"extension-" + item.id}><SpaceBetween size="m">
         <Toggle checked={item.enabled} onChange={() => void act(item)}>{item.name}</Toggle>
         {item.screenGrantsUnavailable && <Alert type="warning">
           {item.name}の利用許可を確認できません。無効化するか、再読み込みしてください。
@@ -115,7 +117,7 @@ export function ClientExtensions() {
         <MonthScreens item={item} open={month => void act(item, month)} />
         {detail?.view === view && detail?.id === item.id && <Box><span role="status">{detail.text}</span></Box>}
         {item.enabled && item.reports && drafts && <Button href={drafts}>報告書の下書きを開く</Button>}
-      </SpaceBetween></div></Container>)}
+      </SpaceBetween></div></Container>)}</SpaceBetween></Steady>
       {view!.history.length > 0 && <ExpandableSection variant="container" headerText="利用履歴" headingTagOverride="h2"
         headerCounter={`（${view!.history.length}）`} expanded={historyOpen} onChange={({ detail }) => setHistoryOpen(detail.expanded)}>
         <Table variant="embedded" items={view!.history} trackBy="id" wrapLines

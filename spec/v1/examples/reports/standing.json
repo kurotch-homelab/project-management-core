@@ -1,0 +1,18 @@
+{
+  "routing": "current",
+  "time": "changed",
+  "deleted": 2,
+  "registered": {
+    "hours": [
+      {
+        "projectId": "web",
+        "date": "2025-12-01",
+        "seconds": 5400
+      }
+    ],
+    "entries": [
+      "entry-1",
+      "entry-2"
+    ]
+  }
+}

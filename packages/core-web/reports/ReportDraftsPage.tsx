@@ -1,16 +1,20 @@
 import Alert from "@cloudscape-design/components/alert";
+import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
+import Link from "@cloudscape-design/components/link";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { labels } from "../projects/names";
 import { useSite } from "../shell/context";
-import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
+import { Steady } from "../shell/Steady";
+import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { useExtensionDirectory, type ExtensionView } from "../src/useExtensionDirectory";
 import { ReportDrafts } from "./ReportDrafts";
+import { RefusedReports } from "./RefusedReports";
 import { useReportEdits } from "./useReportEdits";
 
 type Item = ExtensionView["extensions"][number];
@@ -19,12 +23,12 @@ export function ReportDraftsPage() {
   const edits = useReportEdits();
   const { view, message, busy, signedOut, load, select } = useExtensionDirectory({
     failure: "報告書の設定を取得できません。",
-    onLost: () => edits.clear(),
+    onLost: () => edits.refuseAll(),
     onRead({ extensions, stamp }) {
       for (const [extensionId, draft] of edits.entries()) {
         const item = extensions.find(item => item.id === extensionId);
         if (stamp !== draft.stamp || !item?.enabled || item.version !== draft.version ||
-            (!item.reportGrantsUnavailable && !item.reportMonths?.includes(draft.period.slice(0, 7)))) edits.delete(extensionId);
+            (!item.reportGrantsUnavailable && !item.reportMonths?.includes(draft.period.slice(0, 7)))) edits.refuse(extensionId);
       }
     },
   });
@@ -33,6 +37,7 @@ export function ReportDraftsPage() {
   const clientId = view?.clientId;
   const client = clientId ? names.get(clientId) : undefined;
   const providers = view?.extensions.filter(item => item.reports) ?? [];
+  const devices = site.href("devices");
   const settings = clientId ? site.href("extensions", { client: clientId }) : null;
 
   function content(item: Item) {
@@ -51,7 +56,9 @@ export function ReportDraftsPage() {
   return <ContentLayout header={<Header variant="h1" description="取引先と期間を選び、日報・月報の下書きを作成、修正、承認、出力します。"
     actions={<Button iconName="refresh" disabled={busy} onClick={() => void load()}>再読み込み</Button>}>報告書の下書き</Header>}>
     <SpaceBetween size="l">
-      {message && <Alert type={view ? "info" : "warning"} action={!view && <ConnectionsLink>接続を確認</ConnectionsLink>}>{message}</Alert>}
+      <Notice>{view && message && <Alert type="info">{message}</Alert>}</Notice>
+      {!view && message && <Alert type="warning" action={<ConnectionsLink>接続を確認</ConnectionsLink>}>{message}</Alert>}
+      <RefusedReports edits={edits} />
       {busy && <Container><Loading>報告書の設定を確認中</Loading></Container>}
       {signedOut && <Container><SignedOut>報告書を表示するには、本人確認のためログインしてください。</SignedOut></Container>}
       {view && !client && <Container><EmptyState title="報告書を作成できる取引先がありません。">
@@ -67,7 +74,9 @@ export function ReportDraftsPage() {
             filteringType={view!.clients.length > 10 ? "auto" : "none"} filteringAriaLabel="取引先を検索"
             onChange={({ detail }) => edits.giveUp(null, () => select(detail.selectedOption.value!))} />
         </FormField></Container>
-        {providers.map(item => <Container key={item.id} header={<Header variant="h2">{item.name}</Header>}>{content(item)}</Container>)}
+        {/* No heading follows the last one, so it may have any length. */}
+        {providers.map((item, index) => <Container key={item.id} header={<Header variant="h2">{item.name}</Header>}>{index < providers.length - 1 ? <Steady id={`reports-${clientId}-${item.id}`}>{content(item)}</Steady> : content(item)}</Container>)}
+        {devices && <Box>端末から届いた素材は、<Link href={devices}>「端末」の作業場所</Link>で件数を確かめ、いつでも消せます。</Box>}
       </SpaceBetween>}
     </SpaceBetween>
   </ContentLayout>;

@@ -28,7 +28,11 @@ export function forecastGuidance(client: ClientWork) {
   if (client.forecast.status === "unavailable") {
     return "予測に使う実績を取得できません。接続設定を確認して再試行してください。";
   }
-  if (client.forecast.status !== "preparing") return null;
+  if (client.forecast.status !== "preparing") {
+    if (client.forecast.status === "pastMonth") return null;
+    const days = client.projectForecasts?.flatMap(row => row.historyDays ?? []) ?? [];
+    return days.length ? `履歴がまだ${Math.min(...days)}日分の案件があります。見込みは実際より少ないことがあります。` : null;
+  }
   if (client.forecast.reason === "membershipHistory") {
     return "履歴のある案件で、現在または今後の所属に使える実績がありません。「案件の所属」で取引先と適用日を確認してください。";
   }

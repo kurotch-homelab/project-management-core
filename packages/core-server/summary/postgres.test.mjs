@@ -10,7 +10,7 @@ import { ownerHttp } from "../test/owner-http.mjs";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
-import { Pool } from "pg";
+import { createPool } from "../database/index.ts";
 
 async function server(t, { args = [], projects = false, startupLines = [] } = {}) {
   const trace = "./packages/extension-api/test/trace-registration.mjs";
@@ -189,7 +189,7 @@ test("the ordinary owner routes save contracts under the selected membership in 
   assert.deepEqual(await saved.json(), { ...input, version: 1 });
   const url = origin + "/v1/monthly-contracts?month=2025-12";
   // Exercise device credentials against the same live owner routes, membership, and saved contract.
-  const db = new Pool({ connectionString: database.href });
+  const db = createPool({ connectionString: database.href });
   t.after(() => db.end());
   const token = randomBytes(32).toString("base64url");
   const deviceId = "owner-route-check";

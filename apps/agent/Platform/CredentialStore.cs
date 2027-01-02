@@ -6,11 +6,13 @@ using ProjectManagement.Agent.Contracts;
 namespace ProjectManagement.Agent.Platform;
 
 // Generic credentials scoped to this application and the current OS user.
-public abstract class CredentialStore : IDeviceCredentialStore
+public abstract class CredentialStore(string service) : IDeviceCredentialStore
 {
-    protected const string Service = "ProjectManagement.Agent";
-    public static CredentialStore Create() => OperatingSystem.IsWindows() ? new WindowsStore() :
-        OperatingSystem.IsMacOS() ? new MacStore() : throw new PlatformNotSupportedException();
+    protected string Service { get; } = service;
+    public abstract void DeleteAll();
+    public static CredentialStore Create() => Create(AgentStorage.Service);
+    internal static CredentialStore Create(string service) => OperatingSystem.IsWindows() ? new WindowsStore(service) :
+        OperatingSystem.IsMacOS() ? new MacStore(service) : throw new PlatformNotSupportedException();
 
     protected abstract byte[]? Read(string account);
     protected abstract void Write(string account, byte[] data);
@@ -43,7 +45,7 @@ public abstract class CredentialStore : IDeviceCredentialStore
 
     protected static IOException Unavailable() => new("OS credential storage is unavailable.");
 
-    private sealed class WindowsStore : CredentialStore
+    private sealed class WindowsStore(string name) : CredentialStore(name)
     {
         private const int NotFound = 1168;
         private const int Generic = 1;
@@ -70,6 +72,27 @@ public abstract class CredentialStore : IDeviceCredentialStore
         [DllImport("Advapi32")]
         private static extern void CredFree(IntPtr pointer);
 
+        [DllImport("Advapi32", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CredEnumerateW(string filter, int flags, out int count, out IntPtr credentials);
+
+        public override void DeleteAll()
+        {
+            if (!CredEnumerateW(Service + "/*", 0, out int count, out var list))
+            {
+                if (Marshal.GetLastPInvokeError() == NotFound) return;
+                throw Unavailable();
+            }
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var record = Marshal.PtrToStructure<Credential>(Marshal.ReadIntPtr(list, i * IntPtr.Size));
+                    if (record.Type == Generic && record.Target.StartsWith(Service + "/", StringComparison.OrdinalIgnoreCase))
+                        Delete(record.Target[(Service.Length + 1)..]);
+                }
+            }
+            finally { CredFree(list); }
+        }
         protected override byte[]? Read(string account)
         {
             if (!CredReadW(Service + "/" + account, Generic, 0, out var ptr))
@@ -101,7 +124,7 @@ public abstract class CredentialStore : IDeviceCredentialStore
         }
     }
 
-    private sealed class MacStore : CredentialStore
+    private sealed class MacStore(string name) : CredentialStore(name)
     {
         private const string Security = "/System/Library/Frameworks/Security.framework/Security";
         private const int NotFound = -25300;
@@ -121,9 +144,40 @@ public abstract class CredentialStore : IDeviceCredentialStore
         [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
         private static extern void CFRelease(IntPtr item);
 
-        private static readonly byte[] ServiceBytes = Encoding.UTF8.GetBytes(Service);
+        private byte[] ServiceBytes { get; } = Encoding.UTF8.GetBytes(name);
 
-        private static int Find(byte[] account, out int length, out IntPtr data, out IntPtr item) =>
+        [StructLayout(LayoutKind.Sequential)]
+        struct Attribute { public uint Tag, Length; public nint Data; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct AttributeList { public uint Count; public nint Attributes; }
+        [DllImport(Security)] static extern int SecKeychainSearchCreateFromAttributes(nint chain, uint kind, ref AttributeList attributes, out nint search);
+        [DllImport(Security)] static extern int SecKeychainSearchCopyNext(nint search, out nint item);
+
+        public override void DeleteAll()
+        {
+            var bytes = GCHandle.Alloc(ServiceBytes, GCHandleType.Pinned);
+            var attr = Marshal.AllocHGlobal(Marshal.SizeOf<Attribute>());
+            try
+            {
+                // Four-character Security.framework codes 'svce' and 'genp'.
+                Marshal.StructureToPtr(new Attribute { Tag = 0x73766365, Length = (uint)ServiceBytes.Length, Data = bytes.AddrOfPinnedObject() }, attr, false);
+                var list = new AttributeList { Count = 1, Attributes = attr };
+                if (SecKeychainSearchCreateFromAttributes(0, 0x67656e70, ref list, out var search) != 0) throw Unavailable();
+                try
+                {
+                    int status;
+                    while ((status = SecKeychainSearchCopyNext(search, out var item)) == 0)
+                    {
+                        try { if (SecKeychainItemDelete(item) != 0) throw Unavailable(); }
+                        finally { CFRelease(item); }
+                    }
+                    if (status != NotFound) throw Unavailable();
+                }
+                finally { CFRelease(search); }
+            }
+            finally { Marshal.FreeHGlobal(attr); bytes.Free(); }
+        }
+        private int Find(byte[] account, out int length, out IntPtr data, out IntPtr item) =>
             SecKeychainFindGenericPassword(IntPtr.Zero, ServiceBytes.Length, ServiceBytes,
                 account.Length, account, out length, out data, out item);
 

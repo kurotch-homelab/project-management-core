@@ -3,6 +3,7 @@ using System.Text.Json;
 using ProjectManagement.Agent.Contracts;
 using ProjectManagement.Agent.Sync;
 
+if (args is [ProjectManagement.Agent.Sync.OwnedProcess.HostArgument]) { Environment.ExitCode = await ProjectManagement.Agent.Sync.OwnedProcess.Serve(); return; }
 await InterruptedReplay();
 await CollectionAndStop();
 await FailedQueueWrite();

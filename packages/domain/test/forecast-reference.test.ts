@@ -14,6 +14,7 @@ test("weekday forecasts match a daily ledger over 4000 reproducible calendars", 
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return Math.floor(state / 2 ** 32 * size);
   };
+  let shortHistories = 0;
   for (let trial = 0; trial < 4000; trial++) {
     const today = 1 + draw(31);
     const coverage = draw(24);
@@ -69,7 +70,17 @@ test("weekday forecasts match a daily ledger over 4000 reproducible calendars", 
         numerator += Math.max(0, matching.reduce((sum, e) => sum + e.seconds, 0) -
           divisor * booked.reduce((sum, e) => sum + e.seconds, 0));
       }
-      return { client, id, actual, unknown, reason, numerator: unknown ? 0 : numerator };
+      // Walk the window day by day: whose was the project, and had unassigned work been seen by then?
+      let history = 0, seen = false;
+      for (let day = first; day < today; day++) {
+        const holder = periods.find(p => p.project === project && p.first <= day && day < p.last)?.client ?? null;
+        seen ||= samples.some(e => e.day === day && e.project === project && e.client === null && e.seconds > 0);
+        if (holder === client || (holder === null && seen && eligible.some(p => day < p.first && p.first <= today && today < p.last))) history++;
+      }
+      const ahead = Array.from({ length: 32 - today }, (_, i) => today + i).some(day => !absent.has(day) && eligible.some(p => p.first <= day && day < p.last));
+      const short = project !== null && ahead && !unknown && history < today - first ? history : undefined;
+      if (short !== undefined) shortHistories++;
+      return { client, id, actual, unknown, reason, short, numerator: unknown ? 0 : numerator };
     });
     const denominator = divisor || 1;
     const rounded = Math.round(expected.reduce((sum, row) => sum + row.numerator, 0) / denominator);
@@ -80,11 +91,11 @@ test("weekday forecasts match a daily ledger over 4000 reproducible calendars", 
       row.actual + Math.floor(row.numerator / denominator) + Number(winners.has(row.id)) }));
     const actual = forecastMonth(input);
     assert.deepEqual(actual.projects.map(p => [key(p.clientId, p.projectId), p.actualSeconds, p.forecast.seconds,
-      p.forecast.status === "preparing" ? p.forecast.reason : undefined]),
-      predictions.map(p => [p.id, p.actual, p.seconds, p.reason]), "project ledger, case " + trial);
+      p.forecast.status === "preparing" ? p.forecast.reason : undefined, p.historyDays]),
+      predictions.map(p => [p.id, p.actual, p.seconds, p.reason, p.short]), "project ledger, case " + trial);
     const sum = (rows: typeof predictions) => rows.some(p => p.unknown) ? null : rows.reduce((n, p) => n + p.seconds!, 0);
     assert.deepEqual(actual.clients.map(c => [c.clientId, c.forecast.seconds]),
       [...new Set(predictions.map(p => p.client))].map(c => [c, sum(predictions.filter(p => p.client === c))]));
     assert.equal(actual.forecast.seconds, sum(predictions), "month ledger, case " + trial);
-  }
+  }  assert.ok(shortHistories > 500, String(shortHistories));
 });

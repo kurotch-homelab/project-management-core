@@ -27,6 +27,9 @@ test("filtering keeps undetermined clients visible alongside confirmed adjustmen
   assert.match(forecastGuidance(preparing)!, /対象の月になり/);
   assert.match(forecastGuidance(unavailable)!, /接続設定を確認して再試行/);
   assert.equal(forecastGuidance(below), null);
+  const project = { projectId: "dev", status: "available" as const, seconds: 1 };
+  assert.equal(forecastGuidance({ ...below, projectForecasts: [project] }), null);
+  assert.match(forecastGuidance({ ...below, projectForecasts: [project, { ...project, historyDays: 3 }, { ...project, historyDays: 9 }] })!, /履歴がまだ3日分/);
   assert.deepEqual(adjustmentFilter([below, unavailable]), { visible: [below, unavailable], adjustments: 1, undetermined: 1 });
   assert.deepEqual(adjustmentFilter([preparing, above]), { visible: [preparing, above], adjustments: 1, undetermined: 1 });
   assert.deepEqual(adjustmentFilter([preparing, unavailable]), { visible: [preparing, unavailable], adjustments: 0, undetermined: 2 });

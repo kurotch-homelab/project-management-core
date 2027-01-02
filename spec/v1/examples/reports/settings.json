@@ -1,0 +1,20 @@
+{
+  "automatic": {
+    "enabled": true,
+    "version": 0
+  },
+  "provider": {
+    "preferred": "claude",
+    "version": 0
+  },
+  "devices": [
+    {
+      "number": 1,
+      "name": "机のPC",
+      "providers": [
+        "claude"
+      ],
+      "active": true
+    }
+  ]
+}

@@ -54,6 +54,13 @@
                     "type": "string"
                   }
                 }
+              },
+              "generation": {
+                "$ref": "./report-generation.schema.json#/$defs/Generation"
+              },
+              "moved": {
+                "const": true,
+                "description": "作成後に、元の素材か案件が別の取引先へ移った"
               }
             }
           },
@@ -79,6 +86,39 @@
               },
               "original": {
                 "type": "null"
+              },
+              "generation": {
+                "$ref": "./report-generation.schema.json#/$defs/Generation"
+              },
+              "halted": {
+                "type": "string",
+                "minLength": 1,
+                "description": "拡張機能の誤りで止まっている理由。拡張機能の版が変わると、サーバーが自動で再開する。同じ期間の新しい依頼を受け付けると failed になる"
+              },
+              "retry": {
+                "type": "object",
+                "description": "まだ作れず、順番を待っている。at を過ぎるとサーバーが自動で再開する",
+                "additionalProperties": false,
+                "required": [
+                  "reason",
+                  "at"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "sourceUnavailable、connectionChanged、extensionReadFailed、extensionFailed、serverUnavailable など"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "箇条書きが失敗した理由"
               }
             }
           }

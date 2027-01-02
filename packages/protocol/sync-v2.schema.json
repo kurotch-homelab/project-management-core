@@ -130,7 +130,8 @@
       "required": ["protocolVersion", "code"],
       "properties": {
         "protocolVersion": {"$ref": "#/$defs/Version"},
-        "code": {"type": "string", "const": "credentialExpired"}
+        "code": {"type": "string", "const": "credentialExpired"},
+        "reason": {"type": "string", "enum": ["expired", "revoked"]}
       }
     },
     "EventConflict": {

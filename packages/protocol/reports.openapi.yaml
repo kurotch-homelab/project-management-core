@@ -1,0 +1,183 @@
+openapi: 3.1.0
+info:
+  title: 報告書の素材と文章の生成
+  version: 2.0.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+paths:
+  /v1/device-materials:
+    post:
+      operationId: sendDeviceMaterials
+      summary: 報告書の素材を本人の範囲に1回だけ保存する（本文は512 KiBまで）
+      security:
+        - deviceCredential: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './reports.schema.json#/$defs/MaterialBatch'
+      responses:
+        '200':
+          description: 受領した素材のID。保存済みの同じIDも含む
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/MaterialReceipt'
+        '400':
+          description: 形式の不正。本文が上限を超えた場合も含む
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/InvalidRequest'
+        '401':
+          description: 端末の資格情報が無効または失効
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/CredentialExpired'
+        '422':
+          description: 指定の通信版に未対応
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/UnsupportedVersion'
+        '503':
+          description: 一時的に保存または確認できない。同じ要求を後で再送する
+  /v1/device-generation/claim:
+    post:
+      operationId: claimGeneration
+      summary: この端末で作る文章の仕事を1件受け取る
+      security:
+        - deviceCredential: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './reports.schema.json#/$defs/Claim'
+      responses:
+        '200':
+          description: 3分のリースが付いた仕事
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/Job'
+        '204':
+          description: 仕事なし
+        '400':
+          description: 形式の不正。本文が上限を超えた場合も含む
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/InvalidRequest'
+        '401':
+          description: 端末の資格情報が無効または失効
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/CredentialExpired'
+        '422':
+          description: 指定の通信版に未対応
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/UnsupportedVersion'
+        '503':
+          description: 一時的に保存または確認できない。同じ要求を後で再送する
+  /v1/device-generation/{jobId}/heartbeat:
+    post:
+      operationId: extendGeneration
+      summary: リースを現在から3分に延長する
+      security:
+        - deviceCredential: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './reports.schema.json#/$defs/Heartbeat'
+      responses:
+        '204':
+          description: 延長した
+        '400':
+          description: 形式の不正。本文が上限を超えた場合も含む
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/InvalidRequest'
+        '401':
+          description: 端末の資格情報が無効または失効
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/CredentialExpired'
+        '409':
+          description: リースの失効、仕事の取り消し、別の結果を受領済み。端末は処理を止める
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/LeaseExpired'
+        '422':
+          description: 指定の通信版に未対応
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/UnsupportedVersion'
+        '503':
+          description: 一時的に保存または確認できない。同じ要求を後で再送する
+  /v1/device-generation/{jobId}/result:
+    post:
+      operationId: finishGeneration
+      summary: 作った文章または失敗の理由を返す
+      security:
+        - deviceCredential: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './reports.schema.json#/$defs/Result'
+      responses:
+        '204':
+          description: 受領した。同じ結果の再送も含む
+        '400':
+          description: 形式の不正。本文が上限を超えた場合も含む
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/InvalidRequest'
+        '401':
+          description: 端末の資格情報が無効または失効
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/CredentialExpired'
+        '409':
+          description: リースの失効、仕事の取り消し、別の結果を受領済み。端末は処理を止める
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/LeaseExpired'
+        '422':
+          description: 指定の通信版に未対応
+          content:
+            application/json:
+              schema:
+                $ref: './reports.schema.json#/$defs/UnsupportedVersion'
+        '503':
+          description: 一時的に保存または確認できない。同じ要求を後で再送する
+components:
+  securitySchemes:
+    deviceCredential:
+      type: http
+      scheme: bearer

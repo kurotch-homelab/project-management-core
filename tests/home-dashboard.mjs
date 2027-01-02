@@ -148,7 +148,8 @@ export async function checkDashboard(page, width) {
     assert.ok(await details.getByText(`2025-12 · 実績 ${total}`).isVisible());
     assert.ok(await details.getByRole("cell", { name: `${company}・${project}` }).first().isVisible());
     const bounds = await details.boundingBox();
-    assert.equal(Math.round(bounds.x + bounds.width), width);
+    // The panel reaches the edge of the page. The room of the scrollbar beside it stays, so opening the panel moves nothing.
+    assert.equal(Math.round(bounds.x + bounds.width), await page.locator("#app-header").evaluate(bar => bar.getBoundingClientRect().right));
     if (width === 375) assert.equal(bounds.x, 0);
     else assert.ok(bounds.x > 0);
     await backTo(page, details, row);

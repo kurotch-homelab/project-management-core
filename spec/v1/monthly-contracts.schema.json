@@ -82,7 +82,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": ["projectId", "status", "seconds"],
-                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"const": "available"}, "seconds": {"$ref": "./common.schema.json#/$defs/Seconds"}}
+                  "properties": {"projectId": {"type": "string", "minLength": 1}, "status": {"const": "available"}, "seconds": {"$ref": "./common.schema.json#/$defs/Seconds"},
+                    "historyDays": {"type": "integer", "minimum": 0, "maximum": 30, "description": "予測に使えた履歴の日数。forecastSample の期間より少ない案件だけに付く。取引先が変わったばかりの案件や始まったばかりの案件で、見込みは実際より少ないことがある。"}}
                 },
                 {
                   "type": "object",

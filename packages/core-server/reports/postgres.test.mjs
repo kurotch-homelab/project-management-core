@@ -1,20 +1,27 @@
+import "./servers.test.mjs";
+import "./queue.test.mjs";
 import "./review-http.test.mjs";
+import "./parts-http.test.mjs";
+import "./fields-http.test.mjs";
 import "./default-source.test.mjs";
+import "./generation.test.mjs";
+import "./standing.test.mjs";
+import "./automatic.test.mjs";
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { createApp } from "@project-management/core-server";
 import { getRequestListener, serve } from "@hono/node-server";
 import { clientId, organization, otherOrganization, ownerFixture } from "../test/owner-fixture.ts";
+import { blocked, hang, reached } from "../test/databases.mjs";
 import { ownerHttp } from "../test/owner-http.mjs";
 import { month, secondClient } from "../test/extension-fixture.mjs";
 import { day, extensionId, other, reportFixture, target, withDeadline } from "../test/report-fixture.mjs";
 
-test("owner HTTP creates scoped, versioned report originals in an empty database", { timeout: 60_000 }, async t => {
+test("owner HTTP creates scoped, versioned report originals in an empty database", { timeout: hang }, async t => {
   const { pool, url, config, reports, inputs, clients, history } = await reportFixture(t);
   const { env, origin, web, upstream } = await ownerFixture(t, [organization, otherOrganization]);
   clients(upstream);
-  const start = () => createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, config);
+  const start = () => createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, config, undefined, undefined, { readLimitMs: hang });
   let app = createApp(env);
   web.on("request", getRequestListener(req => app.fetch(req)));
   const { login, request } = ownerHttp(origin);
@@ -39,12 +46,8 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
     return (await result.json()).jobs;
   };
   const result = async (period, id) => {
-    for (let n = 0; n < 100; n++) {
-      const [job] = await jobs(period, "?id=" + id);
-      if (job?.state !== "pending") return job;
-      await delay(20);
-    }
-    assert.fail("Job stayed pending");
+    const [job] = await reached(() => jobs(period, "?id=" + id), ([job]) => job?.state !== "pending");
+    return job;
   };
   assert.equal((await submit(day)).status, 403);
   assert.equal((await toggle(true, 0, a)).status, 204);
@@ -79,7 +82,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   for (const job of [daily, again]) assert.deepEqual(job.original, { version: job.original.version, included: 1, excluded: 16, body: accepted[0] });
   assert.equal(inputs.length, 3);
   for (const input of inputs) {
-    assert.deepEqual(Object.keys(input).sort(), ["clientId","materials","period"]);
+    assert.deepEqual(Object.keys(input).sort(), ["clientId","materials","period","projects"]);
     assert.equal(input.clientId, clientId);
     assert.deepEqual(input.materials.map(m => m.text), input.period === day ? accepted.slice(0,1) : accepted);
     for (const material of input.materials) assert.deepEqual(Object.keys(material).sort(), ["end","projectId","start","text"]);
@@ -92,30 +95,27 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   const held = crypto.randomUUID();
   const queued = crypto.randomUUID();
   const beforeDisable = inputs.length;
+  let disabled;
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
   const receipt = await withDeadline(submit(day, held), "No response to the report request");
   assert.equal(receipt.status, 202);
-  let disable;
   try {
     await withDeadline(denied.promise, "Report source was not reached");
     // The ordinary HTTP client must receive the complete receipt before generation is released.
     assert.deepEqual(await withDeadline(receipt.json(), "Report receipt did not finish"), { id: held });
     assert.equal((await submit(day, queued)).status, 202);
-    disable = toggle(false, 1, a);
-    // Wait for the writer to request the setting lock before releasing the active job.
-    let waiting = false;
-    for (let i = 0; i < 100 && !waiting; i++) {
-      waiting = (await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%client_extensions%FOR UPDATE%'")).rowCount > 0;
-      if (!waiting) await delay(20);
-    }
-    assert.ok(waiting);
+    // The setting waits for the input that is being read, and goes before the draft is saved.
+    let answered = false;
+    disabled = toggle(false, 1, a).finally(() => { answered = true; });
+    await reached(async () => answered || await blocked(pool));
+    assert.equal(answered, false);
   } finally { release.resolve(); }
-  assert.equal((await disable).status, 204);
+  assert.equal((await withDeadline(disabled, "The setting waited for the report")).status, 204);
   assert.equal((await request(target + "/" + day, "GET", undefined, a)).status, 403);
   assert.equal((await toggle(true, 2, a)).status, 204);
   assert.equal((await submit(day, ids[0], 3)).status, 409);
   reports.read = read;
-  assert.equal((await result(day, queued)).state, "denied");
+  for (const id of [held, queued]) assert.equal((await result(day, id)).state, "denied");
   assert.equal(inputs.length, beforeDisable + 1);
   assert.deepEqual((await result(day, ids[0])).original, daily.original);
 
@@ -144,12 +144,7 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   assert.equal((await request("/v1/extensions/" + secondClient + "/" + extensionId, "PUT", { enabled: true, version: 0 }, b)).status, 204);
   const bId = crypto.randomUUID();
   assert.equal((await request(other + "/" + month, "POST", { id: bId, settingVersion: 1 }, b)).status, 202);
-  let bJob;
-  for (let i = 0; i < 100; i++) {
-    [bJob] = (await (await request(other + "/" + month, "GET", undefined, b)).json()).jobs;
-    if (bJob.state !== "pending") break;
-    await delay(20);
-  }
+  const [bJob] = await reached(async () => (await (await request(other + "/" + month, "GET", undefined, b)).json()).jobs, ([job]) => job.state !== "pending");
   assert.equal(bJob.original.body, "移管後の作業");
   assert.deepEqual(await jobs(month, "?id=" + bId), []);
   assert.equal((await submit(month, ids[0], 3)).status, 409);
@@ -161,26 +156,24 @@ test("owner HTTP creates scoped, versioned report originals in an empty database
   };
   const beforeRevocation = inputs.length;
   assert.equal((await submit(day, revoked, 3)).status, 202);
-  let revokedState;
-  for (let n = 0; n < 100; n++) {
-    revokedState = (await pool.query("SELECT state FROM report_jobs WHERE id=$1", [revoked])).rows[0].state;
-    if (revokedState !== "pending") break;
-    await delay(20);
-  }
+  const revokedState = await reached(async () => (await pool.query("SELECT state FROM report_jobs WHERE id=$1", [revoked])).rows[0].state, state => state !== "pending");
   assert.equal(revokedState, "denied");
   assert.equal(inputs.length, beforeRevocation);
   reports.months = originalGrants;
   const observed = inputs.length;
   const errors = t.mock.method(console, "error", () => {});
   reports.read = () => { throw new Error("架空の素材本文"); };
+  // A source that cannot be read is no failure. The request waits, says so without details, and goes on.
   const failed = crypto.randomUUID();
   assert.equal((await submit(day, failed, 3)).status, 202);
-  assert.deepEqual(await result(day, failed), { id: failed, state: "failed", original: null });
+  const [waits] = await reached(() => jobs(day, "?id=" + failed), ([job]) => job.retry);
+  assert.match(waits.retry.at, /^\d{4}-.*Z$/);
+  assert.deepEqual(waits, { id: failed, state: "pending", original: null, retry: { reason: "extensionReadFailed", at: waits.retry.at } });
   assert.equal(inputs.length, observed);
   assert.equal(errors.mock.callCount(), 0);
   reports.read = read;
   assert.equal((await submit(day, failed, 3)).status, 202);
-  assert.deepEqual(await result(day, failed), { id: failed, state: "failed", original: null });
+  assert.equal((await result(day, failed)).original.version, 3);
   const retry = crypto.randomUUID();
   assert.equal((await submit(day, retry, 3)).status, 202);
   assert.equal((await result(day, retry)).original.version, 4);

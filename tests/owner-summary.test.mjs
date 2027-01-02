@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Pool } from "pg";
+import { createPool } from "@project-management/core-server/database";
 import { chromium } from "playwright-core";
 import { ownerFixture, clientId, projectId, organization, otherOrganization } from "../packages/core-server/test/owner-fixture.ts";
 import { checkMonthRefresh } from "./owner-month-refresh.mjs";
@@ -38,7 +38,7 @@ test("owner signs in, attributes work and edits forecasts against an empty contr
   assert.ok(process.env.PGHOST?.startsWith("/"));
   const database = new URL("postgresql://summary_demo@localhost/summary_demo");
   database.searchParams.set("host", process.env.PGHOST);
-  const pool = new Pool({ connectionString: database.href });
+  const pool = createPool({ connectionString: database.href });
   t.after(() => pool.end());
   for (const table of ["monthly_contracts", "project_history"]) {
     assert.equal((await pool.query("SELECT 1 FROM " + table)).rowCount, 0);

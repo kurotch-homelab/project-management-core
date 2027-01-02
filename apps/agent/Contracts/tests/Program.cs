@@ -39,7 +39,7 @@ await control.ExecuteAsync(AgentCommand.Start, token);
 Menu(control.Snapshot, "同期中", AgentCommand.Stop);
 agent.Disconnect();
 Menu(control.Snapshot, "通信切断・再送待ち", AgentCommand.Retry, AgentCommand.Stop);
-Check(AgentMenu.StatusText(control.Snapshot).Contains("未送信 3 件 / 最終同期 未実施"), "No receipt on disconnect");
+Check(AgentMenu.StatusText(control.Snapshot).Contains("未送信 3 件 / 最終通信 未実施"), "No receipt on disconnect");
 await control.ExecuteAsync(AgentCommand.Stop, token);
 Menu(control.Snapshot, "同期停止中", AgentCommand.Start);
 await control.ExecuteAsync(AgentCommand.Start, token);

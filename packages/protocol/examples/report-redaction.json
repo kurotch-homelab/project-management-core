@@ -1,0 +1,416 @@
+[
+  {
+    "input": "AWS_SECRET_ACCESS_KEY=example-value",
+    "expected": "AWS_SECRET_ACCESS_KEY=[伏せ字]"
+  },
+  {
+    "input": "SECRET_KEY=example-value",
+    "expected": "SECRET_KEY=[伏せ字]"
+  },
+  {
+    "input": "glpat-xxxxxxxxxxxxxxxxxx",
+    "expected": "[伏せ字]"
+  },
+  {
+    "input": "npm_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": "[伏せ字]"
+  },
+  {
+    "input": "sk_live_xxxxxxxxxxxx",
+    "expected": "[伏せ字]"
+  },
+  {
+    "input": "--password example-value",
+    "expected": "--password [伏せ字]"
+  },
+  {
+    "input": "Cookie: example-value",
+    "expected": "Cookie: [伏せ字]"
+  },
+  {
+    "input": "パスワードは example-value",
+    "expected": "パスワードは [伏せ字]"
+  },
+  {
+    "input": "ログは/Users/example/test です",
+    "expected": "ログは作業場所 です"
+  },
+  {
+    "input": "https://example.test/docs のとおりに直す",
+    "expected": "https://example.test/docs のとおりに直す"
+  },
+  {
+    "input": "画面の /settings を開く",
+    "expected": "画面の /settings を開く"
+  },
+  {
+    "input": "A / B の2案",
+    "expected": "A / B の2案"
+  },
+  {
+    "input": "/data/example/report.md",
+    "expected": "/data/example/report.md",
+    "reason": "指定した根以外は経路として残す。"
+  },
+  {
+    "input": "/app/src/main.ts",
+    "expected": "/app/src/main.ts",
+    "reason": "指定した根以外は経路として残す。"
+  },
+  {
+    "input": "/work/example/a/b.txt",
+    "expected": "/work/example/a/b.txt",
+    "reason": "指定した根以外は経路として残す。"
+  },
+  {
+    "input": "/Applications/Example.app/Contents/a",
+    "expected": "作業場所"
+  },
+  {
+    "input": "/Users/example/Example Person/work/file",
+    "expected": "作業場所 Person/work/file",
+    "reason": "引用されていないパスは空白まで。"
+  },
+  {
+    "input": "（/srv2/example/log.txt）",
+    "expected": "（/srv2/example/log.txt）",
+    "reason": "指定した根以外は経路として残す。"
+  },
+  {
+    "input": "cwd:/home/example/report",
+    "expected": "cwd:作業場所"
+  },
+  {
+    "input": "GET /v1/reports/a",
+    "expected": "GET /v1/reports/a"
+  },
+  {
+    "input": "GET /deep/example/file.md",
+    "expected": "GET /deep/example/file.md"
+  },
+  {
+    "input": "/v1/reports/a",
+    "expected": "/v1/reports/a"
+  },
+  {
+    "input": "/settings",
+    "expected": "/settings"
+  },
+  {
+    "input": "/settings/mail を開く",
+    "expected": "/settings/mail を開く"
+  },
+  {
+    "input": "https://example.test/data/example/report.md",
+    "expected": "https://example.test/data/example/report.md"
+  },
+  {
+    "input": "12:30/13:00",
+    "expected": "12:30/13:00"
+  },
+  {
+    "input": "max_tokens: 4096",
+    "expected": "max_tokens: 4096"
+  },
+  {
+    "input": "tokenCount=1200",
+    "expected": "tokenCount=1200"
+  },
+  {
+    "input": "basic end-to-end test",
+    "expected": "basic end-to-end test"
+  },
+  {
+    "input": "Basic authentication",
+    "expected": "Basic authentication"
+  },
+  {
+    "input": "password: 必須項目にする",
+    "expected": "password: 必須項目にする"
+  },
+  {
+    "input": "DB_PASS=example",
+    "expected": "DB_PASS=[伏せ字]"
+  },
+  {
+    "input": "curl -u example:sample",
+    "expected": "curl -u example:[伏せ字]",
+    "reason": "引数で資格情報に当たる部分を伏せる。"
+  },
+  {
+    "input": "mysql -pexample",
+    "expected": "mysql -pexample",
+    "reason": "この引数の形はそのまま残る。"
+  },
+  {
+    "input": "Ocp-Apim-Subscription-Key: example",
+    "expected": "Ocp-Apim-Subscription-Key: [伏せ字]"
+  },
+  {
+    "input": "https://example.test/?sig=example",
+    "expected": "https://example.test/",
+    "reason": "URL の付加情報を除き、囲みの後ろの ASCII 値を伏せる。"
+  },
+  {
+    "input": "password is example",
+    "expected": "password is example",
+    "reason": "代入以外に続く英小文字の単語は残す。"
+  },
+  {
+    "input": "パスワード「example」",
+    "expected": "パスワード「example」",
+    "reason": "代入を伴わない英字だけの語を保つ。"
+  },
+  {
+    "input": "パスワードを example に変更",
+    "expected": "パスワードを example に変更",
+    "reason": "代入以外に続く英小文字の単語は残す。"
+  },
+  {
+    "input": "Bearer　example-value",
+    "expected": "Bearer example-value",
+    "reason": "全角空白を半角空白に統一する。"
+  },
+  {
+    "input": "C:\\\\Example\\\\report.txt",
+    "expected": "作業場所"
+  },
+  {
+    "input": "～は「/home/example/sample」です",
+    "expected": "～は「作業場所」です"
+  },
+  {
+    "input": "パスワードは8文字以上にする",
+    "expected": "パスワードは8文字以上にする"
+  },
+  {
+    "input": "/data/example",
+    "expected": "/data/example",
+    "reason": "指定した根以外は経路として残す。"
+  },
+  {
+    "input": "tool -print result",
+    "expected": "tool -print result"
+  },
+  {
+    "input": "Bearer authentication",
+    "expected": "Bearer authentication"
+  },
+  {
+    "input": "DB_PASS=\"example value\"",
+    "expected": "DB_PASS=\"[伏せ字]\"",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
+  },
+  {
+    "input": "DELETE /Users/example/work/a.log",
+    "expected": "DELETE 作業場所"
+  },
+  {
+    "input": "Delete /home/example/tmp/x",
+    "expected": "Delete 作業場所"
+  },
+  {
+    "input": "put /home/example/.ssh/id",
+    "expected": "put 作業場所"
+  },
+  {
+    "input": "PATCH /etc/example/app.conf",
+    "expected": "PATCH 作業場所"
+  },
+  {
+    "input": "OPTIONS /Users/example",
+    "expected": "OPTIONS 作業場所"
+  },
+  {
+    "input": "GET C:\\Users\\example\\file.txt",
+    "expected": "GET 作業場所"
+  },
+  {
+    "input": "http://example.test,/home/example/y",
+    "expected": "http://example.test,/home/example/y",
+    "reason": "URL は空白・引用までをまとめて扱う。"
+  },
+  {
+    "input": "get /nested/route/file",
+    "expected": "get /nested/route/file",
+    "reason": "指定した根以外は経路として残す。"
+  },
+  {
+    "input": "TRACE /nested/route/file",
+    "expected": "TRACE /nested/route/file",
+    "reason": "指定した根以外は経路として残す。"
+  },
+  {
+    "input": "/docs/setup.html",
+    "expected": "/docs/setup.html"
+  },
+  {
+    "input": "vscode://file/Users/example/a",
+    "expected": "vscode://file/Users/example/a",
+    "reason": "エディタの URL はホストと経路を残す。"
+  },
+  {
+    "input": "SMTP_PASS=example-1",
+    "expected": "SMTP_PASS=[伏せ字]"
+  },
+  {
+    "input": "MYSQL_PASS=example-1",
+    "expected": "MYSQL_PASS=[伏せ字]"
+  },
+  {
+    "input": "password=example-1",
+    "expected": "password=[伏せ字]"
+  },
+  {
+    "input": "spring.datasource.example.example.example.example.example.example.example.example.example.example.example.example.password=example-1",
+    "expected": "spring.datasource.example.example.example.example.example.example.example.example.example.example.example.example.password=[伏せ字]"
+  },
+  {
+    "input": "max_tokens_secret=example-1",
+    "expected": "max_tokens_secret=[伏せ字]"
+  },
+  {
+    "input": "{\\\"password\\\": \\\"example value\\\"}",
+    "expected": "{\\\"password\\\": \\\"[伏せ字]\\\"}",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
+  },
+  {
+    "input": "mysql -u example -psample1",
+    "expected": "mysql -u example -p[伏せ字]",
+    "reason": "引数で資格情報に当たる部分を伏せる。"
+  },
+  {
+    "input": "curl -s -u sample1",
+    "expected": "curl -s -u sample1",
+    "reason": "この引数の形はそのまま残る。"
+  },
+  {
+    "input": "curl --user sample1",
+    "expected": "curl --user sample1",
+    "reason": "この引数の形はそのまま残る。"
+  },
+  {
+    "input": "sshpass -p sample1",
+    "expected": "sshpass -p sample1",
+    "reason": "この引数の形はそのまま残る。"
+  },
+  {
+    "input": "GET /deep/example/route",
+    "expected": "GET /deep/example/route"
+  },
+  {
+    "input": "/v2/deep/example/route",
+    "expected": "/v2/deep/example/route"
+  },
+  {
+    "input": "作成/更新/削除/一覧 の画面",
+    "expected": "作成/更新/削除/一覧 の画面"
+  },
+  {
+    "input": "入力/出力/確認/承認の順に進む",
+    "expected": "入力/出力/確認/承認の順に進む"
+  },
+  {
+    "input": "password is required",
+    "expected": "password is required"
+  },
+  {
+    "input": "tokens: 12000",
+    "expected": "tokens: 12000"
+  },
+  {
+    "input": "max_output_tokens: 4096",
+    "expected": "max_output_tokens: 4096"
+  },
+  {
+    "input": "tokenizer = example",
+    "expected": "tokenizer = example"
+  },
+  {
+    "input": "API_TOKENS=example-value",
+    "expected": "API_TOKENS=[伏せ字]"
+  },
+  {
+    "input": "tokens=example-value",
+    "expected": "tokens=[伏せ字]"
+  },
+  {
+    "input": "passwordField=example-value",
+    "expected": "passwordField=[伏せ字]",
+    "reason": "password は独立した単語。"
+  },
+  {
+    "input": "API_TOKENS=123sample",
+    "expected": "API_TOKENS=[伏せ字]"
+  },
+  {
+    "input": "password := \"example value\"",
+    "expected": "password := \"[伏せ字]\"",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
+  },
+  {
+    "input": "const password: string = \"example\"",
+    "expected": "const password: string = \"[伏せ字]\"",
+    "reason": "型名とパディング付きの値を区別できないので両方を伏せる。"
+  },
+  {
+    "input": "if password == \"example\"",
+    "expected": "if password == \"[伏せ字]\"",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
+  },
+  {
+    "input": "password：example",
+    "expected": "password：[伏せ字]"
+  },
+  {
+    "input": "access_tokens: [\"example\", \"another\"]",
+    "expected": "access_tokens: [\"[伏せ字]\", \"[伏せ字]\"]",
+    "reason": "対応する括弧の内側を伏せる。"
+  },
+  {
+    "input": "<password>example value</password>",
+    "expected": "<password>[伏せ字] value</password>",
+    "reason": "代入を伴わない英字だけの語を保つ。"
+  },
+  {
+    "input": "tokens=4096",
+    "expected": "tokens=4096"
+  },
+  {
+    "input": "data:\n  password: c2FtcGxlLTE=",
+    "expected": "data:\n  password: [伏せ字]"
+  },
+  {
+    "input": "api_key: c2FtcGxlMQ==",
+    "expected": "api_key: [伏せ字]"
+  },
+  {
+    "input": "AccountKey: c2FtcGxl",
+    "expected": "AccountKey: [伏せ字]"
+  },
+  {
+    "input": "client_secret: c2FtcGxlLTE= # memo",
+    "expected": "client_secret: [伏せ字] # memo"
+  },
+  {
+    "input": "{\"password\": \"c2FtcGxlMQ==\"}",
+    "expected": "{\"password\": \"[伏せ字]\"}",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
+  },
+  {
+    "input": "API_TOKENS=c2FtcGxlLTE=",
+    "expected": "API_TOKENS=[伏せ字]"
+  },
+  {
+    "input": "max_tokens=4096に変更",
+    "expected": "max_tokens=4096に変更"
+  },
+  {
+    "input": "tokens: 12000件",
+    "expected": "tokens: 12000件"
+  },
+  {
+    "input": "max_tokens: 4096。次に",
+    "expected": "max_tokens: 4096。次に"
+  }
+]

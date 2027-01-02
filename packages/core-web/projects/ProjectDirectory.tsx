@@ -15,7 +15,7 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import type { ProjectChange, ProjectDirectory as Directory } from "@project-management/core-server/projects";
 import { sameScope } from "@project-management/core-server/projects/history";
 import { noteSession, useUnsaved } from "../shell/context";
-import { ConnectionsLink, EmptyState, Loading, SignedOut } from "../src/states";
+import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { BulkConfirmation, type BulkKind } from "./BulkConfirmation";
 import { clientName, isDate, joined, projectNames, unconfirmed } from "./names";
 import "./projects.css";
@@ -293,7 +293,7 @@ export function ProjectDirectory() {
   return <><ContentLayout header={<Header variant="h1" description="時間を取引先別に集計するため、案件ごとの取引先と期間を確定します。"
     actions={<Button iconName="refresh" ref={reloadButton} disabled={loading} onClick={() => refresh("")}>再読み込み</Button>}>案件の所属</Header>}>
     <div className="project-directory">
-    {!loading && !error && message && <Alert type="info">{message}</Alert>}
+    <Notice>{!loading && !error && message && <Alert type="info">{message}</Alert>}</Notice>
     {error && !editing && !bulk && <Alert type="error" action={<ConnectionsLink>接続を確認</ConnectionsLink>}>{error}</Alert>}
     {loading && <Container><Loading>案件を読み込み中</Loading></Container>}
     {problem === "guest" && <Container><SignedOut>案件を表示するには、本人確認のためログインしてください。</SignedOut></Container>}
@@ -301,15 +301,16 @@ export function ProjectDirectory() {
       「接続」で時間記録の組織を選ぶと、案件を取り込みます。
     </EmptyState></Container>}
     {data && <div className="project-list" hidden={hidden}>
-      {waiting > 0 && <Alert type="warning" header={`所属が未確定の案件が ${waiting} 件あります`}
-        action={<Button onClick={() => { setMessage(""); setBulk("confirm"); }}>まとめて確定</Button>}>
-        確定するまで、これらの案件の時間は取引先別の集計に入りません。
-      </Alert>}
       <Cards items={data.projects} trackBy="id" cardsPerRow={[{ cards: 1 }, { minWidth: 760, cards: 2 }]}
         ariaLabels={{ cardsLabel: "案件", itemSelectionLabel: () => "", selectionGroupLabel: "" }}
-        header={<Header variant="h2" counter={`（${data.projects.length}）`} description={`${data.localDate}（${data.timeZone}）の所属`}
+        // The warning comes and goes. Below the heading it pushes nothing that the owner looks for.
+        header={<SpaceBetween size="s"><Header variant="h2" counter={`（${data.projects.length}）`} description={`${data.localDate}（${data.timeZone}）の所属`}
           actions={data.projects.some(project => project.periods.length) &&
-            <Button onClick={() => { setMessage(""); setBulk("earlier"); }}>適用日をまとめて早める</Button>}>案件</Header>}
+            <Button onClick={() => { setMessage(""); setBulk("earlier"); }}>適用日をまとめて早める</Button>}>案件</Header>
+          {waiting > 0 && <Alert type="warning" header={`所属が未確定の案件が ${waiting} 件あります`}
+            action={<Button onClick={() => { setMessage(""); setBulk("confirm"); }}>まとめて確定</Button>}>
+            確定するまで、これらの案件の時間は取引先別の集計に入りません。
+          </Alert>}</SpaceBetween>}
         empty={<EmptyState title="取り込んだ案件はありません。">時間記録サービスに案件を登録してから、再読み込みしてください。</EmptyState>}
         cardDefinition={{
           header: project => <SpaceBetween direction="horizontal" size="xs">

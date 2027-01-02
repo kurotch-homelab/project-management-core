@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>org.projectmanagement.agent</string>
+  <key>CFBundleName</key><string>案件管理</string>
+  <key>CFBundleExecutable</key><string>Agent.Desktop</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>tray.icns</string>
+  <key>CFBundleVersion</key><string>0.0.0</string>
+  <key>CFBundleShortVersionString</key><string>0.0.0</string>
+  <key>LSUIElement</key><true/>
+  <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUAutomaticallyUpdate</key><false/>
+</dict>
+</plist>

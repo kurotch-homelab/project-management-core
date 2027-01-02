@@ -150,7 +150,8 @@ function OwnerFrame({ title, withCandidates = false, footer, children }: {
   title: string; withCandidates?: boolean; footer?: ReactNode; children(ready: Ready, refresh: () => void): ReactNode;
 }) {
   const { panel, checking, refresh } = useOwner(withCandidates);
-  if (panel.kind !== "ready") return <ContentLayout header={<Header variant="h1">{title}</Header>}><SpaceBetween size="l">
+  const frame = (body: ReactNode) => <ContentLayout header={<Header variant="h1">{title}</Header>}>{body}</ContentLayout>;
+  if (panel.kind !== "ready") return frame(<SpaceBetween size="l">
     <Container>
       {panel.kind === "guest" && <SignedOut action={<ConnectionsLink />}>稼働時間を表示するには、本人確認のためログインしてください。</SignedOut>}
       {panel.kind === "unconnected" && <EmptyState title="時間記録の組織を選んでいません" action={<ConnectionsLink />}>
@@ -162,9 +163,10 @@ function OwnerFrame({ title, withCandidates = false, footer, children }: {
       {checking && <Loading>稼働情報を確認中</Loading>}
     </Container>
     {footer}
-  </SpaceBetween></ContentLayout>;
+  </SpaceBetween>);
+  // The heading stays where it is while the rest is hidden until the owner is confirmed again.
   return <>
-    {checking && <Loading>稼働情報を確認中</Loading>}
+    {checking && frame(<Container><Loading>稼働情報を確認中</Loading></Container>)}
     <div key={panel.key} hidden={checking} className="owner-reports">{children(panel, refresh)}</div>
   </>;
 }

@@ -1,0 +1,438 @@
+[
+  [
+    "password JWT",
+    "password JWT"
+  ],
+  [
+    "password は Demo",
+    "password は Demo"
+  ],
+  [
+    "password は Demo7",
+    "password は [伏せ字]"
+  ],
+  [
+    "password → ABC",
+    "password → ABC"
+  ],
+  [
+    "password → A7",
+    "password → [伏せ字]"
+  ],
+  [
+    "password\"ABC\"",
+    "password\"ABC\""
+  ],
+  [
+    "password\"A7\"",
+    "password\"[伏せ字]\""
+  ],
+  [
+    "\"password\":\"#Demo42\"",
+    "\"password\":\"[伏せ字]\""
+  ],
+  [
+    "password: str=\"Demo42\"",
+    "password: str=\"[伏せ字]\""
+  ],
+  [
+    "password: abcd=",
+    "password: [伏せ字]"
+  ],
+  [
+    "password: abcd= next",
+    "password: [伏せ字] next"
+  ],
+  [
+    "password: str=123",
+    "password: str=123"
+  ],
+  [
+    "password: TRUE",
+    "password: TRUE"
+  ],
+  [
+    "password: 1234",
+    "password: [伏せ字]"
+  ],
+  [
+    "password: \"#\"",
+    "password: \"#\""
+  ],
+  [
+    "password: \"\" Demo42",
+    "password: \"\" Demo42"
+  ],
+  [
+    "password、Demo42",
+    "password、Demo42"
+  ],
+  [
+    "password. Demo42",
+    "password. Demo42"
+  ],
+  [
+    "password は (Demo42)",
+    "password は ([伏せ字])"
+  ],
+  [
+    "password:「Demo42 日本語」",
+    "password:「[伏せ字] 日本語」"
+  ],
+  [
+    "password:「日本語」",
+    "password:「日本語」"
+  ],
+  [
+    "<add key=\"password\" value=\"Demo42\"/>",
+    "<add key=\"password\" value=\"[伏せ字]\"/>"
+  ],
+  [
+    "password(#Demo42)",
+    "password([伏せ字])"
+  ],
+  [
+    "<password class=\"text\">Demo42</password>",
+    "<password class=\"text\">[伏せ字]</password>"
+  ],
+  [
+    "password: abcd== next",
+    "password: [伏せ字] next"
+  ],
+  [
+    "password: str= X7",
+    "password: [伏せ字] [伏せ字]"
+  ],
+  [
+    "password: str = X7",
+    "password: str = [伏せ字]"
+  ],
+  [
+    "<password token=\"Inner42\">Outer42</password>",
+    "<password token=\"[伏せ字]\">[伏せ字]</password>"
+  ],
+  [
+    "--password Demo",
+    "--password [伏せ字]"
+  ],
+  [
+    "--password --host x",
+    "--password --host x"
+  ],
+  [
+    "--api-key X",
+    "--api-key [伏せ字]"
+  ],
+  [
+    "--token=X",
+    "--token=[伏せ字]"
+  ],
+  [
+    "password=\"Demo42、\"",
+    "password=\"[伏せ字]\""
+  ],
+  [
+    "password|゜『Demo42』",
+    "password|゜『[伏せ字]』"
+  ],
+  [
+    "password=\"Demo42é\"",
+    "password=\"[伏せ字]é\""
+  ],
+  [
+    "password=\"Demo42𝟡\"",
+    "password=\"[伏せ字]𝟡\""
+  ],
+  [
+    "password=\"Demo42𠀀\"",
+    "password=\"[伏せ字]𠀀\""
+  ],
+  [
+    "password=\"Demo42́\"",
+    "password=\"[伏せ字]́\""
+  ],
+  [
+    "password=\"Demo42９\"",
+    "password=\"[伏せ字]９\""
+  ],
+  [
+    "Authorization: Bearer Demo1234",
+    "Authorization: Bearer [伏せ字]"
+  ],
+  [
+    "authorization=Digest X7",
+    "authorization=Digest [伏せ字]"
+  ],
+  [
+    "token: Basic X",
+    "token: Basic [伏せ字]"
+  ],
+  [
+    "tokens: [\"Demo1234\"",
+    "tokens: [\"[伏せ字]\""
+  ],
+  [
+    "tokens: [{\"a\":\"X7\"}]",
+    "tokens: [{\"a\":\"[伏せ字]\"}]"
+  ],
+  [
+    "tokens: [\"Demo1\",\"Demo2\"]",
+    "tokens: [\"[伏せ字]\",\"[伏せ字]\"]"
+  ],
+  [
+    "tokens: [A1, B2]",
+    "tokens: [[伏せ字], [伏せ字]]"
+  ],
+  [
+    "tokens: [{\"a\":\"X7\",\"b\":\"Y7\"}]",
+    "tokens: [{\"a\":\"[伏せ字]\",\"b\":\"[伏せ字]\"}]"
+  ],
+  [
+    "secrets: {\"x\": \"A1\", y: B2}",
+    "secrets: {\"x\": \"[伏せ字]\", y: [伏せ字]}"
+  ],
+  [
+    "tokens: [1, 2, 3]",
+    "tokens: [1, 2, 3]"
+  ],
+  [
+    "tokens: [\"Demo1\" を追加",
+    "tokens: [\"[伏せ字]\" を追加"
+  ],
+  [
+    "tokens: A1, B2",
+    "tokens: [伏せ字], B2"
+  ],
+  [
+    "password: Demo42\\' next",
+    "password: [伏せ字]\\' next"
+  ],
+  [
+    "password: kind = [A1, B2]",
+    "password: kind = [[伏せ字], [伏せ字]]"
+  ],
+  [
+    "\"password: str\" = \"X7\"",
+    "\"password: str\" = \"[伏せ字]\""
+  ],
+  [
+    "'password: str' = \"X7\"",
+    "'password: str' = \"[伏せ字]\""
+  ],
+  [
+    "`password: str` = \"X7\"",
+    "`password: str` = \"[伏せ字]\""
+  ],
+  [
+    "」password: str」 = \"X7\"",
+    "」password: str」 = \"[伏せ字]\""
+  ],
+  [
+    "』password: str』 = \"X7\"",
+    "』password: str』 = \"[伏せ字]\""
+  ],
+  [
+    "”password: str” = \"X7\"",
+    "”password: str” = \"[伏せ字]\""
+  ],
+  [
+    "）password: str） = \"X7\"",
+    "）password: str） = \"[伏せ字]\""
+  ],
+  [
+    ")password: str) = \"X7\"",
+    ")password: str) = \"[伏せ字]\""
+  ],
+  [
+    "]password: str] = \"X7\"",
+    "]password: str] = \"[伏せ字]\""
+  ],
+  [
+    "}password: str} = \"X7\"",
+    "}password: str} = \"[伏せ字]\""
+  ],
+  [
+    ">password: str> = \"X7\"",
+    ">password: str> = \"[伏せ字]\""
+  ],
+  [
+    "*password: str* = \"X7\"",
+    "*password: str* = \"[伏せ字]\""
+  ],
+  [
+    "_password: str_ = \"X7\"",
+    "_password: str_ = \"[伏せ字]\""
+  ],
+  [
+    "~password: str~ = \"X7\"",
+    "~password: str~ = \"[伏せ字]\""
+  ],
+  [
+    "\\\"password: str\\\" = \"X7\"",
+    "\\\"password: str\\\" = \"[伏せ字]\""
+  ],
+  [
+    "\\'password: str\\' = \"X7\"",
+    "\\'password: str\\' = \"[伏せ字]\""
+  ],
+  [
+    "**）password: str**） = \"X7\"",
+    "**）password: str**） = \"[伏せ字]\""
+  ],
+  [
+    "password: str\"  X7",
+    "password: [伏せ字]\"  X7"
+  ],
+  [
+    "password: str( = X7",
+    "password: [伏せ字] = X7"
+  ],
+  [
+    "password: str\" = 123",
+    "password: str\" = 123"
+  ],
+  [
+    "<password> X7 </password>",
+    "<password> [伏せ字] </password>"
+  ],
+  [
+    "<password><b>X7</b></password>",
+    "<password><b>[伏せ字]</b></password>"
+  ],
+  [
+    "<password><![CDATA[X7]]></password>",
+    "<password><![CDATA[[伏せ字]]]></password>"
+  ],
+  [
+    "<password>**true</password>",
+    "<password>**true</password>"
+  ],
+  [
+    "password: Basic, next step",
+    "password: [伏せ字], next step"
+  ],
+  [
+    "password: *Basic* X7",
+    "password: *Basic* [伏せ字]"
+  ],
+  [
+    "password: *str*=X7",
+    "password: *str*=[伏せ字]"
+  ],
+  [
+    "password=\"value = X7",
+    "password=\"value = [伏せ字]"
+  ],
+  [
+    "--api-key(\"str\"",
+    "--api-key(\"[伏せ字]\""
+  ],
+  [
+    "_tokens_ 1234",
+    "_tokens_ 1234"
+  ],
+  [
+    "tokenCount = 1200",
+    "tokenCount = 1200"
+  ],
+  [
+    "token_expires_in: 3600",
+    "token_expires_in: 3600"
+  ],
+  [
+    "トークン: 1200",
+    "トークン: 1200"
+  ],
+  [
+    "API キー: X",
+    "API キー: [伏せ字]"
+  ],
+  [
+    "Secret Access Key: X",
+    "Secret Access Key: [伏せ字]"
+  ],
+  [
+    "パスワード（管理者）: X",
+    "パスワード（管理者）: [伏せ字]"
+  ],
+  [
+    "パスワード（管理者） X",
+    "パスワード（管理者） X"
+  ],
+  [
+    "パスワード (default: Abc12345、変更可)",
+    "パスワード (default: [伏せ字]、変更可)"
+  ],
+  [
+    "パスワード（admin 用）: X7",
+    "パスワード（admin 用）: [伏せ字]"
+  ],
+  [
+    "パスワード（Abc12345 を仮設定）",
+    "パスワード（[伏せ字] を仮設定）"
+  ],
+  [
+    "*password*（管理者） X7",
+    "*password*（管理者） X7"
+  ],
+  [
+    "password: Basic: X7",
+    "password: Basic: [伏せ字]"
+  ],
+  [
+    "Authorization: Bearer **Example42**",
+    "Authorization: Bearer **[伏せ字]**"
+  ],
+  [
+    "token: Basic = X7",
+    "token: Basic = X7"
+  ],
+  [
+    "Authorization: Bearer _Demo42",
+    "Authorization: Bearer _[伏せ字]"
+  ],
+  [
+    "Authorization: Digest -Demo42",
+    "Authorization: Digest -[伏せ字]"
+  ],
+  [
+    "token: Basic \"X\"",
+    "token: Basic \"[伏せ字]\""
+  ],
+  [
+    "Authorization: Basic 、次",
+    "Authorization: Basic 、次"
+  ],
+  [
+    "password: Bearer str=X7",
+    "password: Bearer str=[伏せ字]"
+  ],
+  [
+    "password: str = <b>First42</b> Later42",
+    "password: str = <b>[伏せ字]</b> Later42"
+  ],
+  [
+    "password: str = field <b>Later42</b>",
+    "password: str = [伏せ字] <b>Later42</b>"
+  ],
+  [
+    "password: String? = X7",
+    "password: [伏せ字]? = X7"
+  ],
+  [
+    "password: String? == \"X\"",
+    "password: [伏せ字]? == \"X\""
+  ],
+  [
+    "password: String? => \"X\"",
+    "password: [伏せ字]? => \"X\""
+  ],
+  [
+    "password: String. next = \"X\"",
+    "password: [伏せ字]. next = \"X\""
+  ],
+  [
+    "password: String 日本語 = \"X\"",
+    "password: [伏せ字] 日本語 = \"X\""
+  ]
+]

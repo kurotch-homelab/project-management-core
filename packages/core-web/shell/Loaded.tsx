@@ -3,6 +3,7 @@ import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import Header from "@cloudscape-design/components/header";
+import SpaceBetween from "@cloudscape-design/components/space-between";
 import { Loading } from "../src/states";
 import type { PageProps } from "./contract";
 import { ShellContext } from "./context";
@@ -38,10 +39,11 @@ export function Loaded({ title, load, kind }: { title: string; load: Load; kind:
 
   const framed = (content: ReactNode) => kind === "page"
     ? <ContentLayout header={<Header variant="h1">{title}</Header>}>{content}</ContentLayout> : content;
-  if (result === "failed") return framed(<Alert type="error" header={`${title}を表示できません`}
-    action={<Button onClick={() => setAttempt(attempt + 1)}>再試行</Button>}>
-    再試行しても表示できない場合は、ブラウザーでページを再読み込みしてください。
-  </Alert>);
+  // The action slot of an alert finds its place only after the first drawing. In the text the button has its final place at once.
+  if (result === "failed") return framed(<Alert type="error" header={`${title}を表示できません`}><SpaceBetween size="s">
+    <div>再試行しても表示できない場合は、ブラウザーでページを再読み込みしてください。</div>
+    <Button onClick={() => setAttempt(attempt + 1)}>再試行</Button>
+  </SpaceBetween></Alert>);
   const waiting = kind === "banner" ? null : framed(<Loading>{title}を読み込み中</Loading>);
   return result ? <Boundary key={attempt} onFailure={() => { setUnsaved(false); setResult("failed"); }}>
     <Suspense fallback={waiting}><result.Part setUnsaved={setUnsaved} /></Suspense>

@@ -35,6 +35,8 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   const tls = { cert, key: await readFile(keyFile) };
   async function listen(server: Server) {
     const connections = new Set<Duplex>();
+    // Closing an idle connection after a while can meet a request that is just being sent on it, on a slow machine most of all.
+    server.keepAliveTimeout = 0;
     server.on("connection", socket => {
       connections.add(socket);
       socket.once("close", () => connections.delete(socket));
@@ -87,7 +89,8 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   const clients = [{ id: clientId, name: "Example client", is_archived: false }];
   const upstream = { entries, clients, extraProjects: [] as { id: string; name: string; is_archived: boolean; is_billable: boolean; client_id: string | null }[], tokenIssuer: issuer, subject: env.OIDC_OWNER_SUBJECT as string | undefined, ttl: 3600, user, member,
     organizationEntries: false, reads: [] as string[], tokenRequests: 0, redirectToken: false, tokenAudience: env.OIDC_CLIENT_ID,
-    denyAssignment: false, wrongKey: false, wrongNonce: false, fail: false };
+    denyAssignment: false, wrongKey: false, wrongNonce: false, fail: false,
+    entriesRead: undefined as ((when: "before" | "after", from: string) => Promise<void> | void) | undefined };
   let nextMembershipRead: (() => Promise<void>) | undefined;
   function holdMembership() {
     let markReached!: () => void;
@@ -181,8 +184,13 @@ export async function ownerFixture(t: TestContext, organizations = [organization
       const selected = organizations.find(id => url.pathname.startsWith("/api/organizations/" + id + "/"));
       if (url.pathname === "/api/organizations/" + selected + "/time-entries") {
         assert.equal(url.searchParams.get("member_id"), upstream.organizationEntries ? null : upstream.member);
-        const data = upstream.entries.map(entry => ({ organization_id: selected, user_id: upstream.user, ...entry }));
-        return json(res, { data, meta: { total: data.length } });
+        // Reports read one period while they hold their locks. A test can act right before and right after the snapshot.
+        const from = url.searchParams.get("start"), until = url.searchParams.get("end"), hook = from ? upstream.entriesRead : undefined;
+        await hook?.("before", from!);
+        const data = upstream.entries.filter(entry => (!from || entry.start >= from) && (!until || entry.start < until)).map(entry => ({ organization_id: selected, user_id: upstream.user, ...entry }));
+        await hook?.("after", from!);
+        const offset = Number(url.searchParams.get("offset")), limit = Number(url.searchParams.get("limit"));
+        return json(res, { data: data.slice(offset, offset + limit), meta: { total: data.length } });
       }
       if (url.pathname === "/api/organizations/" + selected + "/clients") {
         return json(res, { data: upstream.clients,

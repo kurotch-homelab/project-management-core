@@ -10,7 +10,7 @@ import Header from "@cloudscape-design/components/header";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { useSite } from "../shell/context";
 import { DetailPanel } from "../src/DetailPanel";
-import { EmptyState } from "../src/states";
+import { EmptyState, Loading } from "../src/states";
 import { UnattributedNotice } from "./UnattributedNotice";
 import { duration, estimate } from "../src/duration";
 import { useMonthlyWork } from "./useMonthlyWork";
@@ -75,6 +75,8 @@ function ClientReport({ client, source, readFailed, refreshing, onEdit, onRefres
         {client.forecastSample && <p>{client.forecastSample.method === "weekday"
           ? "直近2週間の曜日ごとの実績から計算" : "今月の完了した日の平均実績から計算"}
           （{client.forecastSample.from} 〜 {client.forecastSample.through}）</p>}
+        {client.projectForecasts?.some(row => row.historyDays !== undefined) && <p>履歴の短い案件：{client.projectForecasts
+          .flatMap(row => row.historyDays === undefined ? [] : `${source.projectName(row.projectId)}（${row.historyDays}日分）`).join("、")}</p>}
         {!client.forecastSample && client.projectForecasts && client.forecast.seconds === client.actual.seconds &&
           <p>月末までの配分がないため、見込みは登録済みの実績と同じです。</p>}
         <p>集計時点の実績 {duration(client.actual.seconds)} ＋ 月末までの見込み {estimate(client.forecast.seconds - client.actual.seconds)}</p>
@@ -174,7 +176,7 @@ function MonthList({ month, adjustOnly, source, asked, onAnswered }: {
       </p>}
       {data && <UnattributedNotice time={data.unattributed} month={month} source={source} />}
       {asked !== null && data && !client && <Alert type="info">{source.clientName?.(asked) ?? asked}の稼働は {month} の一覧にありません。</Alert>}
-      {!data ? (!failed || refreshing) && <StatusIndicator type="loading">稼働一覧を読み込み中</StatusIndicator>
+      {!data ? (!failed || refreshing) && <Loading>稼働一覧を読み込み中</Loading>
         : !data.clients.length ? <EmptyState title="この月のデータはありません。">別の対象月を選んでください。</EmptyState>
         : !visible?.length ? <EmptyState title="要調整のクライアントはありません。">「要調整」を外すと、すべての取引先が並びます。</EmptyState>
         : <ul className="home-list">{visible.map((item) => (

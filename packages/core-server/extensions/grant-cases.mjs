@@ -1,3 +1,4 @@
+import { reached } from "../test/databases.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { extensionDatabase } from "../test/extension-database.mjs";
@@ -22,14 +23,7 @@ export const dispatchCases = [
 
 // Observe the actual wait on the setting row from another connection. No timer determines the grant change.
 async function waitForSettingLock(blocker) {
-  const deadline = Date.now() + 8000;
-  do {
-    const { rows } = await blocker.query(
-      "SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))");
-    if (rows.length) return;
-    await delay(10);
-  } while (Date.now() < deadline);
-  assert.fail("Extension did not wait for the client setting");
+  await reached(async () => (await blocker.query("SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))")).rowCount);
 }
 
 export async function checkDispatch(t, { surface, before, after = [], change, status = 200 }) {

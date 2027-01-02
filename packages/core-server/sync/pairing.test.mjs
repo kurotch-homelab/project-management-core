@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "@project-management/core-server";
-import { disposableDatabase } from "../test/databases.mjs";
+import { blocked, disposableDatabase, reached } from "../test/databases.mjs";
 import { organization, otherOrganization, ownerFixture, projectId } from "../test/owner-fixture.ts";
 import { ownerHttp } from "../test/owner-http.mjs";
 import { registrationBudget } from "./routes.ts";
@@ -145,21 +145,24 @@ test("a code registers one device, and a lost reply is recovered by the same req
   const { pool, call, pair, receiver, logged } = await fixture(t);
   const post = receiver();
   const secret = credential();
+  const asked = Date.now();
   const { code, expiresAt } = await pair();
+  // Whole seconds of the database, somewhere between the request and its answer.
+  const between = (from, until, length) => { const made = Date.parse(until) - length; assert.ok(made > from - 1000 && made <= Date.now(), until); };
   assert.match(code, /^([0-9A-HJKMNP-TV-Z]{4}-){4}[0-9A-HJKMNP-TV-Z]{4}$/);
-  const left = Date.parse(expiresAt) - Date.now();
-  assert.ok(left > 590_000 && left <= 600_000);
+  between(asked, expiresAt, 600_000);
   const plain = code.replaceAll("-", "");
   const { rows: [saved] } = await pool.query("SELECT * FROM device_pairings");
   assert.deepEqual(saved.code_digest, sha(plain));
   assert.ok(!JSON.stringify(saved).includes(plain));
 
   const request = registration(code, secret);
+  const registering = Date.now();
   const created = await post("/v1/device-registrations", request);
   assert.equal(created.status, 201);
   const { deviceId, expiresAt: until, ...rest } = created.body;
   assert.deepEqual(rest, { protocolVersion: 2, number: 1, receivedThrough: 0 });
-  assert.ok(Math.abs(Date.parse(until) - Date.now() - 365 * 86400_000) < 10_000);
+  between(registering, until, 365 * 86400_000);
   const typed = { ...request, code: " " + plain.toLowerCase().replaceAll("0", "o").replaceAll("1", "l") + " " };
   for (const replay of [request, typed]) {
     const again = await post("/v1/device-registrations", replay);
@@ -233,7 +236,7 @@ test("concurrent requests cannot use one code for two devices", async t => {
   await gate.query("BEGIN");
   await gate.query("UPDATE device_pairings SET expires_at = clock_timestamp() WHERE used_digest IS NULL");
   const late = post("/v1/device-registrations", registration(waiting.code, credential()));
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await reached(() => blocked(pool));
   await gate.query("COMMIT");
   gate.release();
   assert.equal((await late).status, 410);
@@ -275,6 +278,38 @@ test("reconnecting keeps the device and its position, and revoking ends it for g
   assert.ok(listed.revokedAt);
   assert.equal((await call(`/v1/devices/${deviceId}/revoke`, "POST", {})).status, 204);
   assert.equal((await call("/v1/devices")).body.devices[0].revokedAt, listed.revokedAt);
+});
+
+test("only the holder of a credential learns why it does not count any more", async t => {
+  const { call, pair, receiver, pool } = await fixture(t);
+  const post = receiver(), first = credential(), second = credential(), other = credential();
+  const { body: { deviceId } } = await post("/v1/device-registrations", registration((await pair()).code, first));
+  const { body: { deviceId: otherId } } = await post("/v1/device-registrations", registration((await pair()).code, other));
+  const requests = id => ({ "/v1/device-events": { protocolVersion: 2, deviceId: id, events: [interval(1, 1)] }, "/v1/device-status": { protocolVersion: 2, deviceId: id, appVersion: "1", pending: 0 },
+    "/v1/device-materials": { protocolVersion: 2, deviceId: id, items: [] }, "/v1/device-generation/claim": { protocolVersion: 2, deviceId: id, providers: ["claude"] } });
+  async function refused(secret, reason, id = deviceId) {
+    for (const [path, body] of Object.entries(requests(id))) {
+      const reply = await post(path, body, secret);
+      assert.deepEqual([reply.status, reply.body], [401, { protocolVersion: 2, code: "credentialExpired", ...(reason && { reason }) }], path);
+    }
+  }
+  await pool.query("UPDATE sync_devices SET expires_at = now() WHERE device_id = $1", [deviceId]);
+  await refused(first, "expired");
+  // Version 1 allows nothing beside the code.
+  const old = await post("/v1/device-events", { protocolVersion: 1, deviceId, events: [{ position: 1, eventId: "a", capturedAt: "2026-02-02T00:00:00Z" }] }, first);
+  assert.deepEqual([old.status, old.body], [401, { protocolVersion: 1, code: "credentialExpired" }]);
+  // Nothing for a credential nobody has, for none, and for a good one that names another device.
+  for (const secret of [credential(), undefined]) await refused(secret, undefined);
+  await refused(other, undefined);
+  await refused(first, "expired", otherId);
+  // After a reconnection the former credential belongs to nobody.
+  assert.equal((await post("/v1/device-registrations", registration((await pair(deviceId)).code, second))).status, 201);
+  await refused(first, undefined);
+  assert.equal((await call(`/v1/devices/${deviceId}/revoke`, "POST", {})).status, 204);
+  await refused(second, "revoked");
+  // It cannot be connected again, also when it has expired since.
+  await pool.query("UPDATE sync_devices SET expires_at = now() WHERE device_id = $1", [deviceId]);
+  await refused(second, "revoked");
 });
 
 test("registrations share one budget, whatever address a request claims", async t => {
@@ -345,8 +380,8 @@ test("workspaces are assigned on the version the owner saw, within one connectio
   const list = async () => (await call("/v1/workspaces")).body.workspaces;
   const unset = { projectId: null, excluded: false, version: 0 };
   assert.deepEqual(await list(), [
-    { workspace: site, firstCapture: "2026-02-02T00:02:00Z", latestCapture: "2026-02-02T00:31:00Z", ...unset },
-    { workspace: "メモ", firstCapture: "2026-02-02T00:03:00Z", latestCapture: "2026-02-02T00:04:00Z", ...unset },
+    { workspace: site, firstCapture: "2026-02-02T00:02:00Z", latestCapture: "2026-02-02T00:31:00Z", ...unset, materials: null },
+    { workspace: "メモ", firstCapture: "2026-02-02T00:03:00Z", latestCapture: "2026-02-02T00:04:00Z", ...unset, materials: null },
   ]);
   const put = value => call("/v1/workspaces", "PUT", value);
   const assigned = { workspace: site, projectId, excluded: false, version: 0 };
@@ -366,7 +401,10 @@ test("workspaces are assigned on the version the owner saw, within one connectio
   assert.equal((await call(`/v1/devices/${ids[0]}/revoke`, "POST", {})).status, 204);
   assert.deepEqual((await list()).map(w => [w.workspace, w.firstCapture, w.version]), [[site, "2026-02-02T00:02:00Z", 2]]);
   assert.equal((await call(`/v1/devices/${ids[1]}/revoke`, "POST", {})).status, 204);
-  assert.deepEqual(await list(), [{ workspace: site, firstCapture: null, latestCapture: null, projectId, excluded: false, version: 2 }]);
+  assert.deepEqual(await list(), [{ workspace: site, firstCapture: null, latestCapture: null, projectId, excluded: false, version: 2, materials: null }]);
+  // Without the tables of reports there is nothing to delete.
+  assert.deepEqual((await call("/v1/workspaces/delete-materials", "POST", { workspace: site })).body, { deleted: 0 });
+  for (const wrong of [{}, { workspace: "" }, { workspace: 1 }, { workspace: site, all: true }]) assert.equal((await call("/v1/workspaces/delete-materials", "POST", wrong)).status, 400);
 
   // Another connection shares neither devices, codes' scope nor assignments.
   await select(otherOrganization);
@@ -384,7 +422,7 @@ test("workspaces are assigned on the version the owner saw, within one connectio
   // Every change needs the session, the page's own origin and JSON.
   const before = await pool.query("SELECT * FROM device_pairings");
   for (const [path, method, body] of [["/v1/devices/pairings", "POST", {}], ["/v1/devices/" + ids[0], "PATCH", { name: "x" }],
-    [`/v1/devices/${ids[0]}/revoke`, "POST", {}], ["/v1/workspaces", "PUT", assigned]]) {
+    [`/v1/devices/${ids[0]}/revoke`, "POST", {}], ["/v1/workspaces", "PUT", assigned], ["/v1/workspaces/delete-materials", "POST", { workspace: site }]]) {
     assert.equal((await request(path, method, body, { Origin: "https://other.example.test" })).status, 403);
     assert.equal((await request(path, method, body, { Cookie: "" })).status, 401);
     assert.equal((await request(path, method, body, { "Content-Type": "text/plain" })).status, 415);
@@ -430,12 +468,7 @@ test("a status answers after the batches which the server has begun to save", as
   const send = (...events) => post("/v1/device-events", { protocolVersion: 2, deviceId, events }, secret);
   const status = () => post("/v1/device-status", { protocolVersion: 2, deviceId, appVersion: "0.9.0", pending: 1 }, secret);
   const waiting = async count => {
-    for (let tries = 0; ; tries++) {
-      const { rows } = await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
-      if (rows.length === count) return;
-      assert.ok(tries < 150, `${rows.length} of ${count} requests wait`);
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
+    await reached(() => blocked(pool), number => number === count);
   };
   assert.equal((await send(interval(1, 1))).status, 200);
   // A gap is not received yet, so the position stays before it.

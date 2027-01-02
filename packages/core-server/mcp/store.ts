@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { HTTPException } from "hono/http-exception";
+import { transaction } from "../database/index.ts";
 
 export type AllowedClient = { clientId: string; alias: string };
 export type Connection = { id: string; name: string; clients: AllowedClient[] };
@@ -25,10 +26,8 @@ export function permissions(pool: Pool) {
       return row;
     },
     async change(scope: string, stamp: string, expected: string, input: Change, check: () => void) {
-      const db = await pool.connect();
-      let token: string | undefined;
-      try {
-        await db.query("BEGIN");
+      return transaction(pool, async db => {
+        let token: string | undefined;
         await db.query("INSERT INTO public.mcp_settings(scope) VALUES($1) ON CONFLICT DO NOTHING", [scope]);
         const { rows: [row] } = await db.query<{ version: string; enabled: boolean }>(
           "SELECT version,enabled FROM public.mcp_settings WHERE scope=$1 FOR UPDATE", [scope]);
@@ -53,14 +52,8 @@ export function permissions(pool: Pool) {
         }
         await db.query("UPDATE public.mcp_settings SET version=version+1 WHERE scope=$1", [scope]);
         check();
-        await db.query("COMMIT");
         return { token, version: (BigInt(row.version) + 1n).toString() };
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      } finally {
-        db.release();
-      }
+      });
     },
   };
 }

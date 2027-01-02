@@ -72,7 +72,7 @@ test("a composition replaces extensions.ts to add pages, connections and banners
       if (width === 375) await page.getByRole("button", { name: "メニューを開く" }).press("Enter");
       const menu = page.getByRole("navigation", { name: "メニュー" });
       assert.deepEqual(await menu.getByRole("link").allInnerTexts(), ["ホーム", "稼働一覧", "未登録時間", "案件の所属", "再試行の例",
-        "拡張ページの例", "遅いページの例", "接続", "端末", "クライアント別の拡張機能", "メール"]);
+        "拡張ページの例", "報告書の下書き", "遅いページの例", "接続", "端末", "クライアント別の拡張機能", "メール"]);
       const menuText = await menu.innerText();
       const order = ["稼働\\n", "取引先と案件", "請求", "報告書", "設定"].map(name => menuText.search(name));
       assert.deepEqual(order, order.toSorted((a, b) => a - b));

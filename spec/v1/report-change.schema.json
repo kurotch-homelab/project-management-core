@@ -29,6 +29,10 @@
           "not": {
             "pattern": "\\u0000"
           }
+        },
+        "time": {
+          "$ref": "./report-generation.schema.json#/$defs/CheckedTime",
+          "description": "この本文を合わせた登録時間。保存と同じ取引で読み直し、違えば timeChanged の 409 で保存しない。以後の照合はこの値と比べる"
         }
       }
     },
@@ -47,6 +51,43 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 2147483647
+        },
+        "moved": {
+          "const": true,
+          "description": "割り当てか時間記録が変わったことを本人が確認した"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "revision",
+        "approved",
+        "texts"
+      ],
+      "properties": {
+        "action": {
+          "const": "saveTexts"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "approved": {
+          "type": "boolean"
+        },
+        "texts": {
+          "type": "array",
+          "description": "指定した版の text の部分を、並び順のまま本人の文に置き換える。fixed の部分は送らない",
+          "items": {
+            "type": "string",
+            "not": {
+              "pattern": "\\u0000"
+            }
+          }
         }
       }
     }

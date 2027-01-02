@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { createApp } from "@project-management/core-server";
 import { extensionScopeKey, extensionView } from "@project-management/core-server/extensions/host";
 import { getRequestListener } from "@hono/node-server";
 import { clientId, organization, projectId, ownerFixture } from "../test/owner-fixture.ts";
+import { hang, reached } from "../test/databases.mjs";
 import { ownerHttp } from "../test/owner-http.mjs";
 import { day, extensionId, reportFixture, target } from "../test/report-fixture.mjs";
 
-test("a report without its own reader uses completed billable solidtime descriptions", { timeout: 60_000 }, async t => {
+test("a report without its own reader uses completed billable solidtime descriptions", { timeout: hang }, async t => {
   const { url, config, reports, inputs, clients, history } = await reportFixture(t);
   delete reports.read;
   const { env, origin, web, upstream } = await ownerFixture(t, [organization]);
@@ -23,7 +23,7 @@ test("a report without its own reader uses completed billable solidtime descript
     entry("05", "2025-12-15T03:00:00Z", "2025-12-15T04:00:00Z", { description: "" }),
   ];
   upstream.organizationEntries = true;
-  const app = createApp({ ...env, CONTRACT_DATABASE_URL: url.href, SOLIDTIME_ENTRY_SCOPE: "organization" }, undefined, config);
+  const app = createApp({ ...env, CONTRACT_DATABASE_URL: url.href, SOLIDTIME_ENTRY_SCOPE: "organization" }, undefined, config, undefined, undefined, { readLimitMs: hang });
   web.on("request", getRequestListener(req => app.fetch(req)));
   const { login, request } = ownerHttp(origin);
   await login();
@@ -38,14 +38,9 @@ test("a report without its own reader uses completed billable solidtime descript
   assert.equal((await request("/v1/extensions/" + clientId + "/" + extensionId, "PUT", { enabled: true, version: 0 }, headers)).status, 204);
   const id = crypto.randomUUID();
   assert.equal((await request(target + "/" + day, "POST", { id, settingVersion: 1 }, headers)).status, 202);
-  let job;
-  for (let n = 0; n < 100 && job?.state !== "done"; n++) {
-    [job] = (await (await request(target + "/" + day + "?id=" + id, "GET", undefined, headers)).json()).jobs;
-    if (job?.state === "pending") await delay(20);
-    else break;
-  }
-  // Only 01, 04 are complete, billable and described. 04 falls on another day and counts as excluded.
-  assert.deepEqual(job.original, { version: 1, included: 1, excluded: 1, body: "作業 01" });
+  const [job] = await reached(async () => (await (await request(target + "/" + day + "?id=" + id, "GET", undefined, headers)).json()).jobs, ([job]) => job?.state !== "pending");
+  // Only 01, 04 are complete, billable and described. 04 falls on another day and is not even read.
+  assert.deepEqual(job.original, { version: 1, included: 1, excluded: 0, body: "作業 01" });
   assert.deepEqual(inputs.map(input => input.materials.map(row => row.text)), [["作業 01"]]);
   assert.ok(upstream.reads.some(path => path.endsWith("/time-entries")));
 });

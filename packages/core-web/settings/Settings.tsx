@@ -11,6 +11,7 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { useUnsaved } from "../shell/context";
 import type { ConnectionPanel } from "../shell/contract";
 import { Loaded } from "../shell/Loaded";
+import { Steady } from "../shell/Steady";
 import { EmptyState, Loading, SignedOut } from "../src/states";
 import { useConnectionSettings } from "./useConnectionSettings";
 
@@ -21,7 +22,7 @@ export function ConnectionsPage({ panels }: { panels: ConnectionPanel[] }) {
     <SpaceBetween size="l">
       <OrganizationSettings />
       {panels.map(({ id, title, load }) => <Container key={id} header={<Header variant="h2">{title}</Header>}>
-        <Loaded kind="panel" title={title} load={load} />
+        <Steady id={"panel-" + id}><Loaded kind="panel" title={title} load={load} /></Steady>
       </Container>)}
     </SpaceBetween>
   </ContentLayout>;
@@ -31,7 +32,7 @@ function OrganizationSettings() {
   const { panel, busy, refresh, choose, save } = useConnectionSettings(new URLSearchParams(location.search).get("login"));
   useUnsaved(panel.kind === "ready" && panel.choice !== (panel.data.organizationId ?? ""));
 
-  return <Container header={<Header variant="h2" description="請求実績、取引先、案件を solidtime から読み取ります。">時間記録の組織</Header>}>
+  return <Container header={<Header variant="h2" description="請求実績、取引先、案件を solidtime から読み取ります。">時間記録の組織</Header>}><Steady id="organization">
     {panel.kind === "loading" && <Loading>設定を読み込み中</Loading>}
     {panel.kind === "error" && <Alert type="error" action={<Button disabled={busy} onClick={() => void refresh()}>再試行</Button>}>
       設定を取得できません。
@@ -60,5 +61,5 @@ function OrganizationSettings() {
         <Button formAction="submit" variant="primary" disabled={busy || panel.choice === (panel.data.organizationId ?? "")}>保存</Button>
       </SpaceBetween></form>)}
     {panel.kind !== "guest" && <Box margin={{ top: "s" }}><span role="status">{panel.message}</span></Box>}
-  </Container>;
+  </Steady></Container>;
 }

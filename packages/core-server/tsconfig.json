@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.node.json",
   "compilerOptions": {
+    "resolveJsonModule": true,
     "rootDir": ".",
     "outDir": "dist",
     "tsBuildInfoFile": "dist/core-server.tsbuildinfo",
@@ -11,6 +12,7 @@
     "contracts/index.ts",
     "solidtime/index.ts",
     "auth",
+    "database/*.ts",
     "mcp/*.ts",
     "mail/*.ts",
     "projects/*.ts",

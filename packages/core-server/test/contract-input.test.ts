@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Pool } from "pg";
+import { createPool } from "../database/index.ts";
 import ids from "../../../spec/v1/examples/contracts/id-boundaries.json" with { type: "json" };
 import update from "../../../spec/v1/examples/contracts/update.json" with { type: "json" };
 import { ContractStoreError, createMonthlyContractStore } from "../contracts/index.ts";
 
 test("invalid contract keys and exhausted versions are rejected before a DB connection", async t => {
-  const pool = new Pool();
+  const pool = createPool({});
   const connect = t.mock.method(pool, "connect", () => { throw new Error("Unexpected DB access"); });
   const store = createMonthlyContractStore(pool);
   t.after(() => store.close());

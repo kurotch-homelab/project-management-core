@@ -61,16 +61,24 @@
     },
     "Workspace": {
       "type": "object", "additionalProperties": false,
-      "required": ["workspace", "firstCapture", "latestCapture", "projectId", "excluded", "version"],
+      "required": ["workspace", "firstCapture", "latestCapture", "projectId", "excluded", "version", "materials"],
       "properties": {
         "workspace": {"$ref": "#/$defs/WorkspaceName"},
         "firstCapture": {"$ref": "#/$defs/OptionalInstant"},
         "latestCapture": {"$ref": "#/$defs/OptionalInstant"},
         "projectId": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Id"}, {"type": "null"}]},
         "excluded": {"type": "boolean"},
-        "version": {"$ref": "#/$defs/Version"}
+        "version": {"$ref": "#/$defs/Version"},
+        "materials": {"anyOf": [{"$ref": "#/$defs/Materials"}, {"type": "null"}]}
       }
     },
+    "Materials": {
+      "description": "報告書のために保存している素材（会話の文章とコミット件名）の件数と期間。本文は含まない",
+      "type": "object", "additionalProperties": false, "required": ["count", "firstAt", "latestAt"],
+      "properties": {"count": {"type": "integer", "minimum": 1}, "firstAt": {"$ref": "./common.schema.json#/$defs/Instant"}, "latestAt": {"$ref": "./common.schema.json#/$defs/Instant"}}
+    },
+    "MaterialDeletion": {"type": "object", "additionalProperties": false, "required": ["workspace"], "properties": {"workspace": {"$ref": "#/$defs/WorkspaceName"}}},
+    "MaterialsDeleted": {"type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "integer", "minimum": 0}}},
     "Workspaces": {
       "type": "object", "additionalProperties": false, "required": ["workspaces"],
       "properties": {"workspaces": {"type": "array", "items": {"$ref": "#/$defs/Workspace"}}}

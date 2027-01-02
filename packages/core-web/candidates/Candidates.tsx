@@ -6,6 +6,8 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { Registration, type Names, type RegistrationStatus } from "./Registration";
 import { DetailPanel } from "../src/DetailPanel";
 import { useSite } from "../shell/context";
+import { Steady } from "../shell/Steady";
+import { deviceNames } from "../src/deviceNames";
 import { duration } from "../src/duration";
 import { EmptyState } from "../src/states";
 import { useShown } from "../src/useShown";
@@ -56,13 +58,15 @@ export function CandidateStatus({ report, retry }: { report: CandidateReport | n
     action={devices && <Button href={devices}>端末を追加する画面を開く</Button>}>
     端末を追加すると、未登録の時間が候補として並びます。
   </EmptyState>;
+  const names = deviceNames(report.devices, report.context.timeZone);
   return <>
     <Header variant="h3">端末別の同期状況</Header>
-    <p>基準時 {local(report.context.asOf, report.context.timeZone)}（{report.context.timeZone}）</p>
+    <Steady id="devices"><p>基準時 {local(report.context.asOf, report.context.timeZone)}（{report.context.timeZone}）</p>
     <ul className="home-list">{report.devices.map(device => <li key={device.number}>
-      端末 {device.number} · {device.latestCapture === null || device.lagSeconds === null ? "連続受領した記録なし" :
-        <>最終取得 {local(device.latestCapture, report.context.timeZone)} · 遅延 {duration(device.lagSeconds)}</>}
-    </li>)}</ul>
+      {names.get(device.number)}{/* The delay grows with time. On a line of its own it never needs another one. */}
+      <span className="home-line">{device.latestCapture === null ? "連続受領した記録なし" : `最終取得 ${local(device.latestCapture, report.context.timeZone)}`}</span>
+      <span className="home-line">{device.lagSeconds === null ? "\u00a0" : `遅延 ${duration(device.lagSeconds)}`}</span>
+    </li>)}</ul></Steady>
   </>;
 }
 

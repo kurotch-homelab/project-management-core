@@ -27,6 +27,8 @@ solidtime v0.25.0 の公開実装を参照した。以下のパスは `/api/v1/`
 - `GET organizations/{id}/clients` と `GET organizations/{id}/projects` は `archived=all` で終了済みも取得する。`page` は 1 から順に増やし、応答の現在ページ、最終ページ、ページサイズ、総件数、受信件数を照合する。[クライアント一覧](https://github.com/solidtime-io/solidtime/blob/c7afc0c22bed7559b2078ad5e484cf38d946ae18/app/Http/Controllers/Api/V1/ClientController.php)・[案件一覧](https://github.com/solidtime-io/solidtime/blob/c7afc0c22bed7559b2078ad5e484cf38d946ae18/app/Http/Controllers/Api/V1/ProjectController.php)
 - `GET organizations/{id}/time-entries` は既定の `member` で全要求に `member_id` を指定し、`organization` では省略する。`limit=100` と受信済み件数の `offset` を送り、`meta.total` まで取得する。各行の `organization_id` を照合し、`user_id` が UUID であることを確認する。`member` では `user_id` も本人と照合する。[時間記録一覧](https://github.com/solidtime-io/solidtime/blob/c7afc0c22bed7559b2078ad5e484cf38d946ae18/app/Http/Controllers/Api/V1/TimeEntryController.php#L117-L189)・[記録の応答形式](https://github.com/solidtime-io/solidtime/blob/c7afc0c22bed7559b2078ad5e484cf38d946ae18/app/Http/Resources/V1/TimeEntry/TimeEntryResource.php)
 
+- 報告書では、開始時刻の範囲を指定して `start`、`end`、`limit=500` で取得する。2 ページ目からは 4 件ずつ並べて読み、総件数と ID の重複を照合する。終了時刻では絞り込めないため、期間より前に始まった長い記録は `findLongEntries` が全履歴から探す。どちらの条件も開始時刻に対するもので、`start` を含み `end` を含まない。[絞り込みの実装](https://github.com/solidtime-io/solidtime/blob/c7afc0c22bed7559b2078ad5e484cf38d946ae18/app/Service/TimeEntryFilter.php)
+
 `SOLIDTIME_ENTRY_SCOPE=organization` では、選択した組織の全アカウントの記録を本人の `memberId` に正規化する。請求対象の実働は、異なる記録の区間が重なってもそれぞれ加算する。報告書の素材と未登録候補の照合にも同じ範囲を使う。組織全体を閲覧する権限がなく 403 が返れば取得失敗となる。確認済みの時間登録はどちらの設定でも接続中のメンバーに行い、応答の `user_id` を本人と照合する。
 
 取得に失敗した場合、本人の所属を確定できない場合、ページ間で件数が変化した場合や ID が重複した場合は例外で終了する。全件を確認した空の一覧は空配列で返す。上流のページ間で同時更新があった場合、各ページを同一時点のスナップショットとして取得する保証はない。

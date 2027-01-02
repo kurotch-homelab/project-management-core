@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Pool } from "pg";
+import { hang } from "../test/databases.mjs";
+import { createPool } from "../database/index.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { fork } from "node:child_process";
 import { once } from "node:events";
@@ -12,7 +13,7 @@ import { checkDirectoryOutage } from "./directory-outage.mjs";
 import { dispatchCases, checkDispatch } from "./grant-cases.mjs";
 import { exampleExtensions, month, secondClient } from "../test/extension-fixture.mjs";
 
-test("owner HTTP gates settings, each invocation and queued jobs against durable client scope", { timeout: 90_000 }, async t => {
+test("owner HTTP gates settings, each invocation and queued jobs against durable client scope", { timeout: hang }, async t => {
   assert.ok(process.env.PGHOST?.startsWith("/"));
   const fixture = await ownerFixture(t, [organization, otherOrganization]);
   const { origin, env, upstream } = fixture;
@@ -61,7 +62,7 @@ test("owner HTTP gates settings, each invocation and queued jobs against durable
   assert.equal((await directory()).clients.length, 1);
   upstream.clients[1].is_archived = false;
   const a = first.headers;
-  const db = new Pool({ connectionString: url.href });
+  const db = createPool({ connectionString: url.href });
   t.after(() => db.end());
   const token = randomBytes(32).toString("base64url");
   const deviceId = "example-extension-device";

@@ -1,0 +1,66 @@
+{
+  "originalVersion": 1,
+  "current": true,
+  "revisions": [
+    {
+      "revision": 1,
+      "body": "作業を進めた\n## 案件A\n<!-- work project-a 2025-12-15 5400 -->\n### DONE\n確認作業",
+      "approvedAt": null,
+      "division": {
+        "kind": "parts",
+        "parts": [
+          {
+            "kind": "text",
+            "text": "作業を進めた",
+            "label": "概要"
+          },
+          {
+            "kind": "fixed",
+            "text": "\n## 案件A\n<!-- work project-a 2025-12-15 5400 -->\n",
+            "label": "案件A　1時間30分"
+          },
+          {
+            "kind": "fixed",
+            "text": "### DONE\n",
+            "label": "DONE"
+          },
+          {
+            "kind": "text",
+            "text": "確認作業",
+            "label": "案件A の DONE"
+          }
+        ]
+      }
+    },
+    {
+      "revision": 2,
+      "body": "一覧を直した\n## 案件A\n<!-- work project-a 2025-12-15 5400 -->\n### DONE\n並び順を直した",
+      "approvedAt": null,
+      "division": {
+        "kind": "parts",
+        "parts": [
+          {
+            "kind": "text",
+            "text": "一覧を直した",
+            "label": "概要"
+          },
+          {
+            "kind": "fixed",
+            "text": "\n## 案件A\n<!-- work project-a 2025-12-15 5400 -->\n",
+            "label": "案件A　1時間30分"
+          },
+          {
+            "kind": "fixed",
+            "text": "### DONE\n",
+            "label": "DONE"
+          },
+          {
+            "kind": "text",
+            "text": "並び順を直した",
+            "label": "案件A の DONE"
+          }
+        ]
+      }
+    }
+  ]
+}

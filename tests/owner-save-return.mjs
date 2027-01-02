@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { foreground, holdResponse } from "./foreground.mjs";
+import { answered, foreground, holdResponse } from "./foreground.mjs";
 
 export async function checkSaveReturn({ page, peer, origin, pool, upstream, clientId, view }) {
   const url = origin + "/v1/monthly-contracts";
@@ -30,12 +30,7 @@ export async function checkSaveReturn({ page, peer, origin, pool, upstream, clie
   const collect = req => { if (req.method() === "PUT" && req.url() === url) writes.push(req); };
   async function returnToEditor() {
     await peer.bringToFront();
-    const [latest] = await Promise.all([
-      page.waitForResponse(r => r.url() === monthly && r.request().method() === "GET"),
-      page.bringToFront().then(() => foreground(page, "focus")),
-    ]);
-    assert.equal(latest.status(), 200);
-    await latest.finished();
+    assert.equal(await answered(page, monthly, () => page.bringToFront().then(() => foreground(page, "focus"))), 200);
     await editor.getByText("最新の契約を確認中").waitFor({ state: "hidden" });
   }
   page.on("request", collect);

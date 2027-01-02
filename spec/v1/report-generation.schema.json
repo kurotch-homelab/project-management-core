@@ -1,0 +1,452 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Provider": {
+      "type": "string",
+      "enum": [
+        "claude",
+        "codex"
+      ]
+    },
+    "Sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "materials",
+        "entries",
+        "reports",
+        "omitted",
+        "workspaces",
+        "unused"
+      ],
+      "properties": {
+        "materials": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unused": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "workspace",
+              "reason",
+              "count"
+            ],
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "unassigned",
+                  "excluded",
+                  "unconfirmed"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "Generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "progress",
+        "reason",
+        "provider",
+        "device",
+        "steps",
+        "sources"
+      ],
+      "properties": {
+        "origin": {
+          "enum": [
+            "owner",
+            "auto"
+          ]
+        },
+        "progress": {
+          "enum": [
+            "waiting",
+            "preparing",
+            "generating",
+            "checking",
+            null
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provider"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sources": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sources"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "cancel",
+            "bullets"
+          ]
+        }
+      }
+    },
+    "Evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "total",
+        "materials",
+        "hidden"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "割り当て、所属、残っている素材の版。前のページと違えば、表示済みのページを捨てて最初から読み直す"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "materials": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "workspace",
+              "projectId",
+              "day",
+              "at",
+              "kind",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "day": {
+                "$ref": "./common.schema.json#/$defs/Date"
+              },
+              "at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "request",
+                  "reply",
+                  "commit",
+                  null
+                ]
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "hidden": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "割り当てが変わったため返さない素材の件数"
+        }
+      }
+    },
+    "Settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "automatic",
+        "provider",
+        "devices"
+      ],
+      "properties": {
+        "automatic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "version"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "problem": {
+              "type": "string",
+              "minLength": 1,
+              "description": "自動作成を始められずに待っている期間がある場合の理由。サーバーが間隔を延ばしながら再試行する"
+            },
+            "halted": {
+              "const": true,
+              "description": "拡張機能の版か、報告機能の設定が変わるまで再試行しない"
+            }
+          }
+        },
+        "provider": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "preferred",
+            "version"
+          ],
+          "properties": {
+            "preferred": {
+              "$ref": "#/$defs/Provider"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "number",
+              "name",
+              "providers",
+              "active"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Provider"
+                }
+              },
+              "active": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "AutomaticUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "version"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "ProviderUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preferred",
+        "version"
+      ],
+      "properties": {
+        "preferred": {
+          "$ref": "#/$defs/Provider"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "Standing": {
+      "type": "object",
+      "description": "保存済みの下書きの元になったものが、今も作成したときのままか",
+      "additionalProperties": false,
+      "required": [
+        "routing",
+        "time",
+        "deleted"
+      ],
+      "properties": {
+        "routing": {
+          "enum": [
+            "current",
+            "changed",
+            "unknown"
+          ],
+          "description": "作業場所の割り当て、除外、案件の所属。unknown は記録がない以前の下書き"
+        },
+        "time": {
+          "enum": [
+            "current",
+            "changed",
+            "unknown",
+            "unavailable"
+          ],
+          "description": "時間記録と登録時間。unavailable は今は読み取れない"
+        },
+        "deleted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "元の素材のうち、本人が削除した件数"
+        },
+        "registered": {
+          "$ref": "#/$defs/CheckedTime",
+          "description": "今の登録時間。本文をこれに合わせた版を保存するときに、そのまま time に渡す。読み取れないときは省く"
+        }
+      }
+    },
+    "CheckedTime": {
+      "type": "object",
+      "description": "登録時間。時間のない日は含まない。並び順は問わない",
+      "additionalProperties": false,
+      "required": [
+        "hours",
+        "entries"
+      ],
+      "properties": {
+        "hours": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "projectId",
+              "date",
+              "seconds"
+            ],
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "date": {
+                "$ref": "./common.schema.json#/$defs/Date"
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        },
+        "entries": {
+          "type": "array",
+          "maxItems": 10000,
+          "description": "数えた時間記録の ID",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

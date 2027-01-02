@@ -14,7 +14,8 @@ export interface WorkRow {
 export type ClientWork = ReturnType<typeof evaluateMonthlyContract> & {
   clientName: string;
   editScope?: string;
-  projectForecasts?: readonly { projectId: string; status: "available" | "preparing" | "unavailable"; seconds: number | null }[];
+  projectForecasts?: readonly { projectId: string; status: "available" | "preparing" | "unavailable"; seconds: number | null;
+    /** Days with usable history, if fewer than the sample has. */ historyDays?: number }[];
   forecastSample?: { method: "weekday" | "completedDays"; from: string; through: string };
   contract: Contract;
   actual: { status: "available"; seconds: number; breakdown: WorkRow[] }

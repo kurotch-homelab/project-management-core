@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'apps/agent/**'
+      - 'package.json'
       - 'packages/protocol/**'
       - '.github/workflows/desktop-checks.yml'
 
@@ -41,6 +42,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
       - name: Confirm checkout and SDK
         run: |
           git rev-parse HEAD
@@ -48,6 +54,9 @@ jobs:
           dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
           dotnet --version
           [[ "$(dotnet --version)" == 10.* ]]
+
+      - name: Verify process ownership
+        run: node --test apps/agent/Desktop/tests/process-boundary.test.mjs
 
       - name: Menu and sync checks
         run: |
@@ -62,11 +71,40 @@ jobs:
           dotnet build "$project" -c Release -r "$RID" --warnaserror
           dotnet run --project "$project" -c Release -r "$RID" --no-build -- --native-file-identity "$RID"
 
+      - name: Register and remove a macOS bundle login item
+        if: runner.os == 'macOS'
+        run: bash apps/agent/Desktop/tests/macos-login-item.sh
+
+      - name: Check desktop material selection and redaction
+        run: |
+          checks="apps/agent/Desktop/tests/bin/Release/net10.0/$RID/DesktopChecks.dll"
+          node apps/agent/Desktop/tests/material-properties.mjs dotnet "$checks"
+          node apps/agent/Desktop/tests/redaction-quote-positions.mjs dotnet "$checks"
+          node apps/agent/Desktop/tests/compare-redaction.mjs --check dotnet "$checks" --redact-fixtures
+
       - name: Publish and check local outputs
         run: |
           out=build/desktop-publish
           dotnet publish apps/agent/Desktop/Agent.Desktop.csproj -c Release -r "$RID" \
-            --self-contained false --warnaserror --output "$out"
+            --self-contained true --warnaserror --output "$out"
           for file in "$APPHOST" Agent.Desktop.dll Agent.Desktop.deps.json Agent.Desktop.runtimeconfig.json; do
             test -s "$out/$file"
           done
+
+      - name: Assemble macOS application
+        if: runner.os == 'macOS'
+        run: |
+          bundle=build/Agent.app/Contents
+          mkdir -p "$bundle/MacOS" "$bundle/Resources"
+          cp -R build/desktop-publish/. "$bundle/MacOS/"
+          cp apps/agent/Desktop/Assets/tray.icns "$bundle/Resources/"
+          mv "$bundle/MacOS/Info.plist" "$bundle/"
+          plutil -lint "$bundle/Info.plist"
+
+      - name: Exercise the published Windows fixture
+        if: runner.os == 'Windows'
+        run: |
+          dotnet publish apps/agent/Desktop/Agent.Desktop.csproj -c Release -r "$RID" \
+            --self-contained true -p:AgentFixtureMode=true --warnaserror -o build/fixture
+          dotnet run --project apps/agent/Desktop/tests/DesktopChecks.csproj -c Release -r "$RID" \
+            -- --published-v2 "$(cygpath -w "$PWD/build/fixture/$APPHOST")"

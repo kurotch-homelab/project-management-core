@@ -11,11 +11,17 @@
   "devices": [
     {
       "number": 1,
+      "name": "自宅のPC",
+      "platform": "windows",
+      "registeredAt": "2025-12-01T00:00:00Z",
       "latestCapture": "2025-12-24T11:00:01Z",
       "lagSeconds": 3599
     },
     {
       "number": 2,
+      "name": null,
+      "platform": "macos",
+      "registeredAt": "2025-12-02T00:00:00Z",
       "latestCapture": "2025-12-24T11:00:00Z",
       "lagSeconds": 3600
     }

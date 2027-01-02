@@ -98,6 +98,10 @@ for (const request of invalid.requests) {
   assert.deepEqual(receive(new Map(), request, device), sync(invalid.response, 400));
 }
 for (const request of invalid.accepted) assert.equal(receive(new Map(), sync(request), device).receivedThrough, 1);
+const refusals = read("examples/v2/refused-credential.json");
+for (const {response} of refusals.cases) sync(response, 401);
+for (const response of refusals.invalidResponses) assert.equal(v2("CredentialExpired")(response), false, JSON.stringify(response));
+assert.equal(v1("CredentialExpired")({...refusals.cases[0].response, protocolVersion: 1}), false);
 const many = length => ({...retry.request, events: Array.from({length}, (_, i) =>
   ({...retry.request.events[0], eventId: "interval-" + (i + 1), position: i + 1}))});
 assert.equal(receive(new Map(), many(500), device).receivedThrough, 500);
