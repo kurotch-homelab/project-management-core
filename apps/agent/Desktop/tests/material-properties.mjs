@@ -107,6 +107,36 @@ example("[curl -u a:demo](https://example.test/help) を開いた","[curl -u a:"
 example("**demo -pAb42**、完了","**demo -p"+mark+"**、完了");
 example("| \x60redis-cli -a word\x60 | 接続できた |");
 example("\x60curl -u\x60 オプションを説明しました。\x60-p\x60 も同じです。");
+const valueEntries = [
+  ["password=", "", "password="], ["password: str=", "", "password: "+mark+"="],
+  ['<token password=', '>done</token>', '<token password='],
+  ["demo -p", "", "demo -p"], ["demo -u example:", "", "demo -u example:"],
+  ["demo --user=example:", "", "demo --user=example:"],
+  ["demo --proxy-user example:", "", "demo --proxy-user example:"],
+];
+for (const [prefix,suffix,savedPrefix] of valueEntries) {
+  for (const quote of ["", "'", '"', '\\"']) {
+    const value=quote?"sample 42":"sample42";
+    for (const decoration of ["","*","**","_","__","~","~~","\x60"]) {
+      for (const [before,after] of [["",""],["説明（","）、完了"],["before ",". next"],["(",")"],["[","]"],["{","}"],["「","」"],["【","】"]]) {
+        example(before+decoration+prefix+quote+value+quote+suffix+decoration+after,
+                before+decoration+savedPrefix+quote+mark+quote+suffix+decoration+after);
+      }
+    }
+  }
+}
+for(const q of ["'",'"','\\"']) {
+  for(const value of ["X","1234","a b","甲 乙"]) example("demo -p"+q+value+q,"demo -p"+q+mark+q);
+  for(const value of ["src/App","12:34"]) example("demo -p"+q+value+q);
+  example("demo -u "+q+"app:前半 後半"+q,"demo -u "+q+"app:"+mark+q);
+}
+example("demo -pSecret!","demo -p"+mark+"!");
+example("demo -pSecret!!","demo -p"+mark+"!");
+example("demo -pAb!cd を確認","demo -p"+mark+" を確認");
+example('demo -u \'app:left"right\' 後','demo -u \'app:'+mark+'\' 後');
+example('demo -p"a\\"b" 後','demo -p"'+mark+'" 後');
+example("password: str=\x60sample42\x60","password: "+mark+"=\x60"+mark+"\x60");
+example("password=(\\\"Demo42) 後","password=(\\\""+mark+") 後");
 const actual=device("--redact-fixtures",inputs);
 for(const [i,result] of actual.entries()) {
   assert.equal(result,expected[i],inputs[i]);
