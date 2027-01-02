@@ -350,8 +350,8 @@
   },
   {
     "input": "const password: string = \"example\"",
-    "expected": "const password: string = \"[伏せ字]\"",
-    "reason": "型名を残し、代入された値を伏せる。"
+    "expected": "const password: [伏せ字] = \"[伏せ字]\"",
+    "reason": "型名とパディング付きの値を区別できないので両方を伏せる。"
   },
   {
     "input": "if password == \"example\"",
