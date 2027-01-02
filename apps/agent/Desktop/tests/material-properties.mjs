@@ -149,7 +149,8 @@ for (const [prefix,suffix,savedPrefix] of valueEntries) {
 }
 for(const q of ["'",'"','\\"']) {
   for(const value of ["X","1234","a b"]) example("demo -p"+q+value+q,"demo -p"+q+mark+q);
-  for(const value of ["src/App","12:34"]) example("demo -p"+q+value+q);
+  for(const v of ["src/App","12:34"]) example("demo -p"+q+v+q,"demo -p"+q+mark+q);
+  example("demo -p"+q+"123"+q);
   example("demo -u "+q+"app:前半 後半"+q);
   example("demo -p"+q+"甲 乙"+q);
 }
@@ -202,6 +203,17 @@ for(const ch of ["𠀀","𛀀","ㇰ","㋐","𱁬"]) example("demo -p'"+ch+"の�
 const longSequence=Array(4096).fill('{"field":"Demo42"}').join(",");
 const list="tokens: ["+longSequence+"] を追加";
 assert.deepEqual(device("--redact-fixtures",[list]),[list.replaceAll("Demo42",mark)]);
+for (const [before,after] of [["-p",""],["-u app:",""],["password: str=",""],
+  ["secrets: [","]"],["<password>","</password>"],["token: Bearer ",""],["Bearer ",""]]) {
+  const nested="\x60\x27Example42\x27\x60", empty="\x27\x27Example42";
+  example(before+nested+after,before+nested.replace("Example42",mark)+after);
+  example(before+empty+after,(before==="password: str="?"password: "+mark:before)+empty+after);
+}
+example("-u app:1234","-u app:"+mark);
+example("Bearer X7");
+example('Bearer "Example42 guide"');
+example("-u 1000:abcd");
+example("-p\x27false\x27");
 const actual=device("--redact-fixtures",inputs);
 for(const [i,result] of actual.entries()) {
   assert.equal(result,expected[i],inputs[i]);

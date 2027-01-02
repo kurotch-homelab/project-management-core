@@ -18,6 +18,11 @@ function enclosure(line, at) {
 }
 
 function value(line, start, close) {
+  while(close && pairs.has(line[start])) {
+    if(line[start]===close) return undefined;
+    close=enclosure(line,start++);
+    if(!close) return undefined;
+  }
   const closing = close && line.indexOf(close, start);
   let text;
   if (closing !== undefined && closing >= start && !japanese.test(line.slice(start, closing))) {
@@ -147,14 +152,12 @@ export function referenceArgument(source) {
   const flag=source.includes("mysql -p")?"mysql -p":"curl -u app";
   let at=source.indexOf(flag)+flag.length;
   if(flag==="curl -u app" && source[at++]!==":") return source;
-  const pair=pairs.get(source[at]);
-  if(pair && (!source[at+1] || source[at+1]===pair || /\s/u.test(source[at+1]) || japanese.test(source[at+1]))) return source;
-  if(pair) at++;
-  const right=pair?source.indexOf(pair,at):-1;
-  const quoted=right>=0 && !japanese.test(source.slice(at,right));
-  const raw=quoted?source.slice(at,right):source.slice(at).match(/^[\x21-\x7e]*/)[0].split(/[<>"\x27\x60]/)[0];
-  const val=quoted?raw:raw.replace(/[)\]}|*_~]*[.,!?:;]?[)\]}|*_~]*$/u,"");
-  if(!val || /^\d+$/.test(val) && (flag==="curl -u app" || !quoted)) return source;
-  if(flag==="mysql -p" && (/[\\/]/.test(val) || /^\d+:\d+$/.test(val) || !quoted && (val.length<4 || /^[a-z]+$/i.test(val) && !/[.,!?:;]/.test(raw[val.length]??"")))) return source;
-  return source.slice(0,at)+mask+source.slice(at+val.length);
+  const close=enclosure(source,at);
+  if(pairs.has(source[at]) && !close) return source;
+  const field=value(source,at+(close?1:0),close);
+  if(!field) return source;
+  const val=field.text;
+  if(flag==="mysql -p" && !close && (/[\\/]/.test(val) || /^\d+(?::\d+)?$/.test(val) || val.length<4 || /^[a-z]+$/i.test(val) && !/[.,!?:;]/.test(source[field.end]??""))) return source;
+  if(/^(?:\d{1,3}|true|false|null|none)$/i.test(val)) return source;
+  return source.slice(0,field.start)+mask+source.slice(field.end);
 }

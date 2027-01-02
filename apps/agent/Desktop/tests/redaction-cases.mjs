@@ -51,7 +51,7 @@ export function* sequenceCases() {
 
 export function* quoteCases() {
   const openings=["password=","password: ","パスワードは ","--api-key ","mysql -p","curl -u app:","token is ","password: str = "];
-  const separators=["=",": ","は "," ","",":"," is "," = "];
+  const separators=["=",": ","は "," ","",""," is "," = "];
   const prose=[[" を確認し、","結果"," です。"],[" and ","user"," field."],["、","次","。"],[" で ","v1.2"," に"]];
   const quote=["","'","\"","\x60"];
   for(const [i,opening] of openings.entries()) {
@@ -63,7 +63,8 @@ export function* quoteCases() {
           const input="検証 "+q[0]+name+q[1]+separator+q[2]+value+q[3]+before+q[4]+word+q[5]+after;
           const found=input.match(/password|パスワード|--api-key|token/);
           const result=found?referenceExample(input,found.index+found[0].length):{expected:referenceArgument(input),rule:opening.startsWith("mysql")?"attached-argument":"user-argument"};
-          yield {input,...result};
+          const balanced=(q[0]===q[1] || name==="mysql -p") && q[2]===q[3] && q[4]===q[5];
+          yield {input,...result,name,quotes:q,balanced,sample:value};
         }
       }
   }
