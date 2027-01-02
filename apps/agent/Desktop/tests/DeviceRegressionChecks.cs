@@ -188,9 +188,16 @@ internal static partial class Program
         }
         finally { temp.Delete(true); }
     }
+    // On Unix a pipe is a file below TMPDIR, which these tests change for the child. A full path names the same pipe for
+    // both, and is short enough for a socket.
+    static string TestChannel()
+    {
+        var name = "agent-test-" + Guid.NewGuid().ToString("N")[..12];
+        return OperatingSystem.IsWindows() ? name : "/tmp/" + name;
+    }
     static async Task StopOrphan(string exe, string[] prefix)
     {
-        var channel = "tree-" + Guid.NewGuid().ToString("N")[..12]; // A macOS socket path holds 104 characters.
+        var channel = TestChannel();
         using var pipe = new System.IO.Pipes.NamedPipeServerStream(channel, System.IO.Pipes.PipeDirection.In, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var info = new System.Diagnostics.ProcessStartInfo(exe) { CreateNoWindow = true, UseShellExecute = false };
