@@ -51,7 +51,7 @@ async function serve(t, root) {
     if (pathname.startsWith("/v1/") || pathname === "/api/health") {
       await new Promise(done => setTimeout(done, delays[asked++ % delays.length]));
       if (pathname === "/api/health") return res.end("ok");
-      const body = pathname === "/v1/extensions" ? state.extensions : answers[pathname];
+      const body = pathname === "/v1/extensions" ? state.extensions : state.answers?.[pathname] ?? answers[pathname];
       const status = state.mode === "guest" ? 401 : state.mode === "failed" || !body ? 503 : 200;
       return res.writeHead(status, { "Content-Type": "application/json", ETag: '"synthetic"', "Contract-Edit-Scope": "0".repeat(64),
         "Extension-View-Scope": "synthetic", "Project-View-Scope": "synthetic" }).end(JSON.stringify(status === 200 ? body : { code: "unavailable" }));
@@ -140,5 +140,72 @@ for (const composition of [null, "late.ts"]) test(`the menu and the headings sta
       await page.close();
       assert.deepEqual({ loaded, again, kept }, { loaded: [], again: [], kept: scrolled });
     })));
+  });
+});
+
+/** The device page stays on screen while it reads again, so nothing it says may need more or less room afterwards. */
+test("time and other answers move nothing on the device page", { timeout: 120_000 }, async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, ignoreDefaultArgs: ["--hide-scrollbars"] });
+  t.after(() => browser.close());
+  const { state, origin } = await serve(t, "apps/web/dist");
+  const minute = 60_000, hour = 60 * minute, day = 24 * hour;
+  const start = Date.parse("2026-02-10T03:00:00Z");
+  const at = time => new Date(time).toISOString().replace(".000Z", "Z");
+  const example = answers["/v1/devices"].devices[0];
+  const device = (number, changes) => ({ ...example, deviceId: "demo-" + number, number, name: "PC" + number, lastSeenAt: at(start), latestCapture: at(start - 90_000), ...changes });
+  const devices = [device(1), device(2, { expiresAt: at(start + 31 * day) }), device(3, { lastSeenAt: null, latestCapture: null, expiresAt: null }),
+    device(4, { revokedAt: at(start - day) })];
+  const { workspaces } = answers["/v1/workspaces"];
+  for (const width of [1280, 1000, 375]) await t.test(`${width}px`, async t => {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "ja-JP" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(8000);
+    await context.addInitScript(watch);
+    const page = await context.newPage();
+    const answer = (list = devices, places = workspaces) => { state.answers = { "/v1/devices": { devices: list }, "/v1/workspaces": { workspaces: places } }; };
+    answer();
+    await page.clock.setFixedTime(start + 1000);
+    await page.goto(origin + "/?view=devices");
+    const headings = page.getByRole("main").getByRole("heading", { level: 2 });
+    await headings.filter({ hasText: "作業場所" }).waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const scrolled = await page.evaluate(() => scrollY);
+    async function again(name) {
+      const read = page.waitForResponse("**/v1/projects");
+      await page.evaluate(() => { window.layout.moved = []; window.dispatchEvent(new Event("focus")); });
+      await read;
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
+      assert.deepEqual([await page.evaluate(() => window.layout.moved), await page.evaluate(() => scrollY)], [[], scrolled], name);
+    }
+    for (const [name, later] of Object.entries({ "1分": minute, "9分": 9 * minute, "10分": 10 * minute, "59分": 59 * minute, "1時間": hour, "47時間": 47 * hour, "2日": 2 * day,
+      "3日": 3 * day, "12日": 12 * day, "32日": 32 * day, "400日": 400 * day, "戻る": 1000 })) {
+      await page.clock.setFixedTime(start + later);
+      await again(name);
+    }
+    // Everything a device reports can become longer, shorter or unknown.
+    for (const changes of [{ appVersion: "10.20.30-preview.20260210.1234567890.long", pending: 123_456_789 }, { lastSeenAt: null, latestCapture: null, appVersion: null, pending: null, expiresAt: null, platform: null },
+      { lastSeenAt: at(start - 1000 * day), latestCapture: at(start - 1000 * day), expiresAt: at(start - day) }]) {
+      answer(devices.map(row => row.revokedAt ? row : { ...row, ...changes }), workspaces.map(row => ({ ...row, latestCapture: changes.latestCapture ?? null })));
+      await again(JSON.stringify(changes));
+    }
+    // Other rows wait until the owner asks for them.
+    const other = page.getByRole("button", { name: "最新の一覧を表示" });
+    assert.equal(await other.count(), 0);
+    for (const [list, places] of [[[...devices, device(5)], workspaces], [devices.slice(1), workspaces], [devices.with(0, device(1, { name: "とても長い名前の端末".repeat(6) })), workspaces],
+      [devices, [...workspaces, { ...workspaces[0], workspace: "新しい場所" }]], [devices, []], [devices.map(row => ({ ...row, revokedAt: at(start) })), workspaces]]) {
+      answer(list, places);
+      await again("other rows");
+      await other.waitFor();
+    }
+    answer();
+    await again("the same rows again");
+    await other.waitFor({ state: "detached" });
+    answer([...devices, device(5)]);
+    await again("one more");
+    await other.press("Enter");
+    await page.getByText("PC5", { exact: true }).waitFor();
+    await other.waitFor({ state: "detached" });
   });
 });

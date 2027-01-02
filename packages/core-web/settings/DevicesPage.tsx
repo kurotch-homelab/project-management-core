@@ -17,7 +17,7 @@ import type { Directory } from "../shell/search";
 import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { DevicePairing } from "./DevicePairing";
 import { deviceNames, platforms } from "../src/deviceNames";
-import { ago, deviceStates, send, type Device, type Workspace } from "./devices";
+import { ago, deviceStates, rows, send, type Device, type Workspace } from "./devices";
 import { Workspaces } from "./Workspaces";
 import "./settings.css";
 
@@ -92,6 +92,10 @@ function DeviceChange({ kind, device, label, close, settled, signedOut }: {
 
 export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
   const [data, setData] = useState<Data | null>(null);
+  const shown = useRef<Data | null>(null);
+  shown.current = data;
+  /** Read again in the background, with other rows than the ones on screen. They wait until the owner asks for them. */
+  const [other, setOther] = useState<Data | null>(null);
   const [problem, setProblem] = useState<"guest" | "unconnected" | "failed" | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -105,11 +109,13 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
   const forget = useCallback((next: "guest" | "unconnected" | null) => {
     known.current = [];
     setData(null);
+    setOther(null);
     setDialog(null);
     setMessage("");
     setProblem(next);
   }, []);
-  const load = useCallback(async () => {
+  /** In the background nothing on the screen may move. What the owner did is shown at once. */
+  const load = useCallback(async (background = false) => {
     const current = ++turn.current;
     request.current?.abort();
     const controller = new AbortController();
@@ -126,7 +132,10 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
         }),
       ]);
       if (current !== turn.current) return;
-      setData({ devices, workspaces, directory });
+      const next = { devices, workspaces, directory }, before = shown.current;
+      const wait = background && before !== null && rows(before.devices, before.workspaces) !== rows(devices, workspaces);
+      setOther(wait ? next : null);
+      if (!wait) setData(next);
       setProblem(null);
     } catch (error) {
       if (current !== turn.current) return;
@@ -140,8 +149,8 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
 
   useEffect(() => {
     void load();
-    function visible() { if (document.visibilityState === "visible") void load(); }
-    function restored(event: PageTransitionEvent) { if (event.persisted) void load(); }
+    function visible() { if (document.visibilityState === "visible") void load(true); }
+    function restored(event: PageTransitionEvent) { if (event.persisted) void load(true); }
     const changes = new BroadcastChannel("owner-connection");
     // Another owner or organization must not see what was read before.
     changes.onmessage = () => { forget(null); void load(); };
@@ -191,7 +200,9 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
   const nameOf = (device: Device) => deviceNames([...(data?.devices ?? []).filter(item => item.deviceId !== device.deviceId), device], timeZone).get(device.number)!;
   const times = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "medium", timeStyle: "short" });
   const format = (instant: string) => times.format(new Date(instant));
-  const since = (instant: string | null) => instant === null ? "不明" : `${format(instant)}（${ago(instant, now)}）`;
+  // The time that has passed has a line of its own. Beside the date it would sometimes need a second one.
+  const since = (instant: string | null, never: string) => <div className="device-line">{instant === null ? never : format(instant)}
+    <div className="device-note">{instant === null ? "\u00a0" : ago(instant, now)}</div></div>;
   const active = data?.devices.filter(device => device.revokedAt === null) ?? [];
   const revoked = data?.devices.filter(device => device.revokedAt !== null) ?? [];
   const failure = problem === "failed" && <Alert type="error" action={<SpaceBetween direction="horizontal" size="xs">
@@ -200,7 +211,8 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
   return <><ContentLayout header={<Header variant="h1" description="作業時間の候補を送る端末と、作業場所ごとの案件を管理します。"
     actions={data && <Button variant="primary" ref={addButton} onClick={() => open({ kind: "add" })}>端末を追加</Button>}>端末</Header>}>
     <div className="device-page">
-      <Notice>{message && <Alert type="success">{message}</Alert>}{data && failure}</Notice>
+      <Notice>{message && <Alert type="success">{message}</Alert>}{data && failure}{data && other && <Alert type="info"
+        action={<Button onClick={() => { setData(other); setOther(null); }}>最新の一覧を表示</Button>}>端末か作業場所の一覧が変わりました。</Alert>}</Notice>
       {!data && failure}
       {problem === "guest" && <Container><SignedOut>端末を表示するには、本人確認のためログインしてください。</SignedOut></Container>}
       {problem === "unconnected" && <Container><EmptyState title="時間記録の組織を選んでいません" action={<ConnectionsLink />}>
@@ -214,14 +226,14 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
           cardDefinition={{
             header: device => <SpaceBetween size="xxs">
               <span className="device-name">{nameOf(device)}</span>
-              {deviceStates(device, now).map(state => <StatusIndicator key={state.text} type={state.type}>{state.text}</StatusIndicator>)}
+              <div className="device-states">{deviceStates(device, now).map(state => <StatusIndicator key={state.text} type={state.type}>{state.text}</StatusIndicator>)}</div>
             </SpaceBetween>,
             sections: [
               { id: "facts", content: device => <KeyValuePairs columns={2} items={[
-                { label: "最終通信", value: since(device.lastSeenAt) },
-                { label: "最後の記録", value: device.latestCapture === null ? "まだありません" : since(device.latestCapture) },
+                { label: "最終通信", value: since(device.lastSeenAt, "不明") },
+                { label: "最後の記録", value: since(device.latestCapture, "まだありません") },
                 { label: "未送信", value: device.pending === null ? "不明" : `${device.pending.toLocaleString("ja-JP")}件` },
-                { label: "アプリの版", value: device.appVersion ?? "不明" },
+                { label: "アプリの版", value: <div className="device-line" title={device.appVersion ?? undefined}>{device.appVersion ?? "不明"}</div> },
                 { label: "期限", value: device.expiresAt === null ? "なし" : format(device.expiresAt) },
                 { label: "種類", value: device.platform ? platforms[device.platform] : "不明" },
               ]} /> },

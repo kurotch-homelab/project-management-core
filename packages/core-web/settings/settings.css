@@ -28,3 +28,6 @@
 .report-parts p { margin: 0; }
 /* A month has many fields. Each is as tall as its text, within limits. */
 .report-parts textarea { field-sizing: content; min-block-size: 3.5rem; max-block-size: 20rem; }
+/* These keep their height whatever they say, because the page reads again while it is on screen. */
+.device-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-states { display: grid; align-content: start; min-block-size: 2.5rem; line-height: 1.25rem; }
