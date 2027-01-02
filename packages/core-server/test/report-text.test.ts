@@ -1,43 +1,18 @@
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { duePeriods } from "../reports/automatic.ts";
 import { generalInstructions, limits, reportPrompt } from "../reports/prompts.ts";
-import { extractReport, plain, redact } from "../reports/redact.ts";
+import { extractReport, plain } from "../reports/redact.ts";
 import { finishedMaximum, finishReport, readReport, splitSections } from "../reports/sections.ts";
 import { clientSeconds, routeMaterials } from "../reports/routing.ts";
 import { chunks, fit, materialPieces } from "../reports/selection.ts";
 
-test("secrets and absolute paths are hidden, and ordinary sentences stay", () => {
-  const hidden = ["synthetic-value-1", "c3ludGhldGljOnZhbHVl", "eyJhbGciOiJub25lIn0.eyJzdWIiOiJleGFtcGxlIn0.c2lnbmF0dXJl", "ghp_" + "a1".repeat(18), "AKIA" + "EXAMPLE1".repeat(2),
-    "sk-example-" + "0".repeat(20), "MIIexamplekeybody"];
-  const text = [
-    `API_KEY=${hidden[0]}`, `"clientSecret": "${hidden[0]}"`, `password: ${hidden[0]}`, `パスワードは ${hidden[0]} です`, `--token ${hidden[0]} を指定`,
-    `Authorization: Basic ${hidden[1]}`, `curl -H 'Bearer ${hidden[2]}'`, `値 ${hidden[2]}`, hidden[3], hidden[4], hidden[5],
-    `https://user:${hidden[0]}@example.test/a`, `https://${hidden[0]}@example.test/a`,
-    `-----BEGIN PRIVATE KEY-----\n${hidden[6]}\n-----END PRIVATE KEY-----`, `-----BEGIN RSA PRIVATE KEY-----\n${hidden[6]}`,
-  ];
-  for (const line of text) {
-    const result = redact(line, "app");
-    assert.ok(result.includes("[伏せ字]"), line);
-    for (const value of hidden) assert.ok(!result.includes(value), result);
-    assert.equal(redact(result, "app"), result);
-  }
-  for (const path of ["C:\\Users\\example user\\app\\main.ts", "D:/work/app/main.ts", "/Users/example/app/main.ts", "/home/example/.ssh/id", "/c/Users/example/app",
-    "\\\\server\\share\\file.txt", "file:///home/example/a"]) assert.equal(redact(`${path} を直した`, "app"), "app を直した", path);
-  for (const line of ["トークンの上限を見直した", "パスワード再設定の画面を直した", "GET /v1/reports/a を追加", "https://example.test/home/page を確認", "12:30/13:00 に確認",
-    "Basic authentication の説明", "tokens を数える処理", "a/b/c の比較", "比率は 1:2 とした"]) assert.equal(redact(line, "app"), line);
-  const started = performance.now();
-  for (const unit of ["a", "password", "-----BEGIN PRIVATE KEY-----", "C:\\a b\\", "://a", "eyJaaaaaaaa.", "token = ", "AAAAAAAA\n", "/home/"]) redact(unit.repeat(4000), "app");
-  assert.ok(performance.now() - started < 3000);
-});
-
 test("only the marked report is taken from the output, without anything that loads or runs", () => {
   assert.equal(extractReport("考え中 <REPORT>古い</REPORT>\n<REPORT>\n# 題\r\n- a\u0007\u202e\n</REPORT> 以上", 100), "# 題\n- a");
   for (const output of ["", "本文", "<REPORT>開いたまま", "</REPORT><REPORT>", "<REPORT> \n </REPORT>", `<REPORT>${"a".repeat(101)}</REPORT>`]) assert.equal(extractReport(output, 100), null);
-  assert.equal(extractReport("<REPORT>入力 pass<!-- removed -->word=sample-value を変更</REPORT>", 100), "入力 password=[伏せ字] を変更");
+  assert.equal(extractReport("<REPORT>入力 pass<!-- removed -->word=sample-value を変更</REPORT>", 100), "入力 password=sample-value を変更");
   const body = extractReport("<REPORT>![画像](https://example.test/?q=1) ![x][y] <img src=x> <IFRAME> [a](javascript:alert) [b](https://example.test) <!-- 隠し --> Map<String> /home/example/a</REPORT>", 1000);
-  assert.equal(body, "画像 x &lt;img src=x> &lt;IFRAME> [a](#) [b](https://example.test)  Map<String> （パス）");
+  assert.equal(body, "画像 x &lt;img src=x> &lt;IFRAME> [a](#) [b](https://example.test)  Map<String> /home/example/a");
   assert.equal(plain("a\u0000b\tc\ud800d\r\ne"), "ab\tcd\ne");
 });
 
@@ -124,13 +99,5 @@ test("a report begins and ends once, with nothing around it", () => {
   for (const output of ["<REPORT>first <REPORT>second</REPORT> tail</REPORT>", "<REPORT>a</REPORT><REPORT>b</REPORT>", "前置き<REPORT>a</REPORT>", "<REPORT>a</REPORT>後書き",
     "<REPORT>a</REPORT></REPORT>", "<REPORT>a", "a</REPORT>", "<report>a</report>", "<REPORT>a <report> b</REPORT>", "</REPORT>a<REPORT>", "<REPORT>a < /REPORT > b</REPORT>", "<REPORT> </REPORT>"]) {
     assert.equal(readReport(output, 100), null, output);
-  }
-});
-
-test("shared device and server redaction examples", () => {
-  const examples = JSON.parse(readFileSync(new URL("../../protocol/examples/report-redaction.json", import.meta.url), "utf8"));
-  for (const { input, expected } of examples) {
-    assert.equal(redact(input, "作業場所"), expected, input);
-    assert.equal(redact(expected, "作業場所"), expected, "Repeated redaction of " + input);
   }
 });

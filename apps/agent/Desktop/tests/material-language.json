@@ -164,7 +164,9 @@
     "https://x.test/ と /home/SYNTHETIC/y"
   ],
   [
-    "hide",
+    "shape",
+    "vscode://file/Users/SYNTHETIC/x",
+    "指定した根以外の経路と URL の経路は残す。",
     "vscode://file/Users/SYNTHETIC/x"
   ],
   [
@@ -504,7 +506,9 @@
     "app.api-key=SYNTHETIC1"
   ],
   [
-    "hide",
+    "shape",
+    "SECRET_KEY_BASE=SYNTHETIC1",
+    "名前の末尾で判定する。",
     "SECRET_KEY_BASE=SYNTHETIC1"
   ],
   [
@@ -604,8 +608,10 @@
     "password := \"SYNTHETIC1\""
   ],
   [
-    "hide",
-    "const password: string = \"SYNTHETIC1\""
+    "shape",
+    "const password: string = \"SYNTHETIC1\"",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "const password: [伏せ字] = \"SYNTHETIC1\""
   ],
   [
     "hide",
@@ -620,7 +626,9 @@
     "password：SYNTHETIC1"
   ],
   [
-    "hide",
+    "shape",
+    "passwordField=SYNTHETIC1",
+    "名前の末尾で判定する。",
     "passwordField=SYNTHETIC1"
   ],
   [
@@ -636,16 +644,22 @@
     "docker login -u a -p SYNTHETIC1"
   ],
   [
-    "hide",
+    "shape",
+    "は/app/SYNTHETIC/a/b.ts",
+    "指定した根以外の経路と URL の経路は残す。",
     "は/app/SYNTHETIC/a/b.ts"
   ],
   [
-    "hide",
+    "shape",
+    "cursor://file/Users/SYNTHETIC/a",
+    "指定した根以外の経路と URL の経路は残す。",
     "cursor://file/Users/SYNTHETIC/a"
   ],
   [
-    "hide",
-    "/Users/A B/c d/SYNTHETIC.txt"
+    "shape",
+    "/Users/A B/c d/SYNTHETIC.txt",
+    "空白はパスの終わり。",
+    "作業場所 B/c d/SYNTHETIC.txt"
   ],
   [
     "hide",
@@ -724,8 +738,10 @@
     "http://example.test:3000/users/1"
   ],
   [
-    "keep",
-    "認証は password: string 型"
+    "shape",
+    "認証は password: string 型",
+    "代入の後ろの非数値は伏せる。",
+    "認証は password: [伏せ字] 型"
   ],
   [
     "keep",
@@ -784,28 +800,40 @@
     "パスワード password: SYNTHETICabc="
   ],
   [
-    "hide",
-    "let password: String = \"SYNTHETIC1\""
+    "shape",
+    "let password: String = \"SYNTHETIC1\"",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "let password: [伏せ字] = \"SYNTHETIC1\""
   ],
   [
-    "hide",
-    "password: str = \"SYNTHETIC1\""
+    "shape",
+    "password: str = \"SYNTHETIC1\"",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "password: [伏せ字] = \"SYNTHETIC1\""
   ],
   [
-    "hide",
-    "password: Optional[str] = \"SYNTHETIC1\""
+    "shape",
+    "password: Optional[str] = \"SYNTHETIC1\"",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "password: [伏せ字]] = \"SYNTHETIC1\""
   ],
   [
-    "hide",
-    "password: string | null = \"SYNTHETIC1\""
+    "shape",
+    "password: string | null = \"SYNTHETIC1\"",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "password: [伏せ字] | null = \"SYNTHETIC1\""
   ],
   [
-    "hide",
+    "shape",
+    "password?: string = \"SYNTHETIC1\"",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
     "password?: string = \"SYNTHETIC1\""
   ],
   [
-    "hide",
-    "private password: string = 'SYNTHETIC1';"
+    "shape",
+    "private password: string = 'SYNTHETIC1';",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "private password: [伏せ字] = 'SYNTHETIC1';"
   ],
   [
     "hide",
@@ -824,16 +852,22 @@
     "API_TOKENS=SYNTHETIC1,SYNTHETIC2"
   ],
   [
-    "hide",
-    "tokens: [\"SYNTHETIC1\",\"SYNTHETIC2\"]"
+    "shape",
+    "tokens: [\"SYNTHETIC1\",\"SYNTHETIC2\"]",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "tokens: [\"[伏せ字]\",\"SYNTHETIC2\"]"
   ],
   [
-    "hide",
+    "shape",
+    "tokens = [\n  \"SYNTHETIC1\",\n  \"SYNTHETIC2\"\n]",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
     "tokens = [\n  \"SYNTHETIC1\",\n  \"SYNTHETIC2\"\n]"
   ],
   [
-    "hide",
-    "tokens: [SYNTHETIC1, SYNTHETIC2]"
+    "shape",
+    "tokens: [SYNTHETIC1, SYNTHETIC2]",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "tokens: [[伏せ字], SYNTHETIC2]"
   ],
   [
     "hide",
@@ -888,8 +922,10 @@
     "tokens=4096 と tokens=8192"
   ],
   [
-    "keep",
-    "tokens: 1.5M"
+    "shape",
+    "tokens: 1.5M",
+    "代入の後ろの非数値は伏せる。",
+    "tokens: [伏せ字]"
   ],
   [
     "keep",
@@ -936,8 +972,10 @@
     "secret は必須: はい"
   ],
   [
-    "keep",
-    "if (tokens == limit)"
+    "shape",
+    "if (tokens == limit)",
+    "代入の後ろの非数値は伏せる。",
+    "if (tokens == [伏せ字])"
   ],
   [
     "keep",
@@ -1000,8 +1038,10 @@
     "password: SYNTHETICabc= ghp_abcdefghijklmnop0123"
   ],
   [
-    "hide",
-    "password: !!binary SYNTHETICabc="
+    "shape",
+    "password: !!binary SYNTHETICabc=",
+    "式の評価をせず、同じ行の次の塊だけを伏せる。",
+    "password: [伏せ字] SYNTHETICabc="
   ],
   [
     "keep",

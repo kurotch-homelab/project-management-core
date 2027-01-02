@@ -120,7 +120,6 @@
     "reports/plan",
     "reports/prompts",
     "reports/redact",
-    "reports/report-lexer",
     "reports/routing",
     "reports/sections",
     "reports/selection",
@@ -145,7 +144,6 @@
     "sync/transaction",
     "sync/workspaces"
   ],
-  "serverResources": ["dist/reports/redaction-grammar.json"],
   "migrations": [
     "contracts/001_monthly_contracts.sql",
     "extensions/001_client_extensions.sql",

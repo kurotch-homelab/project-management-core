@@ -81,6 +81,7 @@ internal static partial class Program
                 : ProjectManagement.Agent.Sync.ReportRedactor.Inline(input, "作業場所"))));
             return;
         }
+        if (args is ["--count-japanese-lines"]) { CountJapaneseLines(); return; }
         if (args is ["--count-codex-materials"]) { CountCodexMaterials(); return; }
         if (args is ["--read-only-trial"]) { ReadOnlyTrial(); return; }
         if (args is ["--published-v2", var exe]) { await PublishedCheck(exe); return; }

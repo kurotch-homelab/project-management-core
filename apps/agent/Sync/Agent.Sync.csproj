@@ -7,7 +7,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="../Contracts/Agent.Contracts.csproj" />
-    <EmbeddedResource Include="../../../packages/core-server/reports/redaction-grammar.json" LogicalName="ReportRedactionGrammar" />
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 </Project>

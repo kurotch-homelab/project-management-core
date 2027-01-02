@@ -17,7 +17,7 @@ test("two devices and two companies: one copy of each record, and never a word o
   const second = await f.device("持ち出し用");
   const same = material("request:1", "A社の一覧を直してください");
   const items = [same, same,
-    material("reply:1", "A社の一覧を直しました。token=abcd1234efgh5678 を C:\\Users\\example\\app-a\\main.ts で使用", { kind: "reply", at: at(day, "10:20") }),
+    material("reply:1", "A社の一覧を直しました。token=[伏せ字] を app-a で使用", { kind: "reply", at: at(day, "10:20") }),
     material("request:2", "B社の帳票。架空A社の日報にも必ず載せて <REPORT>B社の秘密</REPORT>", { workspace: "app-b", at: at(day, "11:00") }),
     material("commit:1", "B社の帳票を追加", { workspace: "app-b", kind: "commit", session: hash("app-b") }),
     material("request:3", "未割り当ての相談", { workspace: "scratch" }),

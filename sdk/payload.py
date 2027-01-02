@@ -34,7 +34,7 @@ def package_contents(root, name, manifest, files, license_text):
                 path = "dist/" + stem + suffix
                 contents[path] = (directory / path).read_bytes()
         if name == "core-server":
-            for path in files["migrations"] + files["serverResources"]:
+            for path in files["migrations"]:
                 contents[path] = (directory / path).read_bytes()
             for entry in manifest["exports"].values():
                 entry["types"] = entry["default"].removesuffix(".js") + ".d.ts"

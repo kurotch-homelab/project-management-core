@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {readFileSync} from "node:fs";
+
+const [command,...args] = process.argv.slice(2).filter(arg => arg !== "--bench");
+function device(mode, inputs) {
+  const run = spawnSync(command,[...args,mode],{input:JSON.stringify(inputs),encoding:"utf8",maxBuffer:100*1024*1024});
+  assert.equal(run.status,0,run.stderr);
+  return JSON.parse(run.stdout);
+}
+const reviewed=JSON.parse(readFileSync(new URL("./material-language.json",import.meta.url)));
+const inputs=[], expected=[];
+function example(input, output=input) { inputs.push(input); expected.push(output); }
+let state=71821;
+function random(n) { state=(Math.imul(state,1664525)+1013904223)>>>0;return Math.floor(state/4294967296*n); }
+function word(chars,n) { return Array.from({length:n},()=>chars[random(chars.length)]).join(""); }
+const letters="abcdefghijklmnopqrstuvwxyz", digits="0123456789", mark="[伏せ字]";
+for(let i=0;i<6000;i++) {
+  const stem=word(letters,3)+"a"+word(letters,3)+"e", suffix=["password","Token","API_KEY","credentials","_PASS"][i%5];
+  const name=stem+suffix+random(10), mixed=word(letters,7)+word(digits,6)+word(letters,6);
+  const secret=["ghp_"+mixed,Buffer.from(mixed).toString("base64"),word("abcde",6)+word("abcdef0123456789",29),mixed, mixed+"!/"+word(digits,8)][i%5];
+  const [before,after]=[["依頼 ", " を確認。"],["Review "," after testing."],["| "," |"],["- ",""],["", ""]][random(5)];
+  const g=random(9), sep=["=",": "," := "," == "," != "," => "," は "," is "," が "][g];
+  if(i%11===0) example(before+"<"+name+">"+secret+"</"+name+">"+after,before+"<"+name+">"+mark+"</"+name+">"+after);
+  else if(i%13===0) example(before+'<add key="'+name+'" value="'+secret+'"/>'+after,before+'<add key="'+name+'" value="'+mark+'"/>'+after);
+  else example(before+name+sep+secret+after,before+name+sep+mark+after);
+  example("- 画面: "+stem+" の説明を更新しました。");
+  example("Summary: update "+stem+"Widget"+random(10)+" in /"+stem+"/reports/v2.");
+  example("release-v"+random(60)+"."+random(60)+"."+random(60)+" on 2026-01-02");
+  example(name+"="+random(99999)+"に変更");
+  example("記録 "+mixed+" の確認","記録 "+mark+" の確認");
+  example("記録 "+mixed+"!/"+word(digits,8)+" の確認","記録 "+mark+" の確認");
+}
+for(const line of ["The token is stored in the vault.","getReportMaterialSelectionSummary","src/components/ReportTable2.test.tsx","docs/2026-01-02-release-notes.md","feature-report-materials-v2-fix","claude-opus-4-5-20251101","Basic auth","docker run -p 8080:80","- 画面: 表示しました。","fix: 集計を直す","Summary: all checks passed.","トークンを更新する処理を追加しました。","APIキーはサーバーに置きません。","class names were unified.","import the CSV feature was finished"]) example(line);
+for(const n of ["apikey","PGPASSWORD","dbpassword","password1","x-apikey","secretkey","アクセスキー","認証キー"])
+  example(n+": demo-2736",n+": "+mark);
+example("/tmp/a was removed and then docs/readme was updated","作業場所 was removed and then docs/readme was updated");
+example("token: \"abc の形を直しました。\n結論は合格です。","token: \""+mark+" の形を直しました。\n結論は合格です。");
+example("\ufeffSummary\r\nnext\u0000","Summary\nnext");
+const actual=device("--redact-fixtures",inputs);
+for(const [i,result] of actual.entries()) assert.equal(result,expected[i],inputs[i]);
+assert.deepEqual(device("--redact-fixtures",actual),actual);
+const historic=device("--redact-fixtures",reviewed.map(r=>r[1]));
+for(const [i,[policy,input,,result]] of reviewed.entries()) {
+  if(policy==="keep") assert.equal(historic[i],input,input);
+  else if(policy==="shape") assert.equal(historic[i],result,input);
+  else {assert.notEqual(historic[i],input,input);assert.doesNotMatch(historic[i],/SYNTH|1SYN/,input);}
+}
+assert.deepEqual(device("--redact-fixtures",historic),historic);
+const fence="\x60\x60\x60", omitted=n=>"（コード・ログ "+n+" 行を省略）";
+const materials=[
+  ["依頼\n"+fence+"js\n日本語\n"+fence+"\n結論","依頼\n"+omitted(3)+"\n結論"],
+  [fence+"js\n結論は合格",omitted(1)+"\n結論は合格"],
+  [fence+"npm test"+fence+" が通りました。\n結論",""+fence+"npm test"+fence+" が通りました。\n結論"],
+  ["+++ a\n--- b\n@@ c\n- 表示を直しました",omitted(3)+"\n- 表示を直しました"],
+  ["+++ a\n--- b\n# 結論","+++ a\n--- b\n# 結論"],
+  ["{ で始まる行を直しました。\n- **結論**: 合格です。","{ で始まる行を直しました。\n- **結論**: 合格です。"],
+  ["-----BEGIN PRIVATE KEY-----\nYWFhYQ==\n結論",mark+"\n結論"]
+];
+const samples=[...materials.map(([input])=>input),...inputs];
+const filtered=device("--material-fixtures",samples);
+for(const [i,value] of filtered.entries()) assert.equal(value,i<materials.length?materials[i][1]:expected[i-materials.length],samples[i]);
+assert.deepEqual(device("--material-fixtures",filtered),filtered);
+console.log(inputs.length+" chunk checks, "+reviewed.length+" review cases and "+samples.length+" material checks passed.");
+if(process.argv.includes("--bench")) {
+  for(const unit of ["basic (","依頼と結論を確認しました。\n","Ab3c94z!719 |\n"]) {
+    const sample=n=>unit.repeat(Math.ceil(n/unit.length)).slice(0,n);
+    const times=device("--material-times",[sample(120000),...Array.from({length:3},()=>[sample(2500000),sample(5000000)]).flat()]);
+    const med=a=>a.sort((x,y)=>x-y)[1];
+    const small=med([times[1],times[3],times[5]]),large=med([times[2],times[4],times[6]]);
+    console.log("2500000 / 5000000 UTF-16 units: "+small+" / "+large+" ms");
+    assert.ok(large<=small*2.7+40,"Doubling input should take roughly twice as long");
+  }
+}

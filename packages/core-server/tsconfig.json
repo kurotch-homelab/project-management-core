@@ -18,7 +18,6 @@
     "extensions/*.ts",
     "registration/*.ts",
     "reports/*.ts",
-    "reports/redaction-grammar.json",
     "summary/*.ts",
     "sync/*.ts"
   ],

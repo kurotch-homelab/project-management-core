@@ -4,7 +4,7 @@ import type { ExtensionScope } from "../extensions/registry.ts";
 import { selectMaterials, type ReportConfiguration } from "./materials.ts";
 import type { ReportTarget } from "./postgres.ts";
 import { generalInstructions, limits, promptDigest, reportPrompt, summaryPrompt, type ReportPromptContext } from "./prompts.ts";
-import { clip, reportMaterial } from "./redact.ts";
+import { clip, plain } from "./redact.ts";
 import type { Entries, EntryData } from "./entries.ts";
 import { localDays, workKey } from "./entries.ts";
 import { clientSeconds, routeMaterials, type MaterialRow, type RoutedMaterial, type Unused } from "./routing.ts";
@@ -136,7 +136,7 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
   const sorted = await routedMaterials(db, target.scope, clientId, period, timeZone, routing);
   const selected = selectMaterials(scope, clientId, period, timeZone, [...routing.memberships.values()].flat(), data.rows);
   const described = selected.input.materials.map((row, index) => ({ record: selected.records[index], projectId: row.projectId,
-    text: clip(reportMaterial(row.text, "（パス）"), 4000), days: selected.records[index][2] }));
+    text: clip(plain(row.text), 4000), days: selected.records[index][2] }));
   const daily = new Map((monthly ? await usableReports(db, target, period, routing, months, input.entries, input.versions) : []).map(report => [report.period, report]));
   const chosen = [...daily.values()].map(({ period: date, version, revision }) => ({ date, version, revision }));
   const versions = input.versions ?? chosen;

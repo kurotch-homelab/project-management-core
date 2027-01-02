@@ -13,9 +13,9 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
     public string DeferredMessage => collector.DeferredMessage;
     readonly Dictionary<string, (long, long)> checkedFiles = [];
     public void Reset() { checkedFiles.Clear(); profile.Run("DELETE FROM material_cursors; DELETE FROM resolved_ranges WHERE file LIKE 'material-%'"); }
-    public static string Clean(string text, string workspace)
+    public static string Clean(string text, string workspace, bool commit = false)
     {
-        var clean = ReportRedactor.Material(text, workspace).Trim();
+        var clean = (commit ? ReportRedactor.Inline(text, workspace) : ReportRedactor.Material(text, workspace)).Trim();
         if (clean.Length <= 4000 || clean.EnumerateRunes().Take(4001).Count() <= 4000) return clean;
         return string.Concat(clean.EnumerateRunes().Take(3000)) + "\n［省略］\n" + string.Concat(clean.EnumerateRunes().TakeLast(900));
     }
@@ -290,7 +290,7 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
             {
                 if (!string.Equals(fields[i + 1], email, StringComparison.OrdinalIgnoreCase) || !long.TryParse(fields[i + 2], out var t) || t < from) continue;
                 var id = DeviceProfile.Hash(repo + "|" + fields[i].Trim()); if (profile.Rows("SELECT 1 FROM material_receipts WHERE id=$p0 UNION SELECT 1 FROM material_rejected WHERE id=$p0", id).Count > 0) continue;
-                var text = Clean(fields[i + 3], row[0]); if (text.Length == 0) continue;
+                var text = Clean(fields[i + 3], row[0], commit: true); if (text.Length == 0) continue;
                 batch.Add(new(id, row[0], DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture), "commit", DeviceProfile.Hash(repo), text));
                 if (batch.Count == 100) { await Deliver(batch, token); batch.Clear(); }
             }

@@ -1,5 +1,6 @@
-import { plain, redact } from "./report-lexer.ts";
-export { plain, redact, reportMaterial } from "./report-lexer.ts";
+export function plain(text: string) {
+  return text.replace(/\r\n?/g, "\n").replace(/[\p{Cs}\ufeff\u202a-\u202e\u2066-\u2069]|(?![\n\t])\p{Cc}/gu, "");
+}
 
 /** At most `maximum` code points. */
 export function clip(text: string, maximum: number) {
@@ -25,6 +26,5 @@ export function extractReport(output: string, maximum: number) {
     // Removing something can join the pieces of a new comment. Programs put their own marks in comments.
     .replace(/<!--/g, "&lt;!--")
     .trim();
-  const body = redact(markdown, "（パス）");
-  return body && body.length <= maximum ? body : null;
+  return markdown && markdown.length <= maximum ? markdown : null;
 }
