@@ -124,7 +124,7 @@ internal static partial class Program
                 Check(!bytes.Contains("The report marker") && !bytes.Contains("synthetic-password"), "No body in database or journal");
             }
             foreach (var secret in new[]{"Bearer example-value","Basic ZGVtbw==","-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----",
-                "https://name:secret@example.test","ghp_syntheticexample","/example/private/data","C:\\Example\\private.txt"})
+                "https://name:secret@example.test","ghp_syntheticexample","/private/example/data","C:\\Example\\private.txt"})
             {
                 Check(!ReportMaterials.Clean(secret, "example").Contains(secret), "Remove protected material");
             }

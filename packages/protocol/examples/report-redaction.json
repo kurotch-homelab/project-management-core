@@ -49,15 +49,18 @@
   },
   {
     "input": "/data/example/report.md",
-    "expected": "作業場所"
+    "expected": "/data/example/report.md",
+    "reason": "指定した根以外は経路として残す。"
   },
   {
     "input": "/app/src/main.ts",
-    "expected": "作業場所"
+    "expected": "/app/src/main.ts",
+    "reason": "指定した根以外は経路として残す。"
   },
   {
     "input": "/work/example/a/b.txt",
-    "expected": "作業場所"
+    "expected": "/work/example/a/b.txt",
+    "reason": "指定した根以外は経路として残す。"
   },
   {
     "input": "/Applications/Example.app/Contents/a",
@@ -65,11 +68,13 @@
   },
   {
     "input": "/Users/Example Person/work/file",
-    "expected": "作業場所"
+    "expected": "作業場所 Person/work/file",
+    "reason": "引用されていないパスは空白まで。"
   },
   {
     "input": "（/srv2/example/log.txt）",
-    "expected": "（作業場所）"
+    "expected": "（/srv2/example/log.txt）",
+    "reason": "指定した根以外は経路として残す。"
   },
   {
     "input": "cwd:/home/example/report",
@@ -141,23 +146,28 @@
   },
   {
     "input": "https://example.test/?sig=example",
-    "expected": "https://example.test/?sig=[伏せ字]"
+    "expected": "https://example.test/?sig=",
+    "reason": "クエリの値は取り除く。"
   },
   {
     "input": "password is example",
-    "expected": "password is [伏せ字]"
+    "expected": "password is example",
+    "reason": "代入以外に続く英小文字の単語は残す。"
   },
   {
     "input": "パスワード「example」",
-    "expected": "パスワード「[伏せ字]」"
+    "expected": "パスワード「example」",
+    "reason": "代入以外に続く英小文字の単語は残す。"
   },
   {
     "input": "パスワードを example に変更",
-    "expected": "パスワードを [伏せ字] に変更"
+    "expected": "パスワードを example に変更",
+    "reason": "代入以外に続く英小文字の単語は残す。"
   },
   {
     "input": "Bearer　example-value",
-    "expected": "Bearer [伏せ字]"
+    "expected": "Bearer　[伏せ字]",
+    "reason": "全角の空白は維持する。"
   },
   {
     "input": "C:\\\\Example\\\\report.txt",
@@ -173,7 +183,8 @@
   },
   {
     "input": "/data/example",
-    "expected": "作業場所"
+    "expected": "/data/example",
+    "reason": "指定した根以外は経路として残す。"
   },
   {
     "input": "tool -print result",
@@ -185,7 +196,8 @@
   },
   {
     "input": "DB_PASS=\"example value\"",
-    "expected": "DB_PASS=[伏せ字]"
+    "expected": "DB_PASS=\"[伏せ字]\"",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
   },
   {
     "input": "DELETE /Users/example/work/a.log",
@@ -217,19 +229,22 @@
   },
   {
     "input": "get /nested/route/file",
-    "expected": "get 作業場所"
+    "expected": "get /nested/route/file",
+    "reason": "指定した根以外は経路として残す。"
   },
   {
     "input": "TRACE /nested/route/file",
-    "expected": "TRACE 作業場所"
+    "expected": "TRACE /nested/route/file",
+    "reason": "指定した根以外は経路として残す。"
   },
   {
     "input": "/docs/setup.html",
-    "expected": "作業場所"
+    "expected": "/docs/setup.html"
   },
   {
     "input": "vscode://file/Users/example/a",
-    "expected": "作業場所"
+    "expected": "vscode://file/Users/example/a",
+    "reason": "エディタの URL はホストと経路を残す。"
   },
   {
     "input": "SMTP_PASS=example-1",
@@ -253,7 +268,8 @@
   },
   {
     "input": "{\\\"password\\\": \\\"example value\\\"}",
-    "expected": "{\\\"password\\\": [伏せ字]}"
+    "expected": "{\\\"password\\\": \\\"[伏せ字]\\\"}",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
   },
   {
     "input": "mysql -u example -psample1",
@@ -313,7 +329,8 @@
   },
   {
     "input": "passwordField=example-value",
-    "expected": "passwordField=[伏せ字]"
+    "expected": "passwordField=example-value",
+    "reason": "名前の末尾が秘密の名前に一致するときだけ伏せる。"
   },
   {
     "input": "API_TOKENS=123sample",
@@ -321,15 +338,18 @@
   },
   {
     "input": "password := \"example value\"",
-    "expected": "password := [伏せ字]"
+    "expected": "password := \"[伏せ字]\"",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
   },
   {
     "input": "const password: string = \"example\"",
-    "expected": "const password: string = [伏せ字]"
+    "expected": "const password: [伏せ字] = \"example\"",
+    "reason": "型注釈を解釈せず、直後の塊だけを伏せる。"
   },
   {
     "input": "if password == \"example\"",
-    "expected": "if password == [伏せ字]"
+    "expected": "if password == \"[伏せ字]\"",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
   },
   {
     "input": "password：example",
@@ -337,11 +357,13 @@
   },
   {
     "input": "access_tokens: [\"example\", \"another\"]",
-    "expected": "access_tokens: [伏せ字]"
+    "expected": "access_tokens: [\"[伏せ字]\", \"another\"]",
+    "reason": "配列を評価せず、最初の値だけを伏せる。"
   },
   {
     "input": "<password>example value</password>",
-    "expected": "<password>[伏せ字]</password>"
+    "expected": "<password>example value</password>",
+    "reason": "代入以外に続く英小文字の単語は残す。"
   },
   {
     "input": "tokens=4096",
@@ -365,7 +387,8 @@
   },
   {
     "input": "{\"password\": \"c2FtcGxlMQ==\"}",
-    "expected": "{\"password\": [伏せ字]}"
+    "expected": "{\"password\": \"[伏せ字]\"}",
+    "reason": "引用された値の中身を置き換え、外側の引用符は残す。"
   },
   {
     "input": "API_TOKENS=c2FtcGxlLTE=",

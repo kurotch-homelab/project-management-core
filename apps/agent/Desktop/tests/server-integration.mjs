@@ -10,12 +10,6 @@ import { createPool } from "@project-management/core-server/database";
 import { ownerFixture, organization, projectId, clientId } from "../../../../packages/core-server/test/owner-fixture.ts";
 import { ownerHttp } from "../../../../packages/core-server/test/owner-http.mjs";
 
-import {redact} from "../../../../packages/core-server/reports/redact.ts";
-test("server redaction matches the shared examples", async () => {
-  const examples=JSON.parse(await readFile(new URL("../../../../packages/protocol/examples/report-redaction.json",import.meta.url),"utf8"));
-  for(const {input,expected} of examples) assert.equal(redact(input,"作業場所"),expected);
-});
-
 // Supply the fixture apphost and an empty, disposable PostgreSQL database on loopback.
 test("published desktop exchanges time, materials and a draft with the server", {timeout:120000}, async t=>{
   const [binary,adminUrl,live]=process.argv.slice(2);

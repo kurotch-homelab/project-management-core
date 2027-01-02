@@ -4,7 +4,7 @@ import { identifier, record, workspaceName } from "../sync/batch.ts";
 import { scopeColumns } from "../sync/scope.ts";
 import { transaction } from "../sync/transaction.ts";
 import { extensionScopeKey, type ExtensionScope } from "../extensions/registry.ts";
-import { clip, plain, redact } from "./redact.ts";
+import { clip, plain } from "./redact.ts";
 import { lockOwner } from "./standing.ts";
 
 export interface DeviceMaterial {
@@ -58,7 +58,7 @@ export function saveMaterials(pool: Pool, device: AuthorizedDevice, items: reado
     if (!owner) return undefined;
     const first = new Map<string, DeviceMaterial>();
     for (const item of items) if (!first.has(item.materialId)) first.set(item.materialId, item);
-    const rows = [...first.values()].map(item => ({ ...item, text: clip(redact(plain(item.text), item.workspace), 4000) }))
+    const rows = [...first.values()].map(item => ({ ...item, text: clip(plain(item.text), 4000) }))
       .filter(item => item.text.trim())
       // Two devices sending the same records insert them in the same order and cannot block each other.
       .sort((a, b) => a.materialId < b.materialId ? -1 : 1);

@@ -148,7 +148,6 @@
     "sync/transaction",
     "sync/workspaces"
   ],
-  "serverResources": ["dist/reports/redaction-rules.json"],
   "migrations": [
     "contracts/001_monthly_contracts.sql",
     "extensions/001_client_extensions.sql",

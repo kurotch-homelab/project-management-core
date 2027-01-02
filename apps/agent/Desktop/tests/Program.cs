@@ -63,13 +63,25 @@ internal static partial class Program
                 Console.WriteLine($"{provider.Provider}: installed={provider.Installed}, signedIn={provider.SignedIn}, check={provider.Limitation}");
             return;
         }
-        if (args is ["--redact-fixtures"])
+        if (args is ["--redact-fixtures" or "--material-fixtures" or "--material-times"])
         {
             Console.InputEncoding = Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             var inputs = System.Text.Json.JsonSerializer.Deserialize<string[]>(Console.In.ReadToEnd())!;
-            Console.Write(System.Text.Json.JsonSerializer.Serialize(inputs.Select(input => ProjectManagement.Agent.Sync.ReportMaterials.Clean(input, "作業場所"))));
+            if (args[0] == "--material-times")
+            {
+                Console.Write(System.Text.Json.JsonSerializer.Serialize(inputs.Select(input =>
+                {
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    Check(ProjectManagement.Agent.Sync.ReportMaterials.Clean(input, "作業場所").Length > 0, "Retain prose or count omitted lines");
+                    return timer.ElapsedMilliseconds;
+                })));
+            }
+            else Console.Write(System.Text.Json.JsonSerializer.Serialize(inputs.Select(input => args[0] == "--material-fixtures"
+                ? ProjectManagement.Agent.Sync.ReportRedactor.Material(input, "作業場所")
+                : ProjectManagement.Agent.Sync.ReportRedactor.Inline(input, "作業場所"))));
             return;
         }
+        if (args is ["--count-japanese-lines"]) { CountJapaneseLines(); return; }
         if (args is ["--count-codex-materials"]) { CountCodexMaterials(); return; }
         if (args is ["--read-only-trial"]) { ReadOnlyTrial(); return; }
         if (args is ["--published-v2", var exe]) { await PublishedCheck(exe); return; }

@@ -19,7 +19,6 @@
     "extensions/*.ts",
     "registration/*.ts",
     "reports/*.ts",
-    "reports/redaction-rules.json",
     "summary/*.ts",
     "sync/*.ts"
   ],
