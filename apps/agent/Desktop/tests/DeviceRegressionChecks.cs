@@ -228,6 +228,7 @@ internal static partial class Program
         public bool Block, Cancelled, BlockMaterials, MaterialsCancelled; public int MaterialRequests;
         public int StatusRequests, EventRequests, Claims, Registrations;
         public bool Revoked, Offline;
+        public JsonElement? Refusal;
         public string? AppVersion;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token)
         {
@@ -239,7 +240,8 @@ internal static partial class Program
             if (req.RequestUri.AbsolutePath.EndsWith("claim")) { Claims++; return new(HttpStatusCode.NoContent); }
             if (req.RequestUri.AbsolutePath.EndsWith("status")) { StatusRequests++;AppVersion=(await req.Content!.ReadFromJsonAsync<JsonElement>(token)).GetProperty("appVersion").GetString();
                 if(Offline)throw new HttpRequestException();
-                if(Revoked)return new(HttpStatusCode.Unauthorized);
+                if(Refusal is { } refusal)return new(HttpStatusCode.Unauthorized){Content=JsonContent.Create(refusal)};
+                if(Revoked)return new(HttpStatusCode.Unauthorized){Content=JsonContent.Create(new {protocolVersion=2,code="credentialExpired",reason="revoked"})};
                 return Reply(new { protocolVersion = 2, receivedThrough = 0 }); }
             if (req.RequestUri.AbsolutePath.EndsWith("materials"))
             {
@@ -250,6 +252,34 @@ internal static partial class Program
             EventRequests++;
             if (Block) { try { await Task.Delay(Timeout.Infinite, token); } finally { Cancelled = true; } }
             return Reply(new { protocolVersion = 2, deviceId = Registrations>0?"example-"+Registrations:"demo", receivedThrough = (await req.Content!.ReadFromJsonAsync<JsonElement>(token)).GetProperty("events").EnumerateArray().Last().GetProperty("position").GetInt64() });
+        }
+    }
+    static async Task RefusalGuidance()
+    {
+        using var examples=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"protocol","refused-credential.json")));
+        var root=examples.RootElement;
+        var cases=root.GetProperty("cases").EnumerateArray().Select(c=>c.GetProperty("response"))
+            .Concat(root.GetProperty("invalidResponses").EnumerateArray());
+        foreach(var response in cases) {
+            var dir=Directory.CreateTempSubdirectory("device-refusal-");
+            var handler=new SetupTransport {Refusal=response};var platform=new FakePlatform();
+            var origin=new Uri("https://example.test");
+            try {
+                File.WriteAllText(Path.Combine(dir.FullName,"origin"),origin.AbsoluteUri);
+                using(var http=new HttpClient(handler))
+                using(var p=new DeviceProfile(dir.FullName,origin,http,platform)) {
+                    p.Set("device","example");p.Set("vault","fixture");p.Set("expiry","2035-01-01T00:00:00Z");
+                    await platform.SaveAsync("fixture","example",default);
+                    p.Run("INSERT INTO pending VALUES(1,'event',1,2,'Example','place','claude')");
+                    try {await p.Status(DeviceProfile.Version,default);throw new Exception("Expected refusal");}
+                    catch(HttpRequestException e) when(e.StatusCode==HttpStatusCode.Unauthorized) {}
+                    Check(p.Get("expired")=="1" && p.Rows("SELECT 1 FROM pending").Count==1,"Refusal keeps the unsent queue");
+                }
+                var window=new DeviceWindow(dir.FullName,platform,credentials:platform);
+                string? reason=response.TryGetProperty("reason",out var value) && value.ValueKind==JsonValueKind.String?value.GetString():null;
+                try {Check(window.Status.Contains(reason switch {"revoked"=>"Web で取り消されました","expired"=>"期限が切れました",_=>"一覧があれば"}),"Persisted refusal directs the owner after restart");}
+                finally {await window.Finish();}
+            }finally{dir.Delete(true);}
         }
     }
     static async Task RegistrationWalk()
@@ -280,7 +310,7 @@ internal static partial class Program
             Click("今すぐ同期");await Until(()=>handler.EventRequests>0 && window.Status.Contains("接続済み"));
             var status=handler.StatusRequests;
             clock.Now=clock.Now.AddSeconds(1);handler.Offline=true;Click("今すぐ同期");await Until(()=>handler.StatusRequests>status && Message("接続できません"));
-            handler.Offline=false;handler.Revoked=true;Click("今すぐ同期");await Until(()=>Message("取り消した端末は"));
+            handler.Offline=false;handler.Revoked=true;Click("今すぐ同期");await Until(()=>Message("Web で取り消されました"));
             Views<Button>().First(b=>Equals(b.Content,"変更")).RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
             SetCode("223456789ABCDEFGHJKM");Click("登録・再接続");await Until(()=>handler.Registrations==2 && Views<Button>().Any(b=>Equals(b.Content,"収集設定を保存")));
             Click("収集設定を保存");await Until(()=>Message("前回は許可") && Message("まだ選んでいない場所 1 件"));

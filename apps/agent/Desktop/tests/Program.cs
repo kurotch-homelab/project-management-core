@@ -166,6 +166,7 @@ internal static partial class Program
             await KeyboardAndExit(f, hub);
             await ReviewSetup();
             await RegistrationWalk();
+            await RefusalGuidance();
             return true;
         }, timeout.Token);
         Console.WriteLine("Desktop checks passed (headless UI, mock OS and loopback HTTP).");

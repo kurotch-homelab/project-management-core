@@ -164,7 +164,7 @@ public sealed class DeviceProfile : IDisposable
             }
             else Acknowledge(through);
         }
-        Set("confirmed", through.ToString()); Set("device", device); Set("vault", account); Set("expiry", expiry.ToString("O")); Set("expired", "");
+        Set("confirmed", through.ToString()); Set("device", device); Set("vault", account); Set("expiry", expiry.ToString("O")); Set("expired", ""); Set("credentialReason","");
         tx.Commit();
         if (previous.Length != 0 && previous != account) await vault.DeleteAsync(previous, token);
         foreach (var old in oldFolders) await vault.DeleteAsync(old, token);
@@ -198,13 +198,24 @@ public sealed class DeviceProfile : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Origin, path)) { Content = JsonContent.Create(body) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         var response = await client.SendAsync(request, token);
-        if (response.StatusCode == HttpStatusCode.Unauthorized) Set("expired", "1");
+        if (response.StatusCode == HttpStatusCode.Unauthorized) {
+            string reason="";
+            try {
+                using var payload=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+                var root=payload.RootElement;
+                if(root.ValueKind==JsonValueKind.Object && root.TryGetProperty("protocolVersion",out var version) &&
+                    version.ValueKind==JsonValueKind.Number && version.TryGetInt32(out var number) && number==2 &&
+                    ActivityCollector.S(root,"code")=="credentialExpired" && ActivityCollector.S(root,"reason") is ("expired" or "revoked") and var known)
+                    reason=known;
+            } catch(JsonException) { }
+            using var tx=Transaction();
+            Set("expired","1"); Set("credentialReason",reason);tx.Commit();
+        }
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             var delay = response.Headers.RetryAfter; var after = delay?.Date ?? DateTimeOffset.UtcNow.Add(delay?.Delta ?? TimeSpan.FromMinutes(1));
             response.Dispose(); throw new RetryLater(after);
         }
-        if(response.IsSuccessStatusCode) SuccessfulRequests++;
         return response;
     }
     static string Instant(long t) => DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
@@ -280,6 +291,7 @@ public sealed class DeviceProfile : IDisposable
         if (r.GetProperty("protocolVersion").GetInt32() != 2 || r.GetProperty("deviceId").GetString() != deviceId ||
             ack < events[0].position - 1 || ack > events[^1].position) throw new InvalidDataException();
         using var tx = Transaction(); Set("recoverAfter", ""); Set("conflicts", ""); Acknowledge(ack); Set("confirmed", ack.ToString()); tx.Commit();
+        SuccessfulRequests++;
     }
     public async Task<long> Status(string version, CancellationToken token)
     {
@@ -289,6 +301,7 @@ public sealed class DeviceProfile : IDisposable
         using var json = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token));
         var root = json.RootElement;
         if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2 || !root.TryGetProperty("protocolVersion", out var versionField) || !versionField.TryGetInt32(out var versionNumber) || versionNumber != 2 || !root.TryGetProperty("receivedThrough", out var receipt) || !receipt.TryGetInt64(out var position) || position < 0) throw new InvalidDataException();
+        SuccessfulRequests++;
         return position;
     }
 }

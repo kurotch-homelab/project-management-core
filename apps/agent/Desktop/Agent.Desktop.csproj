@@ -28,6 +28,6 @@
   </Target>
   <Target Name="PackWindowsAgent" AfterTargets="Publish" Condition="'$(BuildAgentInstaller)' == 'true'">
     <Error Condition="'$(RuntimeIdentifier)' != 'win-x64' or '$(AgentVersion)' == ''" Text="Windows packaging requires win-x64 and a release version." />
-    <Exec Command="vpk pack --packId ProjectManagement.Agent --packVersion &quot;$(Version)&quot; --packDir &quot;$([System.IO.Path]::GetFullPath('$(PublishDir)'))&quot; --mainExe Agent.Desktop.exe" />
+    <Exec Command="vpk pack --packId ProjectManagement.Agent --packVersion &quot;$(Version)&quot; --packDir &quot;$([System.IO.Path]::TrimEndingDirectorySeparator($([System.IO.Path]::GetFullPath('$(PublishDir)'))))&quot; --mainExe Agent.Desktop.exe" />
   </Target>
 </Project>

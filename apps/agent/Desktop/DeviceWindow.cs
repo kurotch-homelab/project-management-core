@@ -17,9 +17,13 @@ internal sealed class DeviceWindow : Window
     readonly TextBox since = new() { Watermark = "YYYY-MM-DD" };
     static TextBlock Feedback() => new() { IsVisible=false, TextWrapping=Avalonia.Media.TextWrapping.Wrap };
     static void Explain(TextBlock field,string message) { field.Text=message; field.IsVisible=message.Length>0; }
-    readonly TextBlock originError=Feedback(), nameError=Feedback(), codeError=Feedback(), dateError=Feedback(), sourceError=Feedback(), noPlaces=Feedback(), updateResult=Feedback();
+    readonly TextBlock originError=Feedback(), nameError=Feedback(), codeError=Feedback(), dateError=Feedback(), sourceError=Feedback(), selectionNotice=Feedback(), noPlaces=Feedback(), updateResult=Feedback();
     readonly Dictionary<string,TextBlock> labelErrors=[];
-    const string UnknownCredential="Web の「端末」で状態を確認してください。取り消した端末は「端末を追加」、期限切れの端末は「再接続」から登録してください。";
+    static string CredentialMessage(string? reason) => reason switch {
+        "expired"=>"期限が切れました。Web の「端末」でこの端末の「再接続」を選び、新しいコードを入れてください。",
+        "revoked"=>"この端末は Web で取り消されました。使うときは、Web の「端末を追加」で登録し直し、送る場所を選び直してください。",
+        _=>"この端末を確かめられませんでした。接続先を確かめ、Web の「端末」に一覧があれば「再接続」、なければ「端末を追加」を選んでください。"
+    };
     readonly StackPanel places = new() { Spacing = 6 };
     readonly CheckBox claude = new() { Content = "Claude Code" }, codex = new() { Content = "Codex" };
     readonly ILoginModeStartup startup;
@@ -183,6 +187,7 @@ internal sealed class DeviceWindow : Window
             Content = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = RedactionGuide("### 自動処理の限界") } });
         content.Children.Add(search);
         search.TextChanged += async (_, _) => await Act(() => { page = 0; displayedPlaces = ""; Refresh(); return Task.CompletedTask; });
+        content.Children.Add(selectionNotice);
         content.Children.Add(Button("選択を保存して完了", async () =>
         {
             await StopMaterials();
@@ -243,7 +248,7 @@ internal sealed class DeviceWindow : Window
         generationTimer.Start();
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += NetworkChanged;
         Refresh();
-        if (profile?.Get("device") is { Length: > 0 }) SetStatus(profile.Get("expired") == "1" ? UnknownCredential : timeState.Length>0?timeState:"サーバーとの接続は未確認です。");
+        if (profile?.Get("device") is { Length: > 0 }) SetStatus(profile.Get("expired") == "1" ? CredentialMessage(profile.Get("credentialReason")) : timeState.Length>0?timeState:"サーバーとの接続は未確認です。");
     }
     internal Task GenerationTick() => Act(async () =>
         {
@@ -308,7 +313,7 @@ internal sealed class DeviceWindow : Window
         {
             SetStatus(e is ReportError re ? (re.Code == "notSignedIn" ? "Claude Code または Codex にログインしてください。" : re.Code == "limitReached" ? "生成ツールの利用上限に達しました。" : "生成ツールの起動オプションまたは出力を確認してください。") : e is FormatException or ArgumentException ? "入力内容を確認してください。" :
                 e is HttpRequestException h && h.StatusCode == System.Net.HttpStatusCode.Gone ? "登録コードが無効または期限切れです。" :
-                e is HttpRequestException or OperationCanceledException ? Problem(e) :
+                e is HttpRequestException or OperationCanceledException ? Problem(e,profile?.Get("credentialReason")) :
                 "処理できません。接続先・登録状態・保存先を確認してください。");
         }
         finally { gate.Release(); }
@@ -347,8 +352,7 @@ internal sealed class DeviceWindow : Window
         Refresh();
         bool expiredByDate=DateTimeOffset.Parse(profile.Get("expiry"), System.Globalization.CultureInfo.InvariantCulture)<=now;
         bool invalid=expiredByDate || profile.Get("expired")=="1";
-        const string expiredMessage="資格情報が期限切れです。Web の「端末」で再接続してください。";
-        if(invalid && !manual) {SetStatus(expiredByDate?expiredMessage:UnknownCredential);return;}
+        if(invalid && !manual) {SetStatus(CredentialMessage(profile.Get("expired")=="1"?profile.Get("credentialReason"):"expired"));return;}
         long requests=profile.SuccessfulRequests;
         string summary = timeState;
         if (manual || now >= retry && now >= timeNotBefore) try
@@ -364,7 +368,7 @@ internal sealed class DeviceWindow : Window
             {
                 retry = RetryTime(e, now, ref failures);
                 if (e is RetryLater) timeNotBefore = retry;
-                summary = (profile.Get("reconcile") == "1" ? "受領位置の確認待ち。時間の送信を停止しています。 " : "") + (expiredByDate && e is HttpRequestException {StatusCode:System.Net.HttpStatusCode.Unauthorized}?expiredMessage:Problem(e));
+                summary = (profile.Get("reconcile") == "1" ? "受領位置の確認待ち。時間の送信を停止しています。 " : "") + Problem(e,profile.Get("credentialReason"));
             }
         if(requests!=profile.SuccessfulRequests) {
             lastSuccess=time.GetLocalNow().ToString("yyyy-MM-dd HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture);
@@ -403,17 +407,17 @@ internal sealed class DeviceWindow : Window
             materialFailures = 0; materialsDue = now.AddSeconds(37); materialState = reader.DeferredMessage;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception e) when (e is not OutOfMemoryException) { materialsDue = RetryTime(e, now, ref materialFailures); if (e is RetryLater) materialsNotBefore = materialsDue; materialState = "素材：" + Problem(e); }
+        catch (Exception e) when (e is not OutOfMemoryException) { materialsDue = RetryTime(e, now, ref materialFailures); if (e is RetryLater) materialsNotBefore = materialsDue; materialState = "素材：" + Problem(e,device.Get("credentialReason")); }
     }
     internal static bool RetryableCycle(Exception e, CancellationToken token) => !token.IsCancellationRequested && e is HttpRequestException or OperationCanceledException or InvalidDataException or ReceiptWait or System.Text.Json.JsonException;
     internal static DateTimeOffset RetryTime(Exception e, DateTimeOffset now, ref int failures) => e is HttpRequestException { StatusCode: { } status } && (int)status is 400 or 409 or 413 or 422 ? DateTimeOffset.MaxValue : e is ReceiptWait waiting ? waiting.After : e is RetryLater later ? later.After : now.AddSeconds(Math.Min(900, 30 * Math.Pow(2, Math.Min(failures++, 5))));
-    internal static string Problem(Exception e) => e switch
+    internal static string Problem(Exception e,string? reason=null) => e switch
     {
         ReceiptWait wait when wait.After == DateTimeOffset.MaxValue => "受領位置が一致しません。接続先を確認して「今すぐ同期」を押してください。",
         ReceiptWait => "受領位置を再確認しました。再送を待っています。",
         HttpRequestException { StatusCode: System.Net.HttpStatusCode.UnprocessableEntity } => "要求の版が対応していません（422）。端末アプリを更新してください。",
         RetryLater => "利用上限です。指定の時間に再送します。",
-        HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized } => UnknownCredential,
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized } => CredentialMessage(reason),
         HttpRequestException { StatusCode: { } s } when (int)s is 400 or 409 or 413 or 422 => $"サーバーが送信内容を拒否しました（{(int)s}）。設定とアプリの版を確認してください。",
         OperationCanceledException => "通信が時間切れです。自動で再送します。",
         InvalidDataException or System.Text.Json.JsonException => "サーバーの受領応答を確認してください。",
@@ -424,6 +428,8 @@ internal sealed class DeviceWindow : Window
         if (profile == null) { SetStatus("未登録"); return; }
 
         var all = profile.Rows("SELECT k,label,enabled,(SELECT count(*) FROM seen WHERE place=k),COALESCE((SELECT MAX(t) FROM seen WHERE place=k),0),EXISTS(SELECT 1 FROM reviewed WHERE place=k),EXISTS(SELECT 1 FROM previous_permission WHERE place=k) AS previous FROM places ORDER BY previous DESC,label,k");
+        void PreviewSelection() => Explain(selectionNotice,all.Any(r=>edits.TryGetValue(r[0],out var edit) && edit.Mode>=0?edit.Mode>0:r[2]!="0")?"":"このまま完了すると、時間と報告書の素材は送信されません。");
+        PreviewSelection();
         Explain(noPlaces,all.Any(r=>r[2]!="0")?"":"送る場所がないため、時間と報告書の素材は送信されません。");
         undecided = all.Count(r => r[5] == "0" && r[2] == "0"); LayoutSteps(stage);
         var filtered = all.Where(r => r[1].Contains(search.Text ?? "", StringComparison.CurrentCultureIgnoreCase)).ToList();
@@ -449,7 +455,7 @@ internal sealed class DeviceWindow : Window
                 SelectedIndex = edited ? draft.Mode : row[2] == "0" && row[5] == "0" ? -1 : int.Parse(row[2]),
                 PlaceholderText = "選んでください"
             };
-            void Change() { edits[key] = (label.Text ?? "", allowed.SelectedIndex); }
+            void Change() { edits[key] = (label.Text ?? "", allowed.SelectedIndex); PreviewSelection(); }
             label.TextChanged += (_, _) => { if (label.Text != row[1] || edits.ContainsKey(key)) Change(); }; allowed.SelectionChanged += (_, _) => Change();
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
             grid.Children.Add(label); Grid.SetColumn(allowed, 1); grid.Children.Add(allowed);
