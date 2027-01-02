@@ -5,6 +5,13 @@ import { at, clientA, clientB, day, extensionId, generationFixture, material, mo
 
 const settle = pool => pool.query("UPDATE report_materials SET received_at=clock_timestamp()-interval '11 minutes'");
 
+/** As if everything had been turned on at that time. */
+async function turnedOn(pool, time = "2020-01-01T00:00:00Z") {
+  await pool.query("UPDATE client_extensions SET enabled_at=$1", [time]);
+  await pool.query("UPDATE report_automation SET enabled_at=$1 WHERE enabled_at IS NOT NULL", [time]);
+  await pool.query("UPDATE report_generators SET first_at=$1", [time]);
+}
+
 test("finished days and months start once, and never over the owner's own draft", { timeout: 90_000 }, async t => {
   const clock = { now: new Date(at(month + "-16", "04:59")) };
   const f = await generationFixture(t, { timing: { now: () => clock.now, tickMs: 15 } });
@@ -13,6 +20,8 @@ test("finished days and months start once, and never over the owner's own draft"
   const pause = () => delay(600);
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
+  assert.equal(await pc.claim(), null);
+  await turnedOn(f.pool);
   const days = [5, 8, 9, 15].map(n => `${month}-${String(n).padStart(2, "0")}`);
   await pc.materials(...days.map((date, i) => material("r" + i, "作業" + i, { at: at(date, "23:59") })));
   await settle(f.pool);
@@ -80,11 +89,17 @@ test("automatic drafts need settled materials, and stay off where the owner turn
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
   await pc.materials(material("r1", "作業"));
+  assert.equal(await pc.claim(), null);
+  await turnedOn(f.pool);
   await settle(f.pool);
   await delay(600);
   assert.equal(await count(), 0);
   assert.equal((await f.request(settings + "/automatic", "PUT", { enabled: true, version: 1 })).status, 204);
+  // Turned on again just now: what ended while it was off stays with the owner.
+  await delay(600);
+  assert.equal(await count(), 0);
   await pc.materials(material("r2", "まだ届いている途中"));
+  await turnedOn(f.pool);
   await delay(600);
   assert.equal(await count(), 0);
   await settle(f.pool);
@@ -95,4 +110,43 @@ test("automatic drafts need settled materials, and stay off where the owner turn
   assert.equal((await f.act(clientA, day, job.id, "/generation", { action: "cancel" })).status, 204);
   await delay(600);
   assert.equal(await count(), 1);
+});
+
+test("the first day starts nothing from before, and no day starts more than the limit", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date(at(month + "-16", "06:00")) };
+  const f = await generationFixture(t, { timing: { now: () => clock.now, tickMs: 15 }, env: { REPORT_AUTOMATIC_DAILY_LIMIT: "2" } });
+  // A second server counts with the first.
+  f.restart({ now: () => clock.now, tickMs: 15 });
+  await f.login();
+  const periods = async () => (await f.pool.query("SELECT period FROM report_jobs ORDER BY period")).rows.map(row => row.period);
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  const date = n => `${month}-${n}`;
+  await pc.materials(...[10, 11, 12, 13, 14, 15].map(n => material("r" + n, "作業" + n, { at: at(date(n), "12:00") })));
+  await settle(f.pool);
+  await f.pool.query("UPDATE client_extensions SET enabled_at=$1", [at(date(10), "12:00")]);
+  await delay(500);
+  assert.deepEqual(await periods(), [], "no device can write yet");
+  await pc.claim();
+  await delay(500);
+  assert.deepEqual(await periods(), [], "the device came after all of these days");
+  // The later of the two decides. The day on which it happened is not over yet, so it counts.
+  await f.pool.query("UPDATE report_generators SET first_at=$1", [at(date(13), "12:00")]);
+  await f.until(periods, rows => rows.length === 2);
+  await delay(500);
+  assert.deepEqual(await periods(), [date(13), date(14)]);
+  // The owner is not limited.
+  await f.draft(clientA, date(10));
+  clock.now = new Date(at(date(17), "00:00"));
+  await f.until(periods, rows => rows.length === 4);
+  assert.deepEqual(await periods(), [date(10), date(13), date(14), date(15)]);
+
+  // The month before the first day is the owner's as well.
+  const next = new Date(Date.parse(month + "-28T00:00:00Z") + 5 * 86400_000).toISOString().slice(0, 7);
+  await f.pool.query("UPDATE report_generators SET first_at=$1", [at(next + "-01", "00:00")]);
+  clock.now = new Date(at(next + "-01", "05:00"));
+  await delay(500);
+  assert.equal((await periods()).length, 4);
+  await f.pool.query("UPDATE report_generators SET first_at=$1", [new Date(Date.parse(at(next + "-01", "00:00")) - 1000)]);
+  await f.until(periods, rows => rows.includes(month));
 });

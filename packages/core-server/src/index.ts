@@ -9,7 +9,7 @@ import { listProjectHistories } from "../projects/postgres.ts";
 import { connectionSettings, SelectionConflict, type SolidtimeCredential } from "../auth/connection.ts";
 import { ownerSummarySource } from "../summary/owner-source.ts";
 import { mailSettingsRoutes } from "../mail/routes.ts";
-import { startDueReports } from "../reports/automatic.ts";
+import { automaticDailyLimit, startDueReports } from "../reports/automatic.ts";
 import { claimGeneration, extendGeneration, finishGeneration, receiveDeviceMaterials } from "../reports/device-routes.ts";
 import { reportGeneration } from "../reports/generation.ts";
 import { purgeMaterials } from "../reports/material-store.ts";
@@ -41,7 +41,8 @@ export type { ReportGeneration, ReportJob, ReportMethod, ReportProvider } from "
 export type { ReportSources } from "../reports/plan.ts";
 export type { ReportSettings } from "../reports/settings-routes.ts";
 export type { MaterialWorkspace } from "../reports/material-store.ts";
-export type { BuildReportPrompt, ReportPrompt, ReportPromptContext } from "../reports/prompts.ts";
+export type { FinishReport, ReportSection } from "../reports/sections.ts";
+export type { BuildReportPrompt, ReportProject, ReportPrompt, ReportPromptContext } from "../reports/prompts.ts";
 export type { ExtensionConfiguration, ExtensionScope, InstalledExtension } from "../extensions/registry.ts";
 export type { TimeRegistration, MockRegistration } from "../registration/routes.ts";
 export { RegistrationRefused } from "../registration/routes.ts";
@@ -214,13 +215,17 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const active = generation = reportGeneration(pool, providers, extensionSession);
     // Everything here is decided by the database, so several servers can do it at once and a restart loses nothing.
     const { now = () => new Date(), tickMs = 30_000, signal } = timing;
+    // REPORT_AUTOMATIC_DAILY_LIMIT=0 leaves every report to the owner.
+    const configured = env.REPORT_AUTOMATIC_DAILY_LIMIT ?? String(automaticDailyLimit);
+    if (!/^[0-9]{1,4}$/.test(configured)) throw new Error("Unsupported REPORT_AUTOMATIC_DAILY_LIMIT");
+    const dailyLimit = Number(configured);
     let ticks = 0, busy = false;
     const timer = setInterval(async () => {
       if (busy) return;
       busy = true;
       const turn = ticks++;
       const steps = [active.lapse, active.finishReceived, active.expire,
-        ...(turn % 10 === 0 ? [() => startDueReports(pool, providers, extensionSession, now())] : [])];
+        ...(turn % 10 === 0 ? [() => startDueReports(pool, providers, extensionSession, now(), dailyLimit)] : [])];
       // One failure, such as an unavailable connection, does not hold up the others. They are tried again.
       for (const step of steps) await step().catch(() => {});
       busy = false;

@@ -12,6 +12,7 @@ import { completeJob, discardRuns, jobKey, lockPeriod, lockSetting, refused, tar
 import { extractReport } from "./redact.ts";
 import type { Basis } from "./routing.ts";
 import type { ReportSession } from "./routes.ts";
+import { finishReport, splitSections, type FinishContext } from "./sections.ts";
 
 export type RunError = "notInstalled" | "notSignedIn" | "limitReached" | "timeout" | "failed";
 export type RunResult = { text: string } | { error: RunError };
@@ -115,7 +116,7 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     for (const row of rows) await transaction(pool, async db => {
       const job = jobOf(row);
       const { rows: [current] } = await db.query<{ state: string }>(`SELECT state FROM public.report_jobs WHERE ${jobKey} FOR UPDATE`, args(job));
-      const { rows: [run] } = await db.query<{ step: string }>(`UPDATE public.report_runs SET state='lapsed',error='interrupted'
+      const { rows: [run] } = await db.query<{ step: string }>(`UPDATE public.report_runs SET state='lapsed',error='interrupted',context=NULL
         WHERE id=$1 AND state='running' AND lease_until <= clock_timestamp() RETURNING step`, [row.run]);
       if (run && current.state === "pending") await afterFailure(db, job, run.step, "interrupted", "lapsed");
       return true;
@@ -177,10 +178,11 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       if (!await basisCurrent(db, job, session.scope, next.basis, await session.memberships(db))) throw new Later("changed");
       authorize();
       await db.query(`INSERT INTO public.report_runs (id,scope,client_id,extension_id,job_id,device_id,provider,step,step_digest,final,
-          max_output,basis,summary,lease_digest,lease_until,deadline)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,clock_timestamp()+${leaseTime},clock_timestamp()+${longestRun})`,
+          max_output,basis,summary,lease_digest,context,lease_until,deadline)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,clock_timestamp()+${leaseTime},clock_timestamp()+${longestRun})`,
       [jobId, job.scope, job.clientId, job.extensionId, job.id, device.deviceId, provider, next.step, next.digest, next.final,
-        next.maxOutput, JSON.stringify(next.basis), JSON.stringify(next.sources), sha256(secret)]);
+        next.maxOutput, JSON.stringify(next.basis), JSON.stringify(next.sources), sha256(secret),
+        next.finish ? JSON.stringify(next.finish) : null]);
       await db.query(`UPDATE public.report_jobs SET worker=NULL,worker_until=NULL,retry_at=NULL,reason=NULL,summary=$6 WHERE ${jobKey}`,
         [...args(job), JSON.stringify(next.sources)]);
       return true;
@@ -237,28 +239,43 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     return rowCount === 1;
   }
 
+  /** Checks the text, and lets the extension finish the one that becomes a draft. */
+  function readText(run: { extension_id: string; final: boolean; max_output: number; context: FinishContext | null }, text: string): { body: string | null; error: string | null } {
+    const body = extractReport(text, run.max_output);
+    if (body === null) return { body, error: "invalidOutput" };
+    const finish = run.final ? providers.get(run.extension_id)?.reports.finish : undefined;
+    // The server was replaced by one that finishes, or no longer finishes, texts written like this.
+    if (!finish !== !run.context) return { body: null, error: "finishFailed" };
+    if (!finish || !run.context) return { body, error: null };
+    const parts = splitSections(body, run.context.order);
+    if (!parts) return { body: null, error: "invalidOutput" };
+    const finished = finishReport(finish, run.context, parts);
+    return { body: finished, error: finished === null ? "finishFailed" : null };
+  }
+
   /** Saves what a device returned. The final text is checked against the current assignments before it becomes a draft. */
   async function result(device: AuthorizedDevice, id: string, secret: string, value: RunResult) {
     const digest = createHash("sha256").update(JSON.stringify("text" in value ? ["text", value.text] : ["error", value.error])).digest();
-    const { rows: [found] } = await pool.query<JobRow>(`SELECT ${jobColumns.split(",").map(c => "j." + c).join(",")}
+    const { rows: [found] } = await pool.query<JobRow & { final: boolean; max_output: number; answered: boolean; context: FinishContext | null }>(
+      `SELECT r.final,r.max_output,r.result_digest IS NOT NULL AS answered,r.context,${jobColumns.split(",").map(c => "j." + c).join(",")}
       FROM public.report_runs r JOIN public.report_jobs j ON ${runOfJob} WHERE r.id=$1 AND r.device_id=$2 AND r.lease_digest=$3`,
     [id, device.deviceId, sha256(secret)]);
     if (!found) return false;
     const job = jobOf(found);
+    const written = "error" in value ? { body: null, error: value.error } : found.answered ? { body: null, error: null } : readText(found, value.text);
     let received = false;
     const accepted = await transaction(pool, async db => {
       let enabled = true;
       try { await checkSetting(db, job); } catch (error) { if (!refused(error)) throw error; enabled = false; }
       const { rows: [current] } = await db.query<{ state: string }>(`SELECT state FROM public.report_jobs WHERE ${jobKey} FOR UPDATE`, args(job));
       if (await lockAuthorizedDevice(db, device) === undefined) return false;
-      const { rows: [run] } = await db.query<{ state: string; live: boolean; step: string; step_digest: string; final: boolean; max_output: number; result_digest: Buffer | null }>(
-        `SELECT state,lease_until > clock_timestamp() AS live,step,step_digest,final,max_output,result_digest FROM public.report_runs WHERE id=$1 FOR UPDATE`, [id]);
+      const { rows: [run] } = await db.query<{ state: string; live: boolean; step: string; step_digest: string; final: boolean; result_digest: Buffer | null }>(
+        `SELECT state,lease_until > clock_timestamp() AS live,step,step_digest,final,result_digest FROM public.report_runs WHERE id=$1 FOR UPDATE`, [id]);
       if (run.result_digest) return run.result_digest.equals(digest);
       if (run.state !== "running" || !run.live || current.state !== "pending" || !enabled) return false;
-      const body = "text" in value ? extractReport(value.text, run.max_output) : null;
-      const error = "error" in value ? value.error : body === null ? "invalidOutput" : null;
-      const state = error === null ? run.final ? "received" : "completed" : error === "timeout" || error === "failed" || error === "invalidOutput" ? "failed" : "refused";
-      await db.query("UPDATE public.report_runs SET state=$2,error=$3,result_digest=$4,output=$5 WHERE id=$1",
+      const { body, error } = written;
+      const state = error === null ? run.final ? "received" : "completed" : ["notInstalled", "notSignedIn", "limitReached"].includes(error) ? "refused" : "failed";
+      await db.query("UPDATE public.report_runs SET state=$2,error=$3,result_digest=$4,output=$5,context=NULL WHERE id=$1",
         [id, state, error, digest, state === "received" ? body : null]);
       if (state === "completed") {
         await db.query(`INSERT INTO public.report_summaries (scope,client_id,extension_id,prompt_digest,body) VALUES ($1,$2,$3,$4,$5)

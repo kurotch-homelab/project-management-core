@@ -248,6 +248,8 @@ test("a text received before a restart becomes one draft, and existing drafts ar
   } });
   const { rows: [kept] } = await f.pool.query("SELECT j.method,j.origin,j.state,o.body FROM report_jobs j JOIN report_originals o ON o.job_id=j.id WHERE j.id=$1", [old]);
   assert.deepEqual(kept, { method: "bullets", origin: "owner", state: "completed", body: "以前の本文" });
+  const { rows: [{ dated }] } = await f.pool.query("SELECT enabled_at IS NOT NULL AS dated FROM client_extensions WHERE scope='earlier'");
+  assert.ok(dated);
   await f.toggle(clientA, true);
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
@@ -311,4 +313,101 @@ test("malformed, oversized and unknown device requests are refused without detai
   assert.equal((await f.request("/v1/device-materials", "POST", mine(materials.request))).status, 401);
   for (const path of ["/v1/report-materials", `/v1/report-settings/${clientB}/${extensionId}`]) assert.equal((await f.request(path, "GET", undefined, { Cookie: "" })).status, 401);
   assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "app-a" }, { Origin: "https://other.example" })).status, 403);
+});
+
+test("an extension finishes the text per project with the registered days", { timeout }, async t => {
+  const calls = [];
+  const same = "00000000-0000-4000-8000-000000000026";
+  let fail = false;
+  const f = await generationFixture(t, { reports: { finish(context, text, sections, overview) {
+    calls.push({ context, text, sections, overview });
+    if (fail) throw new Error("架空の失敗");
+    return [overview, ...context.projects.map(project => [`<!-- ${project.id} ${project.days.map(day => `${day.date}=${day.seconds}`).join(" ")} -->`,
+      sections.find(section => section.projectId === project.id).text].join("\n"))].filter(Boolean).join("\n");
+  } } });
+  // Two projects with one name can only be told apart by their number.
+  f.upstream.extraProjects.push({ id: same, name: "Example project A", is_archived: false, is_billable: true, client_id: null });
+  await f.membership(same, { "2020-01-01": clientA });
+  const entry = (n, project_id, date, from, to) => ({ id: "00000000-0000-4000-8000-00000000090" + n, project_id, type: "work", billable: true,
+    start: at(date, from), end: at(date, to), description: null });
+  f.upstream.entries = [entry(1, projectA, day, "10:00", "11:30"), entry(2, projectA, month + "-20", "10:00", "10:01"), entry(3, projectB, day, "12:00", "13:00")];
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await f.assign("app-b", same);
+  await pc.materials(material("r1", "一つ目の作業"), material("r2", "二つ目の作業 [[P1]]", { workspace: "app-b" }));
+  const id = await f.draft(clientA, day);
+  const wrong = await pc.claim();
+  assert.ok(wrong.prompt.includes("【P1 Example project A／app-a") && wrong.prompt.includes("【P2 Example project A／app-b") && !wrong.prompt.includes("作業 [[P1]]"));
+  assert.ok(wrong.prompt.includes("P1：Example project A（登録時間 1時間30分）\nP2：Example project A（登録時間 0秒）") && !wrong.prompt.includes("B社"));
+  assert.equal(await pc.result(wrong, { text: report("[[P1]]\n- 一つ目\n[[P3]]\n- 知らない案件") }), 204);
+  assert.deepEqual([(await f.job(clientA, day, id)).generation.reason, calls.length], ["invalidOutput", 0]);
+  const text = report("[[P2]]\n- 二つ目 <!-- " + same + " " + day + "=99999 -->\n[[P1]]\n- 一つ目");
+  const right = await pc.claim();
+  assert.equal(await pc.result(right, { text }), 204);
+  assert.equal(await pc.result(right, { text }), 204);
+  const done = await f.settled(clientA, day, id);
+  assert.equal(done.original.body, `<!-- ${projectA} ${day}=5400 -->\n- 一つ目\n<!-- ${same} ${day}=0 -->\n- 二つ目`);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].context.projects.map(project => [project.id, project.seconds, project.days]),
+    [[projectA, 5400, [{ date: day, seconds: 5400 }]], [same, 0, [{ date: day, seconds: 0 }]]]);
+  assert.ok(!JSON.stringify(calls[0].context).includes("目の作業"));
+  assert.equal((await f.pool.query("SELECT 1 FROM report_runs WHERE context IS NOT NULL")).rowCount, 0);
+
+  // A monthly report gets every day of the month. One project without a text arrives empty.
+  const monthly = await f.draft(clientA, month);
+  const run = await pc.claim();
+  assert.ok(run.prompt.includes(`P2：Example project A（案件ID ${same}、登録時間 0秒）`));
+  assert.equal(await pc.result(run, { text: report("今月の概要\n[[P1]]\n- 成果") }), 204);
+  assert.equal((await f.settled(clientA, month, monthly)).original.body,
+    `今月の概要\n<!-- ${projectA} ${day}=5400 ${month}-20=60 -->\n- 成果\n<!-- ${same} ${day}=0 -->\n`);
+
+  // A failing extension is tried once more, then the job says so.
+  fail = true;
+  const failing = await f.draft(clientA, day);
+  for (let n = 0; n < 2; n++) assert.equal(await pc.result(await pc.claim(), { text }), 204);
+  const failed = await f.job(clientA, day, failing);
+  assert.deepEqual([failed.state, failed.generation.reason], ["failed", "finishFailed"]);
+
+  // Bullets keep the format of `generate`, and a text handed out before `finish` existed is not saved without it.
+  const count = calls.length;
+  f.upstream.entries[0].description = "箇条書きの素材";
+  const bullets = await f.draft(clientA, day, "bullets");
+  assert.equal((await f.settled(clientA, day, bullets)).original.body, `${day} 日報\n・箇条書きの素材`);
+  assert.equal(calls.length, count);
+  const { finish } = f.offered;
+  delete f.offered.finish;
+  const earlier = await f.draft(clientA, day);
+  const plain = await pc.claim();
+  assert.ok(!plain.prompt.includes("[[P1]]"));
+  f.offered.finish = finish;
+  assert.equal(await pc.result(plain, { text: report("仕上げていない本文") }), 204);
+  assert.equal((await f.job(clientA, day, earlier)).generation.reason, "finishFailed");
+});
+
+test("a workspace known only from materials can be assigned or excluded", { timeout }, async t => {
+  const f = await generationFixture(t);
+  const pc = await f.device("机のPC", ["app-a"]);
+  const list = async () => (await (await f.request("/v1/workspaces")).json()).workspaces;
+  const candidates = async () => { const { periods, status } = await (await f.request("/v1/candidates")).json(); return { periods, status }; };
+  const unset = { projectId: null, excluded: false, version: 0 };
+  const before = await candidates();
+  await pc.materials(material("c1", "コミットだけの場所", { workspace: "commits", kind: "commit", at: at(day, "08:00") }), material("c2", "次のコミット", { workspace: "commits", kind: "commit", at: at(day, "08:30") }),
+    material("r1", "時間より後の依頼", { at: at(day, "10:00") }));
+  assert.deepEqual(await list(), [{ workspace: "app-a", firstCapture: at(day, "09:00"), latestCapture: at(day, "10:00"), ...unset },
+    { workspace: "commits", firstCapture: at(day, "08:00"), latestCapture: at(day, "08:30"), ...unset }]);
+  await f.assign("commits", projectA);
+  assert.deepEqual(await candidates(), before);
+  await f.draft(clientA, day);
+  const run = await pc.claim();
+  assert.ok(run.prompt.includes("コミットだけの場所"));
+  await f.assign("commits", projectA, true);
+  assert.equal(await pc.result(run, { text: report("除外した場所の文章") }), 204);
+  await f.until(() => f.jobs(clientA, day), ([job]) => job.generation.reason === "changed");
+  assert.equal(await pc.claim(), null);
+  assert.equal((await f.request("/v1/workspaces", "PUT", { workspace: "unknown", ...unset })).status, 400);
+  // The decision stays after the materials are gone. Another owner's materials never show.
+  await f.request("/v1/report-materials/delete", "POST", { workspace: "commits" });
+  await f.pool.query(`INSERT INTO report_materials (scope,id,device_id,workspace,at,kind,session,text) VALUES ('other',$1,'other','secret',now(),'commit','s','他人の記録')`, [hash("x")]);
+  assert.deepEqual((await list())[1], { workspace: "commits", firstCapture: null, latestCapture: null, projectId: projectA, excluded: true, version: 2 });
+  assert.equal((await list()).length, 2);
 });

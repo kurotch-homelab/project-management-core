@@ -27,10 +27,10 @@ export const material = (record, text, extra = {}) => ({ materialId: hash(record
 export const report = body => `前置き\n<REPORT>\n${body}\n</REPORT>\n`;
 
 const migrations = ["projects/001_project_history.sql", "sync/001_device_events.sql", "sync/002_candidate_scope.sql", "sync/003_device_pairing.sql",
-  "reports/001_report_drafts.sql", "reports/002_report_revisions.sql", "reports/003_report_generation.sql"];
+  "reports/001_report_drafts.sql", "reports/002_report_revisions.sql", "reports/003_report_generation.sql", "reports/004_report_finishing.sql"];
 
 /** Two synthetic companies with a project each, one report extension, and the owner signed in. */
-export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_600_000 }, before, enable = true, serve = app => app } = {}) {
+export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_600_000 }, before, enable = true, serve = app => app, env: extra = {} } = {}) {
   const { pool, url } = await extensionDatabase(t);
   for (const migration of migrations) {
     if (migration.endsWith("003_report_generation.sql")) await before?.(pool);
@@ -47,7 +47,7 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
     readMonth: () => undefined };
   const stopped = new AbortController();
   t.after(() => stopped.abort());
-  const start = (overrides = timing) => serve(createApp({ ...env, CONTRACT_DATABASE_URL: url.href }, undefined, config, undefined, undefined, { ...overrides, signal: stopped.signal }));
+  const start = (overrides = timing) => serve(createApp({ ...env, ...extra, CONTRACT_DATABASE_URL: url.href }, undefined, config, undefined, undefined, { ...overrides, signal: stopped.signal }));
   let app = start();
   web.on("request", getRequestListener(request => app.fetch(request)));
   const { login, request } = ownerHttp(origin);

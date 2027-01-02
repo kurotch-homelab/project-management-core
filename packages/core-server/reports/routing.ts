@@ -76,20 +76,22 @@ export function basisHolds(basis: Basis, clientId: string, assignments: Assignme
     });
 }
 
-/** Seconds per project and local day that belong to the client, from completed billable intervals. */
+/** Seconds per project, and per local day within it, that belong to the client, from completed billable intervals. */
 export function clientSeconds(work: readonly { projectId: string; start: string; end: string }[], clientId: string,
   firstDay: string, endDay: string, timeZone: string, memberships: Memberships) {
   const midnight = (day: Temporal.PlainDate) => day.toZonedDateTime(timeZone).epochMilliseconds;
   const from = midnight(Temporal.PlainDate.from(firstDay)), until = midnight(Temporal.PlainDate.from(endDay));
-  const totals = new Map<string, number>();
+  const totals = new Map<string, Map<string, number>>();
   for (const row of work) {
     let start = Math.max(Date.parse(row.start), from);
     const end = Math.min(Date.parse(row.end), until);
     while (start < end) {
       const day = Temporal.Instant.fromEpochMilliseconds(start).toZonedDateTimeISO(timeZone).toPlainDate();
       const stop = Math.min(end, midnight(day.add({ days: 1 })));
-      if (clientOnDate(memberships.get(row.projectId), day.toString()) === clientId) {
-        totals.set(row.projectId, (totals.get(row.projectId) ?? 0) + (stop - start) / 1000);
+      const date = day.toString();
+      if (clientOnDate(memberships.get(row.projectId), date) === clientId) {
+        const days = totals.get(row.projectId) ?? new Map<string, number>();
+        totals.set(row.projectId, days.set(date, (days.get(date) ?? 0) + (stop - start) / 1000));
       }
       start = stop;
     }

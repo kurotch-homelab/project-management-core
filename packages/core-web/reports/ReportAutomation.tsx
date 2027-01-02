@@ -24,7 +24,7 @@ export function ReportAutomation({ state, clientName }: { state: ReturnType<type
       {failed && <Button onClick={() => void state.load()} disabled={busy}>再試行</Button>}
       {settings && <>
         <Toggle checked={settings.automatic.enabled} disabled={busy} onChange={({ detail }) => void state.setAutomatic(detail.checked)}
-          description="翌日の朝5時以降に前の日の日報、毎月1日の朝5時以降に前の月の月報を作ります。素材がない期間と、下書きがある期間には作りません。提出はしません。">
+          description="翌日の朝5時以降に前の日の日報、毎月1日の朝5時以降に前の月の月報を作ります。素材がない期間と、下書きがある期間、オンにする前に終わった期間には作りません。多いときは数日に分けます。提出はしません。">
           {clientName}の日報と月報を自動で作成
         </Toggle>
         <FormField label="優先するAI" description="全取引先に共通です。使えないときは、もう一方で作ります。" controlId={id}>

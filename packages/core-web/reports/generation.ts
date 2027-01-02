@@ -9,6 +9,7 @@ const reasons: Record<string, string> = {
   timeout: "時間内に書き終わりませんでした",
   failed: "文章を作れませんでした",
   invalidOutput: "AI の返した文章を読み取れませんでした",
+  finishFailed: "文章を報告書の形に仕上げられませんでした",
   interrupted: "端末との通信が途切れました",
   changed: "途中で割り当てか素材が変わりました",
   sourceUnavailable: "時間記録サービスを読み取れません",

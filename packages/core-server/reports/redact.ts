@@ -58,6 +58,8 @@ export function extractReport(output: string, maximum: number) {
     .replace(/!\[([^\]\n]{0,500})\](?:\([^)\n]*\)|\[[^\]\n]*\])?/g, "$1")
     .replace(/<(?=\/?(?:a|audio|base|button|embed|form|frame|iframe|img|input|link|math|meta|object|script|source|style|svg|video)\b)/gi, "&lt;")
     .replace(/(\]\(\s{0,4}<?)(?:javascript|data|vbscript|file):[^)\n]*/gi, "$1#")
+    // Removing something can join the pieces of a new comment. Programs put their own marks in comments.
+    .replace(/<!--/g, "&lt;!--")
     .trim();
   return body && body.length <= maximum ? body : null;
 }

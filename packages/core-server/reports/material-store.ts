@@ -88,7 +88,7 @@ export async function deleteMaterials(pool: Pool, scope: string, workspace: stri
       "UPDATE public.report_materials SET text = NULL WHERE scope = $1 AND workspace = $2 AND text IS NOT NULL", [scope, workspace]);
     if (rowCount) {
       await db.query("DELETE FROM public.report_summaries WHERE scope = $1", [scope]);
-      await db.query("UPDATE public.report_runs SET state = 'discarded', output = NULL WHERE scope = $1 AND state IN ('running','received')", [scope]);
+      await db.query("UPDATE public.report_runs SET state = 'discarded', output = NULL, context = NULL WHERE scope = $1 AND state IN ('running','received')", [scope]);
     }
     return rowCount ?? 0;
   }) ?? 0;

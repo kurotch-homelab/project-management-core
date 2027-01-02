@@ -120,6 +120,7 @@
     "reports/prompts",
     "reports/redact",
     "reports/routing",
+    "reports/sections",
     "reports/selection",
     "reports/settings-routes",
     "solidtime/index",
@@ -153,6 +154,7 @@
     "reports/001_report_drafts.sql",
     "reports/002_report_revisions.sql",
     "reports/003_report_generation.sql",
+    "reports/004_report_finishing.sql",
     "sync/001_device_events.sql",
     "sync/002_candidate_scope.sql",
     "sync/003_device_pairing.sql"

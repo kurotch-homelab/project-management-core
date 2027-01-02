@@ -5,10 +5,11 @@ import { indexMemberships, type ProjectMembership } from "../projects/membership
 import { readWorkspaceAssignments } from "../sync/workspaces.ts";
 import { selectMaterials, type ReportConfiguration } from "./materials.ts";
 import type { ReportTarget } from "./postgres.ts";
-import { limits, promptDigest, reportPrompt, summaryPrompt } from "./prompts.ts";
+import { generalInstructions, limits, promptDigest, reportPrompt, summaryPrompt, type ReportPromptContext } from "./prompts.ts";
 import { clip, plain, redact } from "./redact.ts";
 import { basisHolds, clientSeconds, emptyBasis, routeMaterials, type Assignments, type Basis, type MaterialRow,
   type Memberships, type RoutedMaterial, type Unused } from "./routing.ts";
+import type { FinishContext } from "./sections.ts";
 import { chunks, fit, materialPieces } from "./selection.ts";
 
 /** What the owner sees about the materials of a draft. */
@@ -39,6 +40,8 @@ export interface PlanInput {
 
 export type Plan = { kind: "empty"; sources: ReportSources } | {
   kind: "text"; final: boolean; step: string; prompt: string; digest: string; maxOutput: number; basis: Basis; sources: ReportSources;
+  /** Present when the extension finishes the text. */
+  finish?: FinishContext;
 };
 
 const jobKey = "scope=$1 AND client_id=$2 AND extension_id=$3";
@@ -110,12 +113,33 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     workspaces: [...new Set(used.map(row => row.workspace))].sort(), unused: routed.unused };
   const basis = emptyBasis();
 
+  const seconds = clientSeconds(input.work, clientId, first.toString(), end.toString(), timeZone, memberships);
+  const activity = new Map([...seconds].map(([id, days]) => [id, new Map(days)]));
+  function active(id: string, day: string) {
+    // A note can begin before the period or a saved report can mention another day.
+    if (day < first.toString() || day >= end.toString()) return;
+    const days = activity.get(id) ?? new Map<string, number>();
+    activity.set(id, days.set(day, days.get(day) ?? 0));
+  }
+  for (const row of used) active(row.projectId, row.day);
+  for (const row of entries) for (const day of row.days) active(row.projectId, day);
+  for (const { basis: saved } of daily.values()) {
+    for (const [, , id, day] of [...saved?.materials ?? [], ...saved?.inherited ?? []]) active(id, day);
+    for (const [id, day] of saved?.entries ?? []) active(id, day);
+  }
+  const projects = [...activity].map(([id, days]) => ({ id, name: projectName(id), seconds: [...days.values()].reduce((sum, value) => sum + value, 0),
+    days: [...days].map(([date, value]) => ({ date, seconds: value })).sort((a, b) => a.date < b.date ? -1 : 1) }))
+    .sort((a, b) => b.seconds - a.seconds || (a.id < b.id ? -1 : 1));
+  // Numbered by ID, so that registering more time does not renumber the texts already written.
+  const order = reports.finish && projects.map(project => project.id).sort();
+  const label = (id: string) => order ? `P${order.indexOf(id) + 1} ${projectName(id)}` : projectName(id);
+
   async function write(step: string, prompt: string, final: boolean, maxOutput: number): Promise<Plan & { kind: "text" }> {
     return { kind: "text", final, step, prompt, digest: promptDigest(prompt), maxOutput, basis, sources };
   }
   /** The text that answers the prompt, or the step that has to write it first. */
   async function summary(step: string, title: string, text: string): Promise<string | Plan> {
-    const prompt = summaryPrompt(clientName, title, text);
+    const prompt = summaryPrompt(clientName, title, text, !!order);
     const { rows: [saved] } = await db.query<{ body: string }>(
       `SELECT body FROM public.report_summaries WHERE ${jobKey} AND prompt_digest=$4`, [...params(target), promptDigest(prompt)]);
     return saved?.body ?? write(step, prompt, false, limits.summaryOutput);
@@ -138,7 +162,7 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
       "SELECT id, text FROM public.report_materials WHERE scope=$1 AND id=ANY($2) AND text IS NOT NULL", [target.scope, rows.map(row => row.id)]);
     const byId = new Map(texts.map(row => [row.id, row.text]));
     const shown: (RoutedMaterial & { text: string })[] = rows.flatMap(row => byId.has(row.id) ? [{ ...row, text: byId.get(row.id)! }] : []);
-    const pieces = materialPieces(shown, notes, projectName, timeZone);
+    const pieces = materialPieces(shown, notes, label, timeZone);
     const { parts, omitted, kept } = fit(pieces);
     const ids = new Set(kept.map(index => pieces[index].id));
     for (const row of shown) if (ids.has(row.id)) basis.materials.push([row.id, row.workspace, row.projectId, row.day]);
@@ -173,19 +197,19 @@ export async function planNext(db: PoolClient, input: PlanInput): Promise<Plan> 
     text = await summaries(period, `${period} の日報`, chunks(days, limits.materials));
   }
   if (typeof text !== "string") return text;
-  if (!text) return { kind: "empty", sources };
+  // Without a project there is nothing an extension could finish.
+  if (!text || order?.length === 0) return { kind: "empty", sources };
 
-  const seconds = clientSeconds(input.work, clientId, first.toString(), end.toString(), timeZone, memberships);
-  const projects = [...seconds].map(([id, value]) => ({ id, name: projectName(id), seconds: value })).sort((a, b) => b.seconds - a.seconds);
   const approved = (await savedReports(db, target, monthly ? "$4"
     : `SELECT DISTINCT period FROM public.report_revisions WHERE ${jobKey} AND approved_at IS NOT NULL
        AND length(period)=10 AND period<$4 ORDER BY period DESC LIMIT 12`,
   [monthly ? first.subtract({ months: 1 }).toString().slice(0, 7) : period]))
     .filter(report => report.approved && (!report.basis || basisHolds(report.basis, clientId, assignments, memberships)));
   const samples = approved.reverse().slice(0, monthly ? 1 : 3).map(report => clip(report.body, limits.sample));
-  const prompt = await reportPrompt({ clientId, clientName, period, kind: monthly ? "monthly" : "daily", projects, samples },
-    text, sources.omitted, reports.prompt);
-  return write(period, prompt, true, monthly ? limits.monthlyOutput : limits.dailyOutput);
+  const context: ReportPromptContext = { clientId, clientName, period, kind: monthly ? "monthly" : "daily", projects, samples,
+    instructions: generalInstructions(monthly ? "monthly" : "daily", !!order) };
+  const prompt = await reportPrompt(context, text, sources.omitted, reports.prompt, order);
+  return { ...await write(period, prompt, true, monthly ? limits.monthlyOutput : limits.dailyOutput), ...(order && { finish: { context, order } }) };
 }
 
 /** Whether a text made from this basis may still be used for the client. Deleted materials count as gone. */
