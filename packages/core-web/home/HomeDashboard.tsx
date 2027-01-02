@@ -7,9 +7,10 @@ import Header from "@cloudscape-design/components/header";
 import Icon from "@cloudscape-design/components/icon";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { useSite } from "../shell/context";
+import { Steady } from "../shell/Steady";
 import { ServiceStatus } from "../src/ServiceStatus";
 import { estimate } from "../src/duration";
-import { EmptyState, Loading } from "../src/states";
+import { EmptyState, Loading, Notice } from "../src/states";
 import { CandidateRows, Details, type Selection } from "./Details";
 import { candidatesIn, duration, summary as exampleSummary, type Client } from "./demo";
 import { CandidatePanel, CandidateRows as OwnerCandidateRows, CandidateStatus, type CandidateReport } from "../candidates/Candidates";
@@ -42,7 +43,7 @@ function PeriodCard({ period, values, review, onSelect }: {
   return (
     <section className="home-period" aria-label={label}>
       <h3>{label}</h3>
-      <div className="home-metrics">
+      <Steady id={"period-" + period}><div className="home-metrics">
         <button type="button" className="home-actual" aria-label={`${label}の実績 ${actualLabel}`}
           aria-describedby={baselineId}
           onClick={() => onSelect({ kind: "actual", period })}>
@@ -57,7 +58,7 @@ function PeriodCard({ period, values, review, onSelect }: {
       {review ? <button type="button" className="home-row home-pending" aria-label={`${label}の未登録 ${candidateLabel}`}
         onClick={() => onSelect({ kind: "candidates", period })}>
         未登録 <strong>{candidateLabel}</strong><Icon name="angle-right" />
-      </button> : <div className="home-pending home-candidate-total">未登録 <strong>{candidateLabel}</strong></div>}
+      </button> : <div className="home-pending home-candidate-total">未登録 <strong>{candidateLabel}</strong></div>}</Steady>
     </section>
   );
 }
@@ -157,15 +158,15 @@ export function Dashboard({ summary, source, example = false, owner = false, can
   }).format(new Date(summary.context.asOf));
 
   return (
-    <div className="home-dashboard"><ContentLayout header={<Header variant="h1" description={`${title}更新 ${updatedAt}（${summary.context.timeZone === "Asia/Tokyo" ? "日本時間" : summary.context.timeZone}）`}
+    <div className="home-dashboard"><ContentLayout header={<Steady id="header"><Header variant="h1" description={`${title}更新 ${updatedAt}（${summary.context.timeZone === "Asia/Tokyo" ? "日本時間" : summary.context.timeZone}）`}
         actions={(example || owner) && <button type="button" className="home-review" onClick={() => select({ kind: "candidates", period: "month" })}>
           未登録を確認{count !== null && `（${count}件）`}<Icon name="arrow-right" />
         </button>}>
         稼働の概要
-      </Header>}><div className="home-stack">
-      {owner && summary.periods.month.actual.seconds === null && <Alert type="error" action={<SpaceBetween direction="horizontal" size="xs">
+      </Header></Steady>}><div className="home-stack">
+      <Notice>{owner && summary.periods.month.actual.seconds === null && <Alert type="error" action={<SpaceBetween direction="horizontal" size="xs">
         {connectionsUrl && <Button href={connectionsUrl}>接続を確認</Button>}<Button onClick={retryCandidates}>再試行</Button>
-      </SpaceBetween>}>請求実績を取得できません。</Alert>}
+      </SpaceBetween>}>請求実績を取得できません。</Alert>}</Notice>
       <Container header={<Header variant="h2">稼働時間</Header>}>
         <div className="home-periods">
           {(["today", "week", "month"] as const).map((period) => (
@@ -176,7 +177,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
       <div className={example || owner ? "home-lower" : undefined}>
         <Container header={<Header variant="h2" description={owner ? month : `${month} · 契約のデモ例`}>
           <span ref={listHeading} tabIndex={-1}>クライアント別の稼働上限</span>
-        </Header>}>
+        </Header>}><Steady id="clients">
           {failed && <Alert type="error" action={<Button onClick={refresh}>再試行</Button>}>
             月別契約を取得できません。{data && "前回取得した内容を表示しています。"}
           </Alert>}
@@ -191,14 +192,14 @@ export function Dashboard({ summary, source, example = false, owner = false, can
                 ))}
               </ul>
             )}
-        </Container>
+        </Steady></Container>
         {owner && retryCandidates && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
-          {candidateReport?.status === "available" && (count === 0 ? <EmptyState title="今月の候補はありません。" /> :
+          <Steady id="candidates">{candidateReport?.status === "available" && (count === 0 ? <EmptyState title="今月の候補はありません。" /> :
             <OwnerCandidateRows rows={candidateReport.periods.month.intervals.slice(0, 3)} timeZone={candidateReport.context.timeZone} names={source}
-              onSelect={id => setOwnerSelection({ id })} />)}
+              onSelect={id => setOwnerSelection({ id })} />)}</Steady>
           <CandidateStatus report={candidateReport} retry={retryCandidates} />
           <RegistrationCheck report={candidateReport} status={registration} />
-          <PendingRegistrations status={registration} timeZone={summary.context.timeZone} names={source} />
+          <Steady id="pending"><PendingRegistrations status={registration} timeZone={summary.context.timeZone} names={source} /></Steady>
         </Container>}
         {example && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
           <CandidateRows items={monthCandidates.slice(0, 3)}

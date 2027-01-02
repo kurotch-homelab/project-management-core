@@ -112,7 +112,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["protocolVersion", "code"],
-      "properties": {"protocolVersion": {"$ref": "#/$defs/Version"}, "code": {"type": "string", "const": "credentialExpired"}}
+      "properties": {"protocolVersion": {"$ref": "#/$defs/Version"}, "code": {"type": "string", "const": "credentialExpired"}, "reason": {"type": "string", "enum": ["expired", "revoked"]}}
     },
     "LeaseExpired": {
       "type": "object",

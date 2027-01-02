@@ -280,6 +280,38 @@ test("reconnecting keeps the device and its position, and revoking ends it for g
   assert.equal((await call("/v1/devices")).body.devices[0].revokedAt, listed.revokedAt);
 });
 
+test("only the holder of a credential learns why it does not count any more", async t => {
+  const { call, pair, receiver, pool } = await fixture(t);
+  const post = receiver(), first = credential(), second = credential(), other = credential();
+  const { body: { deviceId } } = await post("/v1/device-registrations", registration((await pair()).code, first));
+  const { body: { deviceId: otherId } } = await post("/v1/device-registrations", registration((await pair()).code, other));
+  const requests = id => ({ "/v1/device-events": { protocolVersion: 2, deviceId: id, events: [interval(1, 1)] }, "/v1/device-status": { protocolVersion: 2, deviceId: id, appVersion: "1", pending: 0 },
+    "/v1/device-materials": { protocolVersion: 2, deviceId: id, items: [] }, "/v1/device-generation/claim": { protocolVersion: 2, deviceId: id, providers: ["claude"] } });
+  async function refused(secret, reason, id = deviceId) {
+    for (const [path, body] of Object.entries(requests(id))) {
+      const reply = await post(path, body, secret);
+      assert.deepEqual([reply.status, reply.body], [401, { protocolVersion: 2, code: "credentialExpired", ...(reason && { reason }) }], path);
+    }
+  }
+  await pool.query("UPDATE sync_devices SET expires_at = now() WHERE device_id = $1", [deviceId]);
+  await refused(first, "expired");
+  // Version 1 allows nothing beside the code.
+  const old = await post("/v1/device-events", { protocolVersion: 1, deviceId, events: [{ position: 1, eventId: "a", capturedAt: "2026-02-02T00:00:00Z" }] }, first);
+  assert.deepEqual([old.status, old.body], [401, { protocolVersion: 1, code: "credentialExpired" }]);
+  // Nothing for a credential nobody has, for none, and for a good one that names another device.
+  for (const secret of [credential(), undefined]) await refused(secret, undefined);
+  await refused(other, undefined);
+  await refused(first, "expired", otherId);
+  // After a reconnection the former credential belongs to nobody.
+  assert.equal((await post("/v1/device-registrations", registration((await pair(deviceId)).code, second))).status, 201);
+  await refused(first, undefined);
+  assert.equal((await call(`/v1/devices/${deviceId}/revoke`, "POST", {})).status, 204);
+  await refused(second, "revoked");
+  // It cannot be connected again, also when it has expired since.
+  await pool.query("UPDATE sync_devices SET expires_at = now() WHERE device_id = $1", [deviceId]);
+  await refused(second, "revoked");
+});
+
 test("registrations share one budget, whatever address a request claims", async t => {
   let now = 0;
   const wait = registrationBudget(() => now, 3, 0.5);
@@ -348,8 +380,8 @@ test("workspaces are assigned on the version the owner saw, within one connectio
   const list = async () => (await call("/v1/workspaces")).body.workspaces;
   const unset = { projectId: null, excluded: false, version: 0 };
   assert.deepEqual(await list(), [
-    { workspace: site, firstCapture: "2026-02-02T00:02:00Z", latestCapture: "2026-02-02T00:31:00Z", ...unset },
-    { workspace: "メモ", firstCapture: "2026-02-02T00:03:00Z", latestCapture: "2026-02-02T00:04:00Z", ...unset },
+    { workspace: site, firstCapture: "2026-02-02T00:02:00Z", latestCapture: "2026-02-02T00:31:00Z", ...unset, materials: null },
+    { workspace: "メモ", firstCapture: "2026-02-02T00:03:00Z", latestCapture: "2026-02-02T00:04:00Z", ...unset, materials: null },
   ]);
   const put = value => call("/v1/workspaces", "PUT", value);
   const assigned = { workspace: site, projectId, excluded: false, version: 0 };
@@ -369,7 +401,10 @@ test("workspaces are assigned on the version the owner saw, within one connectio
   assert.equal((await call(`/v1/devices/${ids[0]}/revoke`, "POST", {})).status, 204);
   assert.deepEqual((await list()).map(w => [w.workspace, w.firstCapture, w.version]), [[site, "2026-02-02T00:02:00Z", 2]]);
   assert.equal((await call(`/v1/devices/${ids[1]}/revoke`, "POST", {})).status, 204);
-  assert.deepEqual(await list(), [{ workspace: site, firstCapture: null, latestCapture: null, projectId, excluded: false, version: 2 }]);
+  assert.deepEqual(await list(), [{ workspace: site, firstCapture: null, latestCapture: null, projectId, excluded: false, version: 2, materials: null }]);
+  // Without the tables of reports there is nothing to delete.
+  assert.deepEqual((await call("/v1/workspaces/delete-materials", "POST", { workspace: site })).body, { deleted: 0 });
+  for (const wrong of [{}, { workspace: "" }, { workspace: 1 }, { workspace: site, all: true }]) assert.equal((await call("/v1/workspaces/delete-materials", "POST", wrong)).status, 400);
 
   // Another connection shares neither devices, codes' scope nor assignments.
   await select(otherOrganization);
@@ -387,7 +422,7 @@ test("workspaces are assigned on the version the owner saw, within one connectio
   // Every change needs the session, the page's own origin and JSON.
   const before = await pool.query("SELECT * FROM device_pairings");
   for (const [path, method, body] of [["/v1/devices/pairings", "POST", {}], ["/v1/devices/" + ids[0], "PATCH", { name: "x" }],
-    [`/v1/devices/${ids[0]}/revoke`, "POST", {}], ["/v1/workspaces", "PUT", assigned]]) {
+    [`/v1/devices/${ids[0]}/revoke`, "POST", {}], ["/v1/workspaces", "PUT", assigned], ["/v1/workspaces/delete-materials", "POST", { workspace: site }]]) {
     assert.equal((await request(path, method, body, { Origin: "https://other.example.test" })).status, 403);
     assert.equal((await request(path, method, body, { Cookie: "" })).status, 401);
     assert.equal((await request(path, method, body, { "Content-Type": "text/plain" })).status, 415);

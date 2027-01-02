@@ -222,12 +222,12 @@ test("deleted records leave every text in progress and do not come back", { time
   await f.assign("app-b", projectA);
   const secret = material("r1", "消したい記録", { workspace: "app-b" });
   await pc.materials(secret, material("r2", "残す記録"), material("old", "古い記録", { at: at(new Date(Date.now() - 121 * 86400_000).toISOString().slice(0, 10), "10:00") }));
-  const listed = await (await f.request("/v1/report-materials")).json();
-  assert.deepEqual(listed.workspaces.map(row => [row.workspace, row.count]), [["app-a", 1], ["app-b", 1]]);
+  const listed = await (await f.request("/v1/workspaces")).json();
+  assert.deepEqual(listed.workspaces.map(row => [row.workspace, row.materials]), ["app-a", "app-b"].map(name => [name, { count: 1, firstAt: at(day, "10:00"), latestAt: at(day, "10:00") }]));
   const id = await f.draft(clientA, day);
   const run = await pc.claim();
   assert.ok(run.prompt.includes("消したい記録"));
-  assert.deepEqual(await (await f.request("/v1/report-materials/delete", "POST", { workspace: "app-b" })).json(), { deleted: 1 });
+  assert.deepEqual(await (await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "app-b" })).json(), { deleted: 1 });
   assert.equal(await pc.heartbeat(run), 409);
   assert.equal(await pc.result(run, { text: report("消したい記録") }), 409);
   assert.deepEqual(await other.materials(secret), [secret.materialId]);
@@ -328,8 +328,8 @@ test("malformed, oversized and unknown device requests are refused without detai
   await check(run + "/heartbeat", mine(generation.heartbeat.request), 409, generation.errors[409]);
   for (const value of [generation.result.request, ...generation.failures]) await check(run + "/result", mine(value), 409, generation.errors[409]);
   assert.equal((await f.request("/v1/device-materials", "POST", mine(materials.request))).status, 401);
-  for (const path of ["/v1/report-materials", `/v1/report-settings/${clientB}/${extensionId}`]) assert.equal((await f.request(path, "GET", undefined, { Cookie: "" })).status, 401);
-  assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "app-a" }, { Origin: "https://other.example" })).status, 403);
+  for (const path of ["/v1/workspaces", `/v1/report-settings/${clientB}/${extensionId}`]) assert.equal((await f.request(path, "GET", undefined, { Cookie: "" })).status, 401);
+  assert.equal((await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "app-a" }, { Origin: "https://other.example" })).status, 403);
 });
 
 test("an extension finishes the text per project with the registered days", { timeout }, async t => {
@@ -412,8 +412,8 @@ test("a workspace known only from materials can be assigned or excluded", { time
   const before = await candidates();
   await pc.materials(material("c1", "コミットだけの場所", { workspace: "commits", kind: "commit", at: at(day, "08:00") }), material("c2", "次のコミット", { workspace: "commits", kind: "commit", at: at(day, "08:30") }),
     material("r1", "時間より後の依頼", { at: at(day, "10:00") }));
-  assert.deepEqual(await list(), [{ workspace: "app-a", firstCapture: at(day, "09:00"), latestCapture: at(day, "10:00"), ...unset },
-    { workspace: "commits", firstCapture: at(day, "08:00"), latestCapture: at(day, "08:30"), ...unset }]);
+  assert.deepEqual(await list(), [{ workspace: "app-a", firstCapture: at(day, "09:00"), latestCapture: at(day, "10:00"), ...unset, materials: { count: 1, firstAt: at(day, "10:00"), latestAt: at(day, "10:00") } },
+    { workspace: "commits", firstCapture: at(day, "08:00"), latestCapture: at(day, "08:30"), ...unset, materials: { count: 2, firstAt: at(day, "08:00"), latestAt: at(day, "08:30") } }]);
   await f.assign("commits", projectA);
   assert.deepEqual(await candidates(), before);
   await f.draft(clientA, day);
@@ -425,9 +425,9 @@ test("a workspace known only from materials can be assigned or excluded", { time
   assert.equal(await pc.claim(), null);
   assert.equal((await f.request("/v1/workspaces", "PUT", { workspace: "unknown", ...unset })).status, 400);
   // The decision stays after the materials are gone. Another owner's materials never show.
-  await f.request("/v1/report-materials/delete", "POST", { workspace: "commits" });
+  await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "commits" });
   await f.pool.query(`INSERT INTO report_materials (scope,id,device_id,workspace,at,kind,session,text) VALUES ('other',$1,'other','secret',now(),'commit','s','他人の記録')`, [hash("x")]);
-  assert.deepEqual((await list())[1], { workspace: "commits", firstCapture: null, latestCapture: null, projectId: projectA, excluded: true, version: 2 });
+  assert.deepEqual((await list())[1], { workspace: "commits", firstCapture: null, latestCapture: null, projectId: projectA, excluded: true, version: 2, materials: null });
   assert.equal((await list()).length, 2);
 });
 
@@ -515,7 +515,7 @@ test("changes end an attempt without blaming the writer, and end the job after t
     await pc.materials(material("d" + n, "消す作業", { workspace: "scrap" }));
     await f.assign("scrap", projectA);
     if (n > 3) assert.ok(await pc.claim(), String(n));
-    assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "scrap" })).status, 200);
+    assert.equal((await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "scrap" })).status, 200);
   }
   assert.equal(await pc.claim(), null);
   const stopped = await f.job(clientA, day, id);

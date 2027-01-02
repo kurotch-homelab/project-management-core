@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { Pool } from "pg";
+import { deleteMaterials } from "../reports/material-store.ts";
 import { jsonContent } from "./auth.ts";
 import { identifier, plainText, record, workspaceName } from "./batch.ts";
 import { listDevices, renameDevice, revokeDevice } from "./devices.ts";
@@ -83,6 +84,14 @@ export function deviceSettingsRoutes(pool: Pool | null, options: Options) {
     check();
     const saved = await saveWorkspaceAssignment(pool, scope, { workspace, projectId, excluded, version });
     return saved ? c.json(saved) : c.json({ code: "versionConflict" }, 409);
+  });
+  // Devices send materials whether or not an extension makes reports of them, so the owner can always delete them.
+  app.post("/workspaces/delete-materials", limit, async c => {
+    const value = await input(c, ["workspace"]);
+    if (!value || !workspaceName(value.workspace)) return invalid(c);
+    const { pool, scope, check } = await open(c);
+    check();
+    return c.json({ deleted: await deleteMaterials(pool, scope, value.workspace) });
   });
   return app;
 }

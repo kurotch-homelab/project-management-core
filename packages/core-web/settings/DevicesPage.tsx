@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button, { type ButtonProps } from "@cloudscape-design/components/button";
 import Cards from "@cloudscape-design/components/cards";
@@ -13,11 +13,12 @@ import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import { noteSession, useUnsaved } from "../shell/context";
+import { Steady } from "../shell/Steady";
 import type { Directory } from "../shell/search";
 import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { DevicePairing } from "./DevicePairing";
 import { deviceNames, platforms } from "../src/deviceNames";
-import { ago, deviceStates, rows, send, type Device, type Workspace } from "./devices";
+import { ago, deviceStates, send, type Device, type Workspace } from "./devices";
 import { Workspaces } from "./Workspaces";
 import "./settings.css";
 
@@ -92,10 +93,6 @@ function DeviceChange({ kind, device, label, close, settled, signedOut }: {
 
 export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
   const [data, setData] = useState<Data | null>(null);
-  const shown = useRef<Data | null>(null);
-  shown.current = data;
-  /** Read again in the background, with other rows than the ones on screen. They wait until the owner asks for them. */
-  const [other, setOther] = useState<Data | null>(null);
   const [problem, setProblem] = useState<"guest" | "unconnected" | "failed" | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -109,13 +106,11 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
   const forget = useCallback((next: "guest" | "unconnected" | null) => {
     known.current = [];
     setData(null);
-    setOther(null);
     setDialog(null);
     setMessage("");
     setProblem(next);
   }, []);
-  /** In the background nothing on the screen may move. What the owner did is shown at once. */
-  const load = useCallback(async (background = false) => {
+  const load = useCallback(async () => {
     const current = ++turn.current;
     request.current?.abort();
     const controller = new AbortController();
@@ -132,10 +127,7 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
         }),
       ]);
       if (current !== turn.current) return;
-      const next = { devices, workspaces, directory }, before = shown.current;
-      const wait = background && before !== null && rows(before.devices, before.workspaces) !== rows(devices, workspaces);
-      setOther(wait ? next : null);
-      if (!wait) setData(next);
+      setData({ devices, workspaces, directory });
       setProblem(null);
     } catch (error) {
       if (current !== turn.current) return;
@@ -149,8 +141,8 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
 
   useEffect(() => {
     void load();
-    function visible() { if (document.visibilityState === "visible") void load(true); }
-    function restored(event: PageTransitionEvent) { if (event.persisted) void load(true); }
+    function visible() { if (document.visibilityState === "visible") void load(); }
+    function restored(event: PageTransitionEvent) { if (event.persisted) void load(); }
     const changes = new BroadcastChannel("owner-connection");
     // Another owner or organization must not see what was read before.
     changes.onmessage = () => { forget(null); void load(); };
@@ -196,10 +188,12 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
 
   const now = Date.now();
   const timeZone = data?.directory?.timeZone ?? "Asia/Tokyo";
+  const names = useMemo(() => deviceNames(data?.devices ?? [], timeZone), [data, timeZone]);
   /** Also names a device that was registered after the list was read. */
-  const nameOf = (device: Device) => deviceNames([...(data?.devices ?? []).filter(item => item.deviceId !== device.deviceId), device], timeZone).get(device.number)!;
+  const nameOf = (device: Device) => names.get(device.number) ?? deviceNames([...(data?.devices ?? []), device], timeZone).get(device.number)!;
   const times = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "medium", timeStyle: "short" });
   const format = (instant: string) => times.format(new Date(instant));
+  const days = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "medium" }), day = (instant: string) => days.format(new Date(instant));
   // The time that has passed has a line of its own. Beside the date it would sometimes need a second one.
   const since = (instant: string | null, never: string) => <div className="device-line">{instant === null ? never : format(instant)}
     <div className="device-note">{instant === null ? "\u00a0" : ago(instant, now)}</div></div>;
@@ -211,15 +205,14 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
   return <><ContentLayout header={<Header variant="h1" description="作業時間の候補を送る端末と、作業場所ごとの案件を管理します。"
     actions={data && <Button variant="primary" ref={addButton} onClick={() => open({ kind: "add" })}>端末を追加</Button>}>端末</Header>}>
     <div className="device-page">
-      <Notice>{message && <Alert type="success">{message}</Alert>}{data && failure}{data && other && <Alert type="info"
-        action={<Button onClick={() => { setData(other); setOther(null); }}>最新の一覧を表示</Button>}>端末か作業場所の一覧が変わりました。</Alert>}</Notice>
+      <Notice>{message && <Alert type="success">{message}</Alert>}{data && failure}</Notice>
       {!data && failure}
       {problem === "guest" && <Container><SignedOut>端末を表示するには、本人確認のためログインしてください。</SignedOut></Container>}
       {problem === "unconnected" && <Container><EmptyState title="時間記録の組織を選んでいません" action={<ConnectionsLink />}>
         「接続」で組織を選ぶと、端末を追加できます。</EmptyState></Container>}
       {!data && loading && <Container><Loading>端末を読み込み中</Loading></Container>}
       {data && <>
-        <Cards items={active} trackBy="deviceId" cardsPerRow={[{ cards: 1 }, { minWidth: 760, cards: 2 }]}
+        <Steady id="devices"><Cards items={active} trackBy="deviceId" cardsPerRow={[{ cards: 1 }, { minWidth: 760, cards: 2 }]}
           ariaLabels={{ cardsLabel: "端末", itemSelectionLabel: () => "", selectionGroupLabel: "" }}
           header={<Header variant="h2" counter={`（${active.length}）`}>使用中の端末</Header>}
           empty={<EmptyState title="端末はまだありません。">「端末を追加」でコードを発行し、端末のアプリに入力してください。</EmptyState>}
@@ -247,12 +240,12 @@ export function DevicesPage({ downloadUrl }: { downloadUrl?: string }) {
                 </SpaceBetween>;
               } },
             ],
-          }} />
-        {revoked.length > 0 && <ExpandableSection variant="container" headerText={`取り消した端末（${revoked.length}）`}>
+          }} /></Steady>
+        <Steady id="revoked">{revoked.length > 0 && <ExpandableSection variant="container" headerText={`取り消した端末（${revoked.length}）`}>
           <ul className="device-facts">{revoked.map(device => <li key={device.deviceId}>
             {nameOf(device)}　{format(device.revokedAt!)} に取り消し</li>)}</ul>
-        </ExpandableSection>}
-        <Workspaces workspaces={data.workspaces} directory={data.directory} format={format} reload={load} signedOut={() => forget("guest")} />
+        </ExpandableSection>}</Steady>
+        <Workspaces workspaces={data.workspaces} directory={data.directory} format={format} day={day} reload={load} signedOut={() => forget("guest")} />
       </>}
     </div>
   </ContentLayout>

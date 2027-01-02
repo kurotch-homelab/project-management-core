@@ -2,7 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import type { Pool, PoolClient } from "pg";
 import type { ExtensionScope } from "../extensions/registry.ts";
 import { selectMaterials, type ReportConfiguration } from "./materials.ts";
-import { plainBody, type SplitReport } from "./parts.ts";
+import { divide, plainBody, type SplitReport } from "./parts.ts";
 import type { ReportTarget } from "./postgres.ts";
 import { generalInstructions, limits, promptDigest, reportPrompt, summaryPrompt, type ReportPromptContext } from "./prompts.ts";
 import { clip, plain } from "./redact.ts";
@@ -82,8 +82,16 @@ export async function routedMaterials(db: PoolClient, scope: string, clientId: s
 
 interface SavedReport { period: string; version: number; revision: number; body: string; approved: boolean; basis: unknown }
 
-/** One text per period: the newest approved one, else the newest. */
-async function savedReports(db: PoolClient, target: ReportTarget, periods: string, values: unknown[], split?: SplitReport): Promise<SavedReport[]> {
+/** For reading: each text as the owner wrote it. One that the extension cannot read is left out, because its words cannot be told from its signs. */
+export function readableReports(rows: readonly SavedReport[], split: SplitReport | undefined): SavedReport[] {
+  return rows.flatMap(row => {
+    const division = divide(split, row.body);
+    return division.kind === "unreadable" ? [] : [{ ...row, body: plainBody(row.body, division) }];
+  });
+}
+
+/** One text per period, as it is saved: the newest approved one, else the newest. */
+async function savedReports(db: PoolClient, target: ReportTarget, periods: string, values: unknown[]): Promise<SavedReport[]> {
   const { rows } = await db.query<{ period: string; version: number; revision: number; body: string; approved: boolean; basis: unknown; time: RevisionTime | null }>(`
     SELECT o.period, o.version, coalesce(r.revision, 1) AS revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis, r.time
     FROM public.report_originals o
@@ -93,12 +101,12 @@ async function savedReports(db: PoolClient, target: ReportTarget, periods: strin
     WHERE o.scope=$1 AND o.client_id=$2 AND o.extension_id=$3 AND o.period IN (${periods})
     ORDER BY o.period, (r.approved_at IS NOT NULL) DESC, o.version DESC, r.revision DESC NULLS LAST`, [...params(target), ...values]);
   const byPeriod = new Map<string, SavedReport>();
-  for (const row of rows) if (!byPeriod.has(row.period)) byPeriod.set(row.period, { ...row, body: plainBody(split, row.body), basis: basisOf(row.basis, row.time) });
+  for (const row of rows) if (!byPeriod.has(row.period)) byPeriod.set(row.period, { ...row, basis: basisOf(row.basis, row.time) });
   return [...byPeriod.values()];
 }
 
-/** Exactly these versions, for reading: without what only tells the owner's lines from the program's. The first revision is the original, also while it has no row of its own. */
-export async function reportVersions(db: Pool | PoolClient, target: ReportTarget, versions: readonly ReportVersion[], split: SplitReport | undefined): Promise<SavedReport[]> {
+/** Exactly these versions, as they are saved. The first revision is the original, also while it has no row of its own. */
+export async function reportVersions(db: Pool | PoolClient, target: ReportTarget, versions: readonly ReportVersion[]): Promise<SavedReport[]> {
   const { rows } = await db.query<SavedReport & { time: RevisionTime | null }>(`
     SELECT o.period, o.version, pin.revision, coalesce(r.body, o.body) AS body, r.approved_at IS NOT NULL AS approved, j.basis, r.time
     FROM unnest($4::text[], $5::integer[], $6::integer[]) AS pin(period, version, revision)
@@ -108,7 +116,7 @@ export async function reportVersions(db: Pool | PoolClient, target: ReportTarget
       = (o.scope,o.client_id,o.extension_id,o.period,o.version,pin.revision)
     WHERE o.scope=$1 AND o.client_id=$2 AND o.extension_id=$3 AND (r.revision IS NOT NULL OR pin.revision=1) ORDER BY o.period`,
   [...params(target), versions.map(row => row.date), versions.map(row => row.version), versions.map(row => row.revision)]);
-  return rows.map(row => ({ ...row, body: plainBody(split, row.body), basis: basisOf(row.basis, row.time) }));
+  return rows.map(row => ({ ...row, basis: basisOf(row.basis, row.time) }));
 }
 
 /**
@@ -117,8 +125,8 @@ export async function reportVersions(db: Pool | PoolClient, target: ReportTarget
  */
 export async function usableReports(db: PoolClient, target: ReportTarget, month: string, routing: Routing, months: readonly string[], entries: Entries,
   split: SplitReport | undefined, versions?: readonly ReportVersion[] | null) {
-  const saved = (versions ? await reportVersions(db, target, versions, split) : await savedReports(db, target, `SELECT period FROM public.report_originals WHERE ${jobKey}
-    AND length(period)=10 AND left(period,7)=$4`, [month], split))
+  const saved = readableReports(versions ? await reportVersions(db, target, versions) : await savedReports(db, target, `SELECT period FROM public.report_originals WHERE ${jobKey}
+    AND length(period)=10 AND left(period,7)=$4`, [month]), split)
     .filter((report): report is SavedReport & { basis: Basis } => months.includes(report.period.slice(0, 7)) && holds(report.basis, target.clientId, routing, months, entries));
   const deleted = await deletedMaterials(db, target.scope, saved.filter(report => !report.approved).flatMap(report => report.basis.materials));
   return saved.filter(report => report.approved || !report.basis.materials.some(([id]) => deleted.has(id)));

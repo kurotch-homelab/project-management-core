@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import { projectFixture } from "./owner-project-fixture.mjs";
 import { chooseOption, headingFocused, logout, openPage } from "./controls.mjs";
@@ -206,6 +208,63 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
     assert.ok(await narrowEnough(page));
   });
 }
+
+for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) test(`materials are deleted where they belong, without any extension, at ${width}px (${scheme})`, { timeout: 90_000 }, async t => {
+  const { page, origin, register, pair, pool, owner } = await devicesFixture(t, width, scheme);
+  for (const file of ["extensions/001_client_extensions.sql", "extensions/002_running_jobs.sql", "reports/001_report_drafts.sql", "reports/002_report_revisions.sql", "reports/003_report_generation.sql", "reports/004_report_finishing.sql"]) {
+    await pool.query(await readFile(new URL("../packages/core-server/" + file, import.meta.url), "utf8"));
+  }
+  assert.deepEqual((await (await owner.get("/v1/extensions")).json()).extensions, []);
+  const device = await register(await pair(), "自宅のPC");
+  await device.send([["01:02:00", "01:42:00", site]]);
+  // Materials are kept by the clock of the database, which is not the one of this test.
+  const { rows: [{ now }] } = await pool.query("SELECT now() AS now");
+  const at = days => new Date(now.getTime() - days * 86400_000).toISOString().replace(/\.\d+Z$/, "Z");
+  const material = (n, workspace, days) => ({ materialId: sha("material " + n), workspace, at: at(days), kind: "request", session: sha("session"), text: "架空の依頼" + n });
+  const sent = await fetch(origin + "/v1/device-materials", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + device.credential },
+    body: JSON.stringify({ protocolVersion: 2, deviceId: device.deviceId, items: [material(1, site, 3), material(2, site, 1), material(3, "素材だけの場所", 2)] }) });
+  assert.equal(sent.status, 200);
+  const kept = async () => (await pool.query("SELECT workspace, count(text)::int AS count FROM report_materials GROUP BY workspace ORDER BY workspace")).rows;
+
+  await page.goto(origin + "/?view=devices");
+  const list = page.getByRole("list", { name: "作業場所" }), row = name => list.getByRole("listitem").filter({ hasText: name });
+  const day = days => new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", dateStyle: "medium" }).format(new Date(at(days)));
+  await row(site).getByText("報告書の素材 2 件", { exact: true }).waitFor();
+  await row(site).getByText(`${day(3)}〜${day(1)}`, { exact: true }).waitFor();
+  await row("素材だけの場所").getByText("報告書の素材 1 件", { exact: true }).waitFor();
+  await page.getByText("「時間と報告書の素材」「時間だけ」「送らない」を選びます。", { exact: false }).waitFor();
+  assert.ok(await narrowEnough(page));
+  const shot = async name => { if (process.env.SCREENSHOTS) await page.screenshot({ path: join(process.env.SCREENSHOTS, `${name}-${width}-${scheme}.png`), fullPage: true }); };
+  await shot("materials");
+
+  const ask = page.getByRole("button", { name: site + "の素材を消す", exact: true }), question = page.getByRole("dialog", { name: "素材を消しますか" });
+  await ask.press("Enter");
+  await question.getByText("作成済みの下書きと作業時間の記録は残ります。", { exact: false }).waitFor();
+  await shot("materials-question");
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
+  assert.ok(await focused(ask));
+  assert.deepEqual((await kept()).map(row => row.count), [2, 1]);
+
+  await ask.press("Enter");
+  const erase = question.getByRole("button", { name: "消す", exact: true });
+  await page.route("**/v1/workspaces/delete-materials", route => route.abort("failed"), { times: 1 });
+  await erase.press("Enter");
+  await question.getByText("消せたか確認できません。もう一度試してください。").waitFor();
+  await erase.and(page.locator(":enabled")).press("Enter");
+  await page.getByText(site + "の素材 2 件を消しました。", { exact: true }).waitFor();
+  await ask.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.textContent === "作業場所");
+  assert.deepEqual(await kept(), [{ workspace: site, count: 0 }, { workspace: "素材だけの場所", count: 1 }]);
+  await row(site).waitFor();
+
+  // A place that was only known for its materials goes with them, and the answer stays.
+  await page.getByRole("button", { name: "素材だけの場所の素材を消す", exact: true }).press("Enter");
+  await erase.press("Enter");
+  await page.getByText("素材だけの場所の素材 1 件を消しました。", { exact: true }).waitFor();
+  await row("素材だけの場所").waitFor({ state: "detached" });
+  assert.ok(await page.getByText("素材だけの場所の素材 1 件を消しました。", { exact: true }).isVisible());
+});
 
 test("devices disappear with the session or the organization and survive a failed reread", { timeout: 60_000 }, async t => {
   const { page, origin, register, pair, owner } = await devicesFixture(t, 1280, "light");

@@ -41,6 +41,10 @@
       "types": "./summary/demo.ts",
       "default": "./dist/summary/demo.js"
     },
+    "./reports/fields": {
+      "types": "./reports/fields.ts",
+      "default": "./dist/reports/fields.js"
+    },
     "./extensions/host": {
       "types": "./extensions/host.ts",
       "default": "./dist/extensions/host.js"

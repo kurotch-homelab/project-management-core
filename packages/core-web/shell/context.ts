@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useSyncExternalStore } from "react";
 import { resolveRoute, type Site } from "./routes.ts";
+import { SteadyParts } from "./steadyParts.ts";
 
 interface Shell {
   site: Site;
@@ -11,6 +12,7 @@ interface Shell {
   hold(): () => void;
   /** Where messages go that arrive after the page was drawn. */
   notices: HTMLElement | null;
+  steady: SteadyParts;
 }
 
 // Components also work outside the shell, with the plain owner addresses and without the leave confirmation.
@@ -20,6 +22,7 @@ export const ShellContext = createContext<Shell>({
   leave: proceed => proceed(),
   hold: () => () => {},
   notices: null,
+  steady: new SteadyParts(),
 });
 
 /** Addresses of the pages that exist here. A link whose address is null must not be shown. */

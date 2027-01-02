@@ -1,12 +1,11 @@
-import type { ReportPart, ReportReview, ReportTextPart } from "@project-management/core-server";
+import type { ReportPart, ReportTextPart, ShownReview } from "@project-management/core-server";
 
-type Revision = ReportReview["revisions"][number];
+export type ShownRevision = ShownReview["revisions"][number];
 
-/** The parts of a revision, in one piece where the extension does not tell them apart or could not. */
-export const partsOf = ({ parts, body }: Revision): readonly ReportPart[] => parts ?? [{ kind: "text", text: body, label: "" }];
-/** An extension that tells the parts apart could not do so here. The program's parts would be open to changes. */
-export const isUnclear = ({ parts }: Revision) => parts === null;
-export const isWhole = (parts: readonly ReportPart[]) => parts.length === 1 && parts[0].kind === "text" && !parts[0].label;
+/** What the screen shows of a revision. Without parts, or where they cannot be read, it is one field with all that is saved. */
+export const partsOf = ({ division, body }: ShownRevision): readonly ReportPart[] => division.kind === "parts" ? division.parts : [{ kind: "text", text: body, label: "" }];
+export const isUnreadable = ({ division }: ShownRevision) => division.kind === "unreadable";
+export const isWhole = (parts: readonly ReportPart[]) => parts.length === 1 && parts[0].kind === "text" && parts[0].label === "";
 
 export const textsOf = (parts: readonly ReportPart[]) => parts.filter(part => part.kind === "text").map(part => part.text);
 
@@ -17,38 +16,11 @@ export const sameTexts = (a: readonly ReportPart[], b: readonly ReportPart[]) =>
 export const sameFrame = (a: readonly ReportPart[], b: readonly ReportPart[]) => a.length === b.length &&
   a.every(({ kind, text }, index) => kind === b[index].kind && (kind === "text" || text === b[index].text));
 
-export function isoDate(text: string) {
-  const date = new Date(text + "T00:00:00Z");
-  return /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
-}
-
-/** Why a text does not suit its kind of field, or null. An empty one always does. */
-export function misfit({ text, input }: Pick<ReportTextPart, "text" | "input">) {
-  if (!input || !text) return null;
-  if (input.type === "choice") return input.options.some(option => option.value === text) ? null
-    : `「${text}」は選べる値ではありません。次のどれかに書き換えてください：${input.options.filter(option => option.value).map(({ value, label }) => value === label ? value : `${value}（${label}）`).join("、")}`;
-  const { min, max } = input;
-  if (!isoDate(text)) return "日付は 2026-01-31 の形で入力してください。";
-  return (min && text < min) || (max && text > max) ? `${min ? min + " 以降" : ""}${min && max ? "、" : ""}${max ? max + " まで" : ""}の日付にしてください。` : null;
-}
-
-/** The first text that the owner has changed into something its field does not take. What was saved before may stay. */
-export function firstMisfit(parts: readonly ReportPart[], saved: readonly ReportPart[]) {
-  for (const [index, part] of parts.entries()) {
-    const text = part.kind === "text" && part.text !== saved[index].text && misfit(part);
-    if (text) return { index, text };
-  }
-  return null;
-}
-
-/** The first text that is not right as it was saved. */
-export function firstError(parts: readonly ReportPart[]) {
-  for (const [index, part] of parts.entries()) if (part.kind === "text" && part.error) return { index, text: part.error };
-  return null;
-}
-
 /** An option by what it is called, and everything else as it is. */
-export const shownText = ({ text, input }: ReportTextPart) => input?.type === "choice" && input.options.find(option => option.value === text)?.label || text;
+export function shownText({ text, input }: ReportTextPart) {
+  const option = input?.type === "choice" ? input.options.find(option => option.value === text) : undefined;
+  return option === undefined ? text : option.label;
+}
 
 /** For the clipboard: the headings as they are shown, and nothing of what the program hides in the text. */
 export const readable = (parts: readonly ReportPart[]) => isWhole(parts) ? parts[0].text

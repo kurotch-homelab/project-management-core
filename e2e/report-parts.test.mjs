@@ -44,7 +44,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) {
       const id = await f.draft(clientA, period);
       assert.equal(await pc.result(await pc.claim(), { text: report("二つの案件を進めた\n\n[[P1]]\n一つ目を直した\n\n[[P2]]\n二つ目を直した") }), 204);
       await f.settled(clientA, period, id);
-      const revisions = async () => (await (await f.act(clientA, period, id, "")).json()).revisions;
+      const revisions = async () => (await (await f.act(clientA, period, id, "")).json()).revisions.map(row => ({ ...row, parts: row.division.parts }));
       const [{ body: original, parts }] = await revisions();
       const names = parts.filter(part => part.kind === "text").map(part => part.label);
       assert.equal(names.length, 5);
@@ -133,12 +133,31 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) {
       assert.ok(!copied.includes("<!-- work"));
       await button("この文を破棄").press("Enter");
 
-      // If the extension cannot tell the parts apart, nothing can be changed.
+      // If the extension cannot tell the parts apart, that is said, and all that is saved is one field.
       f.offered.split = () => ({ parts: [] });
       await button("下書きの履歴を更新").press("Enter");
       await button("原本 1 を確認・編集").press("Enter");
-      await editor.getByText("この版は修正できません").waitFor();
-      assert.equal(await editor.getByRole("textbox").count(), 0);
+      await editor.getByText("書式を読み取れません", { exact: true }).waitFor();
+      const third = (await revisions()).at(-1), all = editor.getByRole("textbox", { name: "報告書本文（3 版）", exact: true });
+      assert.equal(await editor.getByRole("textbox").count(), 1);
+      assert.equal(await all.inputValue(), third.body);
+      assert.ok(await page.getByRole("button", { name: "この版を承認" }).isDisabled());
+      assert.ok(await page.getByRole("button", { name: "Markdownを出力" }).isDisabled());
+      await editor.locator("summary").press("Enter");
+      assert.equal(await editor.getByText("書式を読み取れません。提出に使う印も含めて、保存した形のまま表示しています。").count(), 3);
+      await shot("report-parts-unreadable-" + period.length);
+      await all.fill(third.body + "追記");
+      await button("修正を保存").press("Enter");
+      await editor.getByText("本文 4 版　未承認", { exact: true }).waitFor();
+
+      // It breaks while the page is open: the approval is refused with the reason.
+      f.offered.split = split;
+      await button("下書きの履歴を更新").press("Enter");
+      await field(names[0]).waitFor();
+      f.offered.split = () => { throw new Error("架空の障害"); };
+      await button("この版を承認").press("Enter");
+      await editor.getByText("書式を読み取れないため、承認も出力もしていません。", { exact: false }).waitFor();
+      assert.equal((await revisions()).at(-1).approvedAt, null);
       f.offered.split = split;
     });
   });

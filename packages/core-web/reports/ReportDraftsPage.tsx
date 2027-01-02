@@ -1,17 +1,19 @@
 import Alert from "@cloudscape-design/components/alert";
+import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
+import Link from "@cloudscape-design/components/link";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { labels } from "../projects/names";
 import { useSite } from "../shell/context";
+import { Steady } from "../shell/Steady";
 import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { useExtensionDirectory, type ExtensionView } from "../src/useExtensionDirectory";
 import { ReportDrafts } from "./ReportDrafts";
-import { ReportMaterials } from "./ReportMaterials";
 import { RefusedReports } from "./RefusedReports";
 import { useReportEdits } from "./useReportEdits";
 
@@ -35,6 +37,7 @@ export function ReportDraftsPage() {
   const clientId = view?.clientId;
   const client = clientId ? names.get(clientId) : undefined;
   const providers = view?.extensions.filter(item => item.reports) ?? [];
+  const devices = site.href("devices");
   const settings = clientId ? site.href("extensions", { client: clientId }) : null;
 
   function content(item: Item) {
@@ -71,8 +74,9 @@ export function ReportDraftsPage() {
             filteringType={view!.clients.length > 10 ? "auto" : "none"} filteringAriaLabel="取引先を検索"
             onChange={({ detail }) => edits.giveUp(null, () => select(detail.selectedOption.value!))} />
         </FormField></Container>
-        {providers.map(item => <Container key={item.id} header={<Header variant="h2">{item.name}</Header>}>{content(item)}</Container>)}
-        {providers.some(item => item.enabled) && <ReportMaterials />}
+        {/* No heading follows the last one, so it may have any length. */}
+        {providers.map((item, index) => <Container key={item.id} header={<Header variant="h2">{item.name}</Header>}>{index < providers.length - 1 ? <Steady id={`reports-${clientId}-${item.id}`}>{content(item)}</Steady> : content(item)}</Container>)}
+        {devices && <Box>端末から届いた素材は、<Link href={devices}>「端末」の作業場所</Link>で件数を確かめ、いつでも消せます。</Box>}
       </SpaceBetween>}
     </SpaceBetween>
   </ContentLayout>;

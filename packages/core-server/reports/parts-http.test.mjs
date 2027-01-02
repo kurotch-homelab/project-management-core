@@ -14,7 +14,7 @@ test("the owner's texts are put into the saved revision and its marks stay", { t
     const id = await f.draft(clientA, period);
     assert.equal(await pc.result(await pc.claim(), { text: report("概要の文\n\n[[P1]]\n一覧を直した") }), 204);
     await f.settled(clientA, period, id);
-    const read = async () => (await (await f.act(clientA, period, id, "")).json()).revisions;
+    const read = async () => (await (await f.act(clientA, period, id, "")).json()).revisions.map(({ division, ...row }) => ({ ...row, kind: division.kind, parts: division.parts }));
     const save = (texts, revision = 1, approved = false) => f.act(clientA, period, id, "", { action: "saveTexts", revision, approved, texts });
     const [{ body, parts }] = await read();
     const mark = `<!-- work ${projectA} ${day} 5400 -->`;
@@ -48,10 +48,10 @@ test("the owner's texts are put into the saved revision and its marks stay", { t
 
     // An extension that fails closes the text for changes, but not for reading.
     f.offered.split = () => { throw new Error("架空の障害"); };
-    assert.deepEqual((await read()).map(row => row.parts), [null, null, null]);
+    assert.deepEqual((await read()).map(row => row.kind), ["unreadable", "unreadable", "unreadable"]);
     assert.equal((await save(texts, 3)).status, 409);
     delete f.offered.split;
-    assert.ok((await read()).every(row => !("parts" in row)));
+    assert.ok((await read()).every(row => row.kind === "whole"));
     assert.equal((await save([" "], 3)).status, 400);
     assert.equal((await save(["全体を書き換えた文"], 3)).status, 204);
     assert.equal((await read())[3].body, "全体を書き換えた文");

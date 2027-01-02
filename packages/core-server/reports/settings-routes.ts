@@ -4,8 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import type { Pool } from "pg";
 import { extensionScopeKey } from "../extensions/registry.ts";
 import { jsonContent } from "../sync/auth.ts";
-import { record, workspaceName } from "../sync/batch.ts";
-import { deleteMaterials, listMaterialWorkspaces } from "./material-store.ts";
+import { record } from "../sync/batch.ts";
 import { haltedNow, markValue, type Versions } from "./queue.ts";
 import type { ReportProvider } from "./postgres.ts";
 import type { ReportSession } from "./routes.ts";
@@ -21,7 +20,7 @@ export interface ReportSettings {
 
 const versionNumber = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value < 2147483647;
 
-/** Settings of automatic drafts, and the materials kept for the owner. Mount behind the owner's guard. */
+/** Settings of automatic drafts. Mount behind the owner's guard. */
 export function reportSettingsRoutes(pool: Pool, versions: Versions, resolve: () => Promise<ReportSession>,
   requestAccess: (c: Context) => { check(): void }) {
   const app = new Hono();
@@ -89,20 +88,6 @@ export function reportSettingsRoutes(pool: Pool, versions: Versions, resolve: ()
       ? await pool.query("INSERT INTO public.report_preferences (scope,provider,version) VALUES ($1,$2,1) ON CONFLICT DO NOTHING", [scope, preferred])
       : await pool.query("UPDATE public.report_preferences SET provider=$2,version=version+1 WHERE scope=$1 AND version=$3", [scope, preferred, version]);
     return c.body(null, rowCount ? 204 : 409);
-  });
-
-  app.get("/report-materials", async c => {
-    const { scope, check } = await open(c);
-    const workspaces = await listMaterialWorkspaces(pool, scope);
-    check();
-    return c.json({ workspaces });
-  });
-  app.post("/report-materials/delete", limit, async c => {
-    const { workspace } = await input(c, ["workspace"]);
-    if (!workspaceName(workspace)) return c.body(null, 400);
-    const { session, check } = await open(c);
-    check();
-    return c.json({ deleted: await deleteMaterials(pool, session.scope, workspace) });
   });
   return app;
 }

@@ -1,6 +1,6 @@
 import type { Context, Handler } from "hono";
 import type { Pool } from "pg";
-import { authorizedDevice, jsonContent, readText, type AuthorizedDevice } from "../sync/auth.ts";
+import { authorizedDevice, jsonContent, readText, refuseDevice, type AuthorizedDevice } from "../sync/auth.ts";
 import { identifier, parseWire, record } from "../sync/batch.ts";
 import type { reportGeneration, RunError, RunResult } from "./generation.ts";
 import { parseMaterials, saveMaterials } from "./material-store.ts";
@@ -11,7 +11,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const secret = /^[A-Za-z0-9_-]{43}$/;
 const errors: readonly string[] = ["notInstalled", "notSignedIn", "limitReached", "timeout", "failed"];
 type Generation = ReturnType<typeof reportGeneration>;
-const reply = (c: Context, status: 400 | 401 | 409 | 422, code: string) => c.json({ protocolVersion, code }, status);
+const reply = (c: Context, status: 400 | 409 | 422, code: string) => c.json({ protocolVersion, code }, status);
 
 /** Checks the credential, size, version and device ID that all report requests share. Nothing of a body is logged. */
 function deviceRequest(pool: Pool | null, maximum: number,
@@ -19,13 +19,13 @@ function deviceRequest(pool: Pool | null, maximum: number,
   return async c => {
     try {
       const device = await authorizedDevice(c, pool);
-      if (!pool || !device) return reply(c, 401, "credentialExpired");
+      if (!pool || !device) return await refuseDevice(c, pool, protocolVersion);
       const text = jsonContent(c) ? await readText(c, maximum) : null;
       const value = text === null ? undefined : parseWire(text);
       if (!record(value) || typeof value.protocolVersion !== "number" || value.protocolVersion < 0) return reply(c, 400, "invalidRequest");
       if (value.protocolVersion !== protocolVersion) return reply(c, 422, "unsupportedVersion");
       if (!identifier(value.deviceId)) return reply(c, 400, "invalidRequest");
-      if (value.deviceId !== device.deviceId) return reply(c, 401, "credentialExpired");
+      if (value.deviceId !== device.deviceId) return await refuseDevice(c, pool, protocolVersion);
       const { protocolVersion: _, ...fields } = value;
       return await handle(c, pool, device, fields);
     } catch {
@@ -39,7 +39,7 @@ export function receiveDeviceMaterials(pool: Pool | null): Handler {
     const batch = parseMaterials(value);
     if (!batch) return reply(c, 400, "invalidRequest");
     const accepted = await saveMaterials(pool, device, batch.items);
-    return accepted ? c.json({ protocolVersion, deviceId: device.deviceId, accepted }) : reply(c, 401, "credentialExpired");
+    return accepted ? c.json({ protocolVersion, deviceId: device.deviceId, accepted }) : await refuseDevice(c, pool, protocolVersion);
   });
 }
 

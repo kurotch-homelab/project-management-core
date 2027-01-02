@@ -74,17 +74,15 @@ export function saveMaterials(pool: Pool, device: AuthorizedDevice, items: reado
   });
 }
 
-export interface MaterialWorkspace { workspace: string; count: number; firstAt: string; latestAt: string }
-
-export async function listMaterialWorkspaces(pool: Pool, scope: string): Promise<MaterialWorkspace[]> {
-  const { rows } = await pool.query<{ workspace: string; count: number; first: Date; latest: Date }>(`
-    SELECT workspace, count(*)::int AS count, min(at) AS first, max(at) AS latest FROM public.report_materials
-    WHERE scope = $1 AND text IS NOT NULL GROUP BY workspace ORDER BY workspace`, [scope]);
-  return rows.map(row => ({ workspace: row.workspace, count: row.count, firstAt: row.first.toISOString(), latestAt: row.latest.toISOString() }));
+/** Installations without reports have no table of materials. */
+export async function hasMaterials(pool: Pool) {
+  const { rows: [{ stored }] } = await pool.query<{ stored: boolean }>("SELECT to_regclass('public.report_materials') IS NOT NULL AS stored");
+  return stored;
 }
 
 /** Removes the texts with everything in progress that may contain them. Saved drafts belong to the owner and stay. */
 export async function deleteMaterials(pool: Pool, owner: ExtensionScope, workspace: string) {
+  if (!await hasMaterials(pool)) return 0;
   const scope = extensionScopeKey(owner);
   return await transaction(pool, async db => {
     await lockOwner(db, owner);

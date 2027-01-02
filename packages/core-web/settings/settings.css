@@ -6,7 +6,7 @@
 .report-unused { margin: 4px 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
 .report-evidence { display: grid; gap: 12px; max-block-size: 480px; margin: 0; padding-inline-start: 24px; overflow: auto; overflow-wrap: anywhere; }
 .report-evidence p { margin: 4px 0 0; white-space: pre-wrap; }
-.device-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; overflow-wrap: anywhere; }
+.device-page { --steady-gap: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; overflow-wrap: anywhere; }
 .device-page p, .device-steps, .device-facts { margin: 0; }
 .device-steps, .device-facts { display: grid; gap: 12px; padding-inline-start: 1.5rem; }
 .device-facts { gap: 6px; padding-inline-start: 1.25rem; }
@@ -33,3 +33,4 @@
 /* These keep their height whatever they say, because the page reads again while it is on screen. */
 .device-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-states { display: grid; align-content: start; min-block-size: 2.5rem; line-height: 1.25rem; }
+.workspace-materials { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-block-start: 4px; }

@@ -9,12 +9,22 @@ type Named = Pick<Device, "number" | "name" | "platform" | "registeredAt">;
  * the same say more until they differ. The number only joins answers of the server and is never shown.
  */
 export function deviceNames(devices: readonly Named[], timeZone: string) {
-  const registered = (device: Named, timeStyle?: "short") => device.registeredAt === null ? "登録日不明"
-    : new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "medium", timeStyle }).format(new Date(device.registeredAt)) + " 登録";
-  const kind = ({ platform }: Named) => platform ? platforms[platform] : "種類不明の端末";
-  const full = (device: Named, timeStyle?: "short") => device.name === null ? `${kind(device)}（${registered(device, timeStyle)}）`
-    : `${device.name}（${kind(device)}、${registered(device, timeStyle)}）`;
-  const forms = [(device: Named) => device.name ?? full(device), (device: Named) => full(device), (device: Named) => full(device, "short")];
-  return new Map(devices.map(device => [device.number,
-    (forms.find(form => devices.filter(other => form(other) === form(device)).length === 1) ?? forms[2])(device)]));
+  const day = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "medium" });
+  const minute = new Intl.DateTimeFormat("ja-JP", { timeZone, dateStyle: "medium", timeStyle: "short" });
+  const described = ({ name, platform, registeredAt }: Named, format: Intl.DateTimeFormat) => {
+    const kind = platform ? platforms[platform] : "種類不明の端末";
+    const registered = registeredAt === null ? "登録日不明" : format.format(new Date(registeredAt)) + " 登録";
+    return name === null ? `${kind}（${registered}）` : `${name}（${kind}、${registered}）`;
+  };
+  // From the shortest form to the longest. Each is used where no other device reads the same in it.
+  const forms = [devices.map(device => device.name ?? described(device, day)), devices.map(device => described(device, day)), devices.map(device => described(device, minute))];
+  const counts = forms.map(form => {
+    const count = new Map<string, number>();
+    for (const text of form) count.set(text, (count.get(text) ?? 0) + 1);
+    return count;
+  });
+  return new Map(devices.map((device, index) => {
+    const form = forms.findIndex((form, at) => counts[at].get(form[index]) === 1);
+    return [device.number, forms[form < 0 ? 2 : form][index]];
+  }));
 }

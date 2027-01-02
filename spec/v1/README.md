@@ -93,7 +93,7 @@ v1 の観測は補間せず、単独での結果はこれまでと同じにな�
 
 `/v1/devices` と `/v1/workspaces` は、本人セッションで選択中の接続の端末と作業場所を扱う。[形式](devices.schema.json)、[端末の一覧](examples/devices/directory.json)、[登録コード](examples/devices/pairing.json)、[作業場所の一覧](examples/devices/workspaces.json)を収録する。端末がコードで登録する側の仕様は[端末の登録と同期](../../packages/protocol/README.md)、保存と失敗時の動作は[サーバーの説明](../../packages/core-server/sync/README.md)にある。
 
-コードは発行の応答にだけ含まれ、後から読み出せない。作業場所の一覧には、時間の記録がなく報告書の素材だけがある場所も含み、`firstCapture` と `latestCapture` は両方の記録から求める。作業場所の保存は読んだ版と照合し、違えば 409 を返して上書きしない。案件に割り当てられるのは、選択中の接続にある案件だけである。
+コードは発行の応答にだけ含まれ、後から読み出せない。作業場所の一覧には、時間の記録がなく報告書の素材だけがある場所も含み、`firstCapture` と `latestCapture` は両方の記録から求める。報告書の素材が保存してあれば、件数と期間を `materials` に返す。本文は含まない。`/v1/workspaces/delete-materials` は[作業場所](examples/devices/material-deletion.json)の素材を消し、[件数](examples/devices/materials-deleted.json)を返す。報告書の拡張機能がなくても使える。作業場所の保存は読んだ版と照合し、違えば 409 を返して上書きしない。案件に割り当てられるのは、選択中の接続にある案件だけである。
 
 ## クライアントと対象月の契約
 
@@ -160,7 +160,7 @@ sh spec/v1/verify.sh
 
 ## 報告書の本文の修正
 
-画面は `saveTexts` で本人が書いた文だけを送る。[取得の例](examples/reports/review-parts.json)の `kind: "text"` の部分と同じ数を、同じ順に並べる。サーバーは指定した版の `fixed` の部分をそのまま使って本文を組み立てる。版、承認状態、文の数が合わなければ 409。文の中にプログラムが付ける部分と同じ形の行があって本文に入れられないか、変えた文が拡張機能の決まりに合わなければ 422 で、どれも保存しない。変えていない文の `error` は保存を止めないが、1 つでもあれば承認は 422 になる。本文の中で区別するための印が付いた文では、`saved` に本文の文字、`text` に本人が書いた文が入る。画面と `saveTexts` は `text` だけを使い、Markdown の出力も本人の文は `text` にする。欄の種類、説明、まとまりは[欄の例](examples/reports/review-fields.json)のように返り、保存する形は変わらない。`parts` がない版は全体を 1 つの文として送る。[要求の例](examples/reports/save-texts.json)
+画面は `saveTexts` で本人が書いた文だけを送る。[取得の例](examples/reports/review-parts.json)の `kind: "text"` の部分と同じ数を、同じ順に並べる。サーバーは指定した版の `fixed` の部分をそのまま使って本文を組み立てる。版、承認状態、文の数が合わなければ 409。文の中にプログラムが付ける部分と同じ形の行があって本文に入れられないか、変えた文が欄の種類（選択肢、実在する日付、範囲）か拡張機能の決まりに合わなければ 422 で、どれも保存しない。以前から合わない文は、変えなければ保存を止めないが、1 つでもあれば承認は 422 になる。本文の中で区別するための印が付いた文では、`saved` に本文の文字、`text` に本人が書いた文が入る。画面と `saveTexts` は `text` だけを使い、Markdown の出力も本人の文は `text` にする。欄の種類、説明、まとまりは[欄の例](examples/reports/review-fields.json)のように返り、保存する形は変わらない。各版の `division` は、分けない拡張機能の `whole`、分けられた `parts`（文は空のこともある）、書式を読み取れない `unreadable` のどれか。`whole` と `unreadable` では `body` 全体を 1 つの文として送る。`unreadable` の版は承認と Markdown の出力が 422 になり、月報の材料にも使わない。直して読み取れるようになれば `parts` に戻る。[要求の例](examples/reports/save-texts.json)
 
 `save` は本文全体を置き換える。登録時間に合わせ直すなど、組み込む側のプログラムが使う。
 

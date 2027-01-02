@@ -261,8 +261,9 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
           onChange={({ detail }) => select({ date: detail.value })} />
       </FormField>}
     </SpaceBetween>
+    {/* The list of drafts changes while devices write. It comes last, so it moves nothing. */}
+    <ReportAutomation state={settings} clientName={clientName} />
     {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} devices={devices} names={settings.names} screen={screen} show={show} />
       : <p role="status">対象月の日付を選んでください。</p>}
-    <ReportAutomation state={settings} clientName={clientName} />
   </SpaceBetween>;
 }

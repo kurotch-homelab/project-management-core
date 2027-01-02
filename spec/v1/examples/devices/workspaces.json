@@ -6,7 +6,12 @@
       "latestCapture": "2026-02-10T02:58:30Z",
       "projectId": "project-a",
       "excluded": false,
-      "version": 1
+      "version": 1,
+      "materials": {
+        "count": 12,
+        "firstAt": "2026-02-02T00:10:00Z",
+        "latestAt": "2026-02-10T02:50:00Z"
+      }
     },
     {
       "workspace": "メモ",
@@ -14,7 +19,8 @@
       "latestCapture": "2026-02-03T05:10:00Z",
       "projectId": null,
       "excluded": false,
-      "version": 0
+      "version": 0,
+      "materials": null
     },
     {
       "workspace": "個人用",
@@ -22,7 +28,8 @@
       "latestCapture": null,
       "projectId": null,
       "excluded": true,
-      "version": 2
+      "version": 2,
+      "materials": null
     }
   ]
 }

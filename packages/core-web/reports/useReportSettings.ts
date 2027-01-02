@@ -12,7 +12,7 @@ async function readNames(signal: AbortSignal) {
   } catch { return new Map<number, string>(); }
 }
 
-/** Automatic drafts of one client, the preferred AI and the devices that write. Null until it is known. */
+/** Automatic drafts of one client, the preferred tool and the devices that write. Null until it is known. */
 export function useReportSettings(clientId: string, extensionId: string) {
   const path = `/v1/report-settings/${encodeURIComponent(clientId)}/${encodeURIComponent(extensionId)}`;
   const [settings, setSettings] = useState<ReportSettings | null>(null);

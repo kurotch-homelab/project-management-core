@@ -84,7 +84,7 @@ const changes = {
   } },
   "month no longer granted": { grants: true, async apply({ f }) { f.offered.months = () => [thisMonth]; } },
   "device revoked": { locked: true, revokes: true, async apply({ first }) { assert.equal((await first.revoke()).status, 204); } },
-  "records deleted": { locked: true, deletes: true, async apply({ f }) { assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "mover" })).status, 200); } },
+  "records deleted": { locked: true, deletes: true, async apply({ f }) { assert.equal((await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "mover" })).status, 200); } },
   "entry given to another project": { entry: true, async apply({ f }) { f.upstream.entries = f.upstream.entries.map(row => ({ ...row, project_id: projectB })); } },
   "entry dated into the time of the other company": { entry: true, async apply({ f }) { f.upstream.entries = f.upstream.entries.map(() => entryOn(26)); } },
   "entry deleted": { entry: true, async apply({ f }) { f.upstream.entries = []; } },
@@ -538,7 +538,7 @@ test("a saved draft tells what has become of its time and materials", { timeout:
   f.upstream.entriesRead = undefined;
 
   // The owner deletes what it was made from. The month does not repeat its text until the owner has approved it.
-  assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "app-a" })).status, 200);
+  assert.equal((await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "app-a" })).status, 200);
   assert.deepEqual(await standing(), { ...clean, deleted: 2 });
   await first.materials(more("c", at(date(12), "10:00")));
   const sources = async () => (await write(f, first, clientA, month)).generation.sources.reports;
@@ -663,7 +663,7 @@ test("an extension can ask whether a draft is still about its client", { timeout
   // Another project of the same company is still the same company. Gone is not the same as moved.
   await f.assign("mover", projectA);
   await f.pool.query("DELETE FROM report_materials WHERE id=$1", [hash("m")]);
-  await f.request("/v1/report-materials/delete", "POST", { workspace: "app-a" });
+  await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "app-a" });
   assert.deepEqual([await state(date(10), daily.id), await state(month, monthly.id)], ["current", "current"]);
   for (const [change, undo] of [[() => f.assign("mover", projectB), () => f.assign("mover", moving)], [() => f.assign("mover", moving, true), () => f.assign("mover", moving)],
     [() => f.membership(moving, { "2020-01-01": clientB }), () => f.membership(moving, { "2020-01-01": clientA })]]) {

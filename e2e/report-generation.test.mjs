@@ -45,7 +45,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   await open(clientA, day);
   await button("下書きを作成").waitFor();
   assert.equal(await button("箇条書きで作成").count(), 0);
-  await page.getByText("素材はまだありません。", { exact: false }).waitFor();
+  await page.getByRole("link", { name: "「端末」の作業場所" }).waitFor();
   await button("自動作成と文章を作る端末").press("Enter");
   await page.getByText("「このPCで報告書の文章を作る」をオンに", { exact: false }).waitFor();
 
@@ -62,7 +62,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   await button("下書きを作成").press("Enter");
   await page.getByText("端末を待っています").waitFor();
   const run = await pc.claim();
-  await page.getByText("机のPC で文章を作成中（Claude）").waitFor();
+  await page.getByText("机のPC で文章を作成中（Claude Code）").waitFor();
   await page.getByText("素材 3 件").waitFor();
   await page.getByText("1 件（案件の割り当てがない）", { exact: false }).waitFor();
   await shot("report-generating");
@@ -71,7 +71,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   const body = page.getByLabel("報告書本文（1 版）");
   await body.waitFor();
   assert.ok((await body.inputValue()).includes("＜b>画面＜/b>での確認"));
-  await page.getByText("Claude で作成").waitFor();
+  await page.getByText("Claude Code で作成").waitFor();
   await button("元の素材を見る").press("Enter");
   const evidence = page.getByRole("region", { name: "元の素材" });
   await evidence.getByText("onerror=alert(1)", { exact: false }).waitFor();
@@ -108,7 +108,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   await page.getByRole("dialog", { name: "保存していない変更があります" }).getByRole("button", { name: "破棄して移動" }).press("Enter");
   await page.getByText("端末を待っています").waitFor();
   for (let n = 0; n < 2; n++) assert.equal(await pc.result(await pc.claim(), { error: "notSignedIn" }), 204);
-  await page.getByText("作成に失敗しました：端末の AI にログインしていません").waitFor();
+  await page.getByText("作成に失敗しました：端末の Claude Code か Codex にログインしていません").waitFor();
 
   // Not waiting for the device turns the same request into bullets.
   f.upstream.entries = [{ id: "00000000-0000-4000-8000-000000000901", project_id: projectA, type: "work", billable: true,
@@ -124,25 +124,18 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
 
   // Settings and materials, with the keyboard alone.
   await button("自動作成と文章を作る端末").press("Enter");
-  await page.getByText(/^机のPC　Claude/).waitFor();
+  await page.getByText(/^机のPC　Claude Code/).waitFor();
   const automatic = page.getByRole("switch", { name: /自動で作成/ });
   assert.equal(await automatic.isChecked(), true);
   await automatic.press("Space");
   await page.getByText("設定を保存しました。").waitFor();
   assert.equal(await automatic.isChecked(), false);
-  await chooseOption(page.getByLabel("優先するAI"), "Codex");
+  await chooseOption(page.getByLabel("先に使うツール"), "Codex");
   await page.waitForFunction(() => document.querySelector("main").innerText.includes("設定を保存しました。"));
   await shot("report-settings");
-  await button("app-b の素材を消す").press("Enter");
-  const question = page.getByRole("dialog", { name: "素材を消しますか" });
-  await question.waitFor();
-  await shot("report-delete");
-  await page.keyboard.press("Escape");
-  await question.waitFor({ state: "hidden" });
-  await button("app-b の素材を消す").press("Enter");
-  await question.getByRole("button", { name: "消す", exact: true }).press("Enter");
-  await page.getByText("「app-b」の素材 1 件を消しました。").waitFor();
-  assert.equal((await f.pool.query("SELECT 1 FROM report_materials WHERE workspace='app-b' AND text IS NOT NULL")).rowCount, 0);
+  // Materials belong to the devices. The page of the drafts only leads there.
+  assert.equal(await page.getByRole("button", { name: /素材を消す/ }).count(), 0);
+  assert.equal(await page.getByRole("link", { name: "「端末」の作業場所" }).getAttribute("href"), "/?view=devices");
   const { rows: [saved] } = await f.pool.query("SELECT a.enabled,p.provider FROM report_automation a, report_preferences p");
   assert.deepEqual(saved, { enabled: false, provider: "codex" });
 
@@ -202,7 +195,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`evide
   await page.getByText("作業場所：app-a", { exact: true }).waitFor();
   // Deleting counts as a change too.
   await evidence.getByText("作業0番", { exact: true }).waitFor();
-  assert.equal((await f.request("/v1/report-materials/delete", "POST", { workspace: "app-a" })).status, 200);
+  assert.equal((await f.request("/v1/workspaces/delete-materials", "POST", { workspace: "app-a" })).status, 200);
   await more.press("Enter");
   await evidence.getByText("この素材は消去済みです。").first().waitFor();
   assert.equal(await evidence.getByText(/^作業\d+番$/).count(), 0);
