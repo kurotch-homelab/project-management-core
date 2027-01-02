@@ -6,7 +6,25 @@ const [command,...args] = process.argv.slice(2).filter(arg => arg !== "--bench")
 function device(mode, inputs) {
   const run = spawnSync(command,[...args,mode],{input:JSON.stringify(inputs),encoding:"utf8",maxBuffer:100*1024*1024});
   assert.equal(run.status,0,run.stderr);
-  return JSON.parse(run.stdout);
+  const results=JSON.parse(run.stdout);
+  if (mode==="--redact-fixtures" || mode==="--material-fixtures") {
+    for(const [i,result] of results.entries()) {
+      let source=inputs[i];
+      if(mode==="--material-fixtures" && result.includes(" 行を省略）")) {
+        const lines=source.replace(/\r\n?/g,"\n").split("\n"); let at=0;
+        source=result.split("\n").map(line=>{
+          const omitted=/^（コード・ログ (\d+) 行を省略）$/.exec(line);
+          if(omitted) {at+=Number(omitted[1]);return "";}
+          // A masked key may cover multiple physical lines. Only omit lines
+          // when the input actually contains a code block in these fixtures.
+          return lines[at++]??"";
+        }).join("\n");
+      }
+      const japanese=t=>(t.replaceAll("[伏せ字]","").replaceAll("作業場所","").replace(/（コード・ログ \d+ 行を省略）/g,"").match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/gu)??[]).join("");
+      assert.equal(japanese(result),japanese(source),"Japanese characters must remain in order");
+    }
+  }
+  return results;
 }
 const reviewed=JSON.parse(readFileSync(new URL("./material-language.json",import.meta.url)));
 const inputs=[], expected=[];
@@ -76,7 +94,7 @@ for(let i=0;i<480;i++) {
   const a=japanese(), b=japanese(), c=japanese(), body="Example42".repeat(7);
   const one=beginKey+"\n"+body+"\n"+endKey;
   example(a+endKey+b+one+one+c,a+endKey+b+mark+mark+c);
-  example(a+beginKey+"\n"+["資料：","key.pem:17:","| 値 | ","日本語"][i%4]+body+"\n"+c,a+mark+"\n"+c);
+  example(a+beginKey+"\n"+["資料：","key.pem:17:","| 値 | ","日本語"][i%4]+body+"\n"+c,a+mark+["資料："+mark,"","値"+mark,"日本語"+mark][i%4]+"\n"+c);
 }
 for (const space of [" ","\t","\u00a0","\u2002","\u2009","\u3000"]) {
   example("password:"+space+"str="+space+"Example7","password:"+space+mark+"="+space+mark);
@@ -126,9 +144,10 @@ for (const [prefix,suffix,savedPrefix] of valueEntries) {
   }
 }
 for(const q of ["'",'"','\\"']) {
-  for(const value of ["X","1234","a b","甲 乙"]) example("demo -p"+q+value+q,"demo -p"+q+mark+q);
+  for(const value of ["X","1234","a b"]) example("demo -p"+q+value+q,"demo -p"+q+mark+q);
   for(const value of ["src/App","12:34"]) example("demo -p"+q+value+q);
-  example("demo -u "+q+"app:前半 後半"+q,"demo -u "+q+"app:"+mark+q);
+  example("demo -u "+q+"app:前半 後半"+q);
+  example("demo -p"+q+"甲 乙"+q);
 }
 example("demo -pSecret!","demo -p"+mark+"!");
 example("demo -pSecret!!","demo -p"+mark+"!");
@@ -137,15 +156,49 @@ example('demo -u \'app:left"right\' 後','demo -u \'app:'+mark+'\' 後');
 example('demo -p"a\\"b" 後','demo -p"'+mark+'" 後');
 example("password: str=\x60sample42\x60","password: "+mark+"=\x60"+mark+"\x60");
 example("password=(\\\"Demo42) 後","password=(\\\""+mark+") 後");
+for(const q of ["'",'"','\\"']) {
+  for(const name of ["password","--password","-p","-u"]) {
+    for(const prose of [" を実行し、次に "," field and ","。次は "]) {
+      const field=q+name+q;
+      for(const tail of ["README",q+"README"+q,q+"README", "README"+q])
+        example(field+prose+tail+" を確認");
+    }
+  }
+  for(const prefix of ["password=","--password=","password: str=","demo -p","demo -u app:"]) {
+    const typed=prefix==="password: str=";
+    const lhs=typed?"password: "+mark+"=":prefix;
+    example(prefix+q+q+" and "+q+"README"+q);
+    example(prefix+q+"my pass phrase"+q+" を確認",lhs+q+mark+q+" を確認");
+  }
+}
+example('password=, next="demo"');
+example('password="" user="demo"');
+example('"password": "", "user": "demo"');
+example('Rename "password" to "passphrase" everywhere');
+example('"demo -p" を実行し、次に "README.md" を確認');
+example('token="Ab42 日本語 other" を確認','token="'+mark+' 日本語 other" を確認');
+for (const q of ["'",'"','\\"']) {
+  for (const [prefix,saved] of [["password=","password="],["--password=","--password="],
+    ["-p","-p"],["-u app:","-u app:"],["password: str=","password: "+mark+"="]]) {
+    for (const [before,after] of [["",""],["確認（","）完了"],["before "," after"]]) {
+      for (const [input,output] of [
+        [q+"Demo42"+q,q+mark+q], [q+"Demo42",q+mark], ["Demo42"+q,mark+q],
+        [q+"one two"+q,q+mark+q], [q+"Demo42 日本語 "+q,q+mark+" 日本語 "+q],
+        [q+(q==="'"?'demo"inner"':"demo'inner'")+q,q+mark+q],
+      ]) example(before+prefix+input+after,before+saved+output+after);
+    }
+  }
+  example("password"+q+"Demo42"+q+" next");
+}
+example('password="" token="Demo42"', 'password="" token="'+mark+'"');
+example("password=; following");
+example('password="🍀日本語の説明"');
+example('password="漢字"');
+for(const ch of ["𠀀","𛀀","ㇰ","㋐","𱁬"]) example("demo -p'"+ch+"の説明'");
 const actual=device("--redact-fixtures",inputs);
 for(const [i,result] of actual.entries()) {
   assert.equal(result,expected[i],inputs[i]);
-  // Generated masks have Japanese letters of their own. All other Japanese
-  // characters must appear in the input in their original order.
-  let at=0;
-  for(const ch of result.replaceAll(mark,"").replaceAll("作業場所","").match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu)??[]) {
-    const next=inputs[i].indexOf(ch,at); assert.ok(next>=at,inputs[i]); at=next+1;
-  }
+
 }
 const historic=device("--redact-fixtures",reviewed.map(r=>r[1]));
 for(const [i,[policy,input,,result]] of reviewed.entries()) {

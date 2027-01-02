@@ -8,7 +8,7 @@ public static class ReportRedactor
     const string Mask = "[伏せ字]";
     static Regex Pattern(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     static readonly Regex Controls = Pattern(@"[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufeff\u202a-\u202e\u2066-\u2069]");
-    static readonly Regex Japanese = Pattern(@"[\p{IsHiragana}\p{IsKatakana}\p{IsCJKUnifiedIdeographs}々]");
+    static readonly Regex Japanese = Pattern(@"[\p{IsHiragana}\p{IsKatakana}\p{IsCJKUnifiedIdeographs}\u3400-\u4dbf\uf900-\ufaff\uff66-\uff9f\u2e80-\u2fd5\u3021-\u3029\u3038-\u303b\u31f0-\u31ff\u32d0-\u32fe\u3300-\u3357々〆〇]|\ud81b[\udfe2-\udff6]|\ud82b[\udff0-\udffe]|\ud82c[\udc00-\udd67]|\ud83c\ude00|[\ud840-\ud88d][\udc00-\udfff]");
     const string JapaneseNames="_*APIキー|パスワード|暗証番号|秘密鍵|トークン|シークレット|アクセスキー|認証キー";
     static readonly Regex JapaneseName=Pattern("^(?:"+JapaneseNames+")$");
     static readonly Regex Token = Pattern(@"(?:[a-zA-Z][a-zA-Z0-9+.-]*://|[a-zA-Z]:[/\\]|\\\\|~/)|"+JapaneseNames+@"|[a-zA-Z0-9_./+\-]+");
@@ -70,7 +70,7 @@ public static class ReportRedactor
     static int ChunkEnd(string s, int i, out int next)
     {
         int start = i;
-        while (!Starts(s,i,Mask) && !Starts(s,i,"](") && Ascii(At(s,i)) && !"<>\"'\x60".Contains(At(s,i))) i++;
+        while (!Starts(s,i,Mask) && !Starts(s,i,"\\\"") && !Starts(s,i,"](") && Ascii(At(s,i)) && !"<>\"'\x60".Contains(At(s,i))) i++;
         next=i;
         bool punctuation=false;
         while (i > start) {
@@ -153,17 +153,39 @@ public static class ReportRedactor
         }
         return i;
     }
+    static int JapaneseAt(ReadOnlySpan<char> text) {
+        foreach (var match in Japanese.EnumerateMatches(text)) return match.Index;
+        return -1;
+    }
+
+    static int AppendRedaction(StringBuilder output,string source,int start,int end,Func<string,string>? transform=null) {
+        int offset=JapaneseAt(source.AsSpan(start,end-start));
+        if(offset>=0) end=start+offset;
+        if(end>start) output.Append(transform==null?Mask:transform(source[start..end]));
+        return end;
+    }
+
     static string Line(string s,string place)
     {
         var output=new StringBuilder(); int copy=0,pos=0;
         Dictionary<char,int>? lastClose=null;
-        void Replace(int start,int end,string value) {output.Append(s.AsSpan(copy,start-copy)).Append(value); copy=pos=end;}
-        (int Start,int End,int Next,bool Quoted) ReadValue(int at,char closing='\0',int searchFrom=0) {
+        void Replace(int start,int end,Func<string,string>? transform=null) {
+            output.Append(s.AsSpan(copy,start-copy));
+            copy=pos=AppendRedaction(output,s,start,end,transform);
+        }
+        (int Start,int End,int Next,bool Quoted) ReadValue(int at,char closing='\0',int searchFrom=0,bool attached=false) {
             while (closing=='\0' && At(s,at)=='\x60') at++;
             bool escaped=closing=='\0' && Starts(s,at,"\\\"");
             if (closing=='\0' && (escaped || At(s,at) is '\'' or '"')) {
                 closing=escaped?'"':s[at]; at+=escaped?2:1;
             } else if (closing=='"' && at>=2) escaped=Starts(s,at-2,"\\\"");
+            if (closing is '"' or '\'') {
+                int open=at-(escaped?2:1);
+                char first=At(s,at);
+                if ((!attached && char.IsLetterOrDigit(At(s,open-1))) || first=='\0' || char.IsWhiteSpace(first)
+                    || char.IsPunctuation(first) || Quote(first) || JapaneseAt(s.AsSpan(at,Math.Min(2,s.Length-at)))==0)
+                    return (at,at,at,false);
+            }
             if (closing!='\0') {
                 int stop=Closing(closing,Math.Max(at,searchFrom));
                 if(closing is '"' or '\'') {
@@ -174,7 +196,7 @@ public static class ReportRedactor
                         stop=Closing(closing,stop+1);
                     }
                 }
-                if(stop>=at) return (at,escaped?Math.Max(at,stop-1):stop,stop+1,true);
+                if(stop>=at && JapaneseAt(s.AsSpan(at,stop-at))<0) return (at,escaped?Math.Max(at,stop-1):stop,stop+1,true);
             }
             int end=ChunkEnd(s,at,out int next);
             return (at,end,next,false);
@@ -190,7 +212,7 @@ public static class ReportRedactor
                 p=Space(s,p);
                 if(At(s,p)=='/') p++;
                 if(At(s,p)=='>') {
-                    foreach(var v in values) Replace(v.From,v.To,Hidden(s[v.From..v.To],Mask));
+                    foreach(var v in values) Replace(v.From,v.To,part=>Hidden(part,Mask));
                     return p+1;
                 }
                 int attr=p; while(TagChar(At(s,p))) p++;
@@ -217,9 +239,9 @@ public static class ReportRedactor
         {
             int i=match.Index,end=i+match.Length; string word=match.Value; pos=end;
             if (word.StartsWith("-p", StringComparison.Ordinal)) {
-                var value=ReadValue(i+2);
+                var value=ReadValue(i+2,attached:true);
                 bool punctuation=".,!?:;".Contains(At(s,value.End));
-                if (AttachedPassword(s[value.Start..value.End],value.Quoted,punctuation)) { Replace(value.Start,value.End,Mask); continue; }
+                if (AttachedPassword(s[value.Start..value.End],value.Quoted,punctuation)) { Replace(value.Start,value.End); continue; }
             }
             if (word is "-u" or "--user" or "--proxy-user" && At(s,end) is ' ' or '=') {
                 var argument=ReadValue(Space(s,end+1));
@@ -228,7 +250,7 @@ public static class ReportRedactor
                 if(colon>argument.Start) {
                     var value=argument.Quoted ? argument with { Start=colon+1 } : ReadValue(colon+1);
                     if(value.End>value.Start && !s[value.Start..value.End].All(char.IsAsciiDigit)) {
-                        Replace(value.Start,value.End,Mask); continue;
+                        Replace(value.Start,value.End); continue;
                     }
                 }
             }
@@ -243,13 +265,14 @@ public static class ReportRedactor
                 if(local) while(stop<s.Length && !Starts(s,stop,Mask) && Ascii(s[stop]) && !"<>\"'\x60|".Contains(s[stop])) stop++;
                 while(stop>end && (local ? ".,)]}" : ".,").Contains(s[stop-1])) stop--;
                 if(local && Quote(At(s,i-1)) && Closing(s[i-1],i) is var close && close>=0) stop=close;
-                Replace(i,stop,local?KeepMarkers(s[i..stop],part=>Hidden(part,place)):Url(s[i..stop])); continue;
+                Replace(i,stop,local ? part=>KeepMarkers(part,v=>Hidden(v,place)) : Url); continue;
             }
             bool auth=word.Equals("basic",StringComparison.OrdinalIgnoreCase)||word.Equals("bearer",StringComparison.OrdinalIgnoreCase);
             if(auth || tagEnd>=end || Secret(word))
             {
                 bool separated=word.StartsWith("--",StringComparison.Ordinal), assignment=separated;
                 int j=end; char closing='\0'; List<(char Close,int Start)>? pairs=null;
+                (int Start,int End,int Next,bool Quoted)? direct=null;
                 if(tagEnd>=end) {j=tagEnd;separated=true;}
                 while(j<s.Length)
                 {
@@ -257,18 +280,45 @@ public static class ReportRedactor
                     char c=s[j]; int particle=Particle(s,j);
                     if(Boundary(s,j)) break;
                     if(c=='<' && ReadTag(j,false) is var after && after>j) {separated=true; closing='\0'; pairs?.Clear(); j=after; continue;}
+                    // A quoted field name may be followed by an assignment. Its closing
+                    // quote otherwise ends the name, even when more prose follows.
+                    bool escapedQuote=Starts(s,j,"\\\"");
+                    if(escapedQuote || Quote(c)) {
+                        int afterQuote=j+(escapedQuote?2:1);
+                        if(j==end && (char.IsLetterOrDigit(At(s,j-1)) || Quote(At(s,i-1)))) {
+                            int separator=Space(s,afterQuote);
+                            if(Assignment(At(s,separator)) || Starts(s,separator,"value=")) {j=separator;separated=true;continue;}
+                            if(c!='\x60' || afterQuote==s.Length || char.IsWhiteSpace(At(s,afterQuote))) {j=-1;break;}
+                        }
+                        if(assignment && pairs is not {Count:>0} && c!='\x60') {
+                            var quoted=ReadValue(j);
+                            if(quoted.End==quoted.Start) {j=-1;break;}
+                            direct=quoted;
+                            j=quoted.Start; separated=true; break;
+                        }
+                    }
+                    bool decoration=c is '*' or '_' or '~';
+                    if((Close.Contains(c) && !Open.Contains(c)) || decoration || c=='\x60') {
+                        int following=j+1;
+                        while(At(s,following)==c) following++;
+                        if(following==s.Length || char.IsWhiteSpace(At(s,following))) {j=-1;break;}
+                    }
+                    if(word.StartsWith("--",StringComparison.Ordinal) && particle>0 && JapaneseAt(s.AsSpan(j,1))==0) {j=-1;break;}
+                    if(assignment && (c is ',' or ';' or '|' or ')' or ']' or '}' ||
+                        char.IsPunctuation(c) && !Open.Contains(c) && !Assignment(c) && At(s,j+1) is ' ' or '\0')) {j=-1;break;}
                     assignment |= Assignment(c);
                     if(particle>0) { separated=true;j+=particle;continue;}
                     if(char.IsWhiteSpace(c)) {j++;continue;}
                     if(char.IsLetterOrDigit(c) || char.IsHighSurrogate(c) && Rune.TryGetRuneAt(s,j,out var rune) && Rune.IsLetterOrDigit(rune)) break;
                     separated=true;int pair=Open.IndexOf(c);if(pair<0) {closing='\0';pairs?.Clear();} else {closing=Close[pair]; pairs??=[]; if(!pairs.Any(p=>p.Close==closing)) pairs.Add((closing,j+1));} j++;
                 }
+                if(j<0) continue;
                 if(j<s.Length && Boundary(s,j)) {pos=j+1;continue;}
                 if(Starts(s,j,Mask)) {pos=j+Mask.Length;continue;}
-                if(!separated && !auth || j>=s.Length || !Ascii(s[j])) {if(Opaque(word)) Replace(i,end,Mask); pos=j;continue;}
+                if(!separated && !auth || j>=s.Length || !Ascii(s[j])) {if(Opaque(word)) Replace(i,end); pos=j;continue;}
                 if(Starts(s,j,"value=")&&Quote(At(s,i-1))) {j+=6;pairs?.Clear();closing=Quote(At(s,j))?s[j++]:'\0';}
                 if(!auth && (Starts(s,j,"Bearer ") || Starts(s,j,"Basic "))) j=Space(s,j+(Starts(s,j,"Basic ")?5:6));
-                var span=ReadValue(j,pairs is {Count:>0}?'\0':closing);
+                var span=direct??ReadValue(j,pairs is {Count:>0}?'\0':closing);
                 if(pairs!=null) foreach(var pair in pairs) {var enclosed=ReadValue(pair.Start,pair.Close,j); if(enclosed.Quoted) {span=enclosed;break;}}
                 j=span.Start; int stop=span.End;
                 if(stop<=j) {pos=j;continue;}
@@ -278,23 +328,25 @@ public static class ReportRedactor
                     int next=Space(s,typeEnd);
                     if(typeEnd>j && Assignment(At(s,next)) && !(At(s,next)=='=' && At(s,next+1)=='=')) {
                         do next++; while(Assignment(At(s,next)));
-                        var typed=ReadValue(Space(s,next)); next=typed.Start; int tail=typed.End;
+                        int valueAt=Space(s,next);
+                        var typed=ReadValue(valueAt); next=typed.Start; int tail=typed.End;
                         if(tail>next) {
                             // A type followed by '=' can also be a padded secret.
-                            Replace(j,typeEnd,Mask);
-                            Replace(next,tail,Hidden(s[next..tail],Mask));
+                            Replace(j,typeEnd);
+                            Replace(next,tail,part=>Hidden(part,Mask));
                             continue;
                         }
+                        if(Starts(s,valueAt,"\"\"") || Starts(s,valueAt,"''") || Starts(s,valueAt,"\\\"\\\"") || At(s,valueAt) is ',' or ';' or '|' or ')' or ']' or '}') {pos=Math.Max(typeEnd,typed.Next);continue;}
                     }
                 }
                 bool keep=Quantity.IsMatch(value)||value.ToLowerInvariant() is "true" or "false" or "none" or "null"
                     || !assignment && !auth && value.All(char.IsAsciiLetter)
                     || auth && (value.Length<8 || !(Opaque(value)||Base64Line.IsMatch(value) && (value.Any(char.IsAsciiDigit) || value.AsSpan().IndexOfAny('+','/','=')>=0 || value.Skip(1).Any(char.IsAsciiLetterUpper) && value.Any(char.IsAsciiLetterLower))));
-                if(keep) pos=stop; else Replace(j,stop,KeepMarkers(value,part=>Hidden(part,Mask)));
+                if(keep) pos=stop; else Replace(j,stop,part=>KeepMarkers(part,v=>Hidden(v,Mask)));
                 continue;
             }
-            if(!word.StartsWith('/') && Opaque(word)) {end=Math.Max(end,ReadValue(i).End); Replace(i,end,Mask);}
-            else if(word.Contains('/')) {var path=PathParts(word);if(path!=word) Replace(i,end,path);}
+            if(!word.StartsWith('/') && Opaque(word)) {end=Math.Max(end,ReadValue(i).End); Replace(i,end);}
+            else if(word.Contains('/')) {var path=PathParts(word);if(path!=word) Replace(i,end,PathParts);}
         }
         return output.Append(s.AsSpan(copy)).ToString();
     }
@@ -309,20 +361,31 @@ public static class ReportRedactor
             queue.Enqueue(end);
         }
         var result=new StringBuilder(); int pos=0;
+        void MaskKey(int start,int end) {
+            while(start<end) {
+                start=AppendRedaction(result,text,start,end);
+                int kept=start;
+                while(start<end && text[start]>=128) start++;
+                result.Append(text.AsSpan(kept,start-kept));
+            }
+        }
         while(begin.Success) {
-            result.Append(text.AsSpan(pos,begin.Index-pos)).Append(Mask);
+            result.Append(text.AsSpan(pos,begin.Index-pos));
             pos=begin.Index+begin.Length;
             if(ends.TryGetValue(begin.Groups[1].Value,out var queue)) {
                 while(queue.Count>0 && queue.Peek().Index<pos) queue.Dequeue();
                 if(queue.TryDequeue(out var end)) {
-                    pos=end.Index+end.Length; begin=Pem.Match(text,pos); continue;
+                    pos=end.Index+end.Length; MaskKey(begin.Index,pos); begin=Pem.Match(text,pos); continue;
                 }
             }
+            int maskStart=begin.Index;
             begin=Pem.Match(text,pos);
             int limit=begin.Success?begin.Index:text.Length;
             int newline=text.IndexOf('\n',pos,limit-pos);
             int headEnd=newline<0?limit:newline;
-            if(!KeyBody(text[pos..headEnd])) result.Append(text.AsSpan(pos,headEnd-pos));
+            if(headEnd>pos && !KeyBody(text[pos..headEnd])) {
+                MaskKey(maskStart,pos); result.Append(text.AsSpan(pos,headEnd-pos)); maskStart=headEnd;
+            }
             pos=headEnd;
             while(pos<limit && text[pos]=='\n') {
                 int next=text.IndexOf('\n',pos+1,limit-pos-1);
@@ -330,6 +393,7 @@ public static class ReportRedactor
                 if(!KeyBody(text[(pos+1)..next])) break;
                 pos=next;
             }
+            MaskKey(maskStart,pos);
         }
         return result.Append(text.AsSpan(pos)).ToString();
     }
