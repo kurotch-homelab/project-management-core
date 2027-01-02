@@ -80,10 +80,33 @@ test("published desktop exchanges time, materials and a draft with the server", 
   let v=await view();await api("/v1/extensions/"+clientId+"/"+id,"PUT",{enabled:true,version:(await v.json()).extensions[0].version},{"Extension-View-Scope":v.headers.get("Extension-View-Scope")},204);
   v=await view();const headers={"Extension-View-Scope":v.headers.get("Extension-View-Scope")},version=(await v.json()).extensions[0].version;
   const path="/v1/reports/"+clientId+"/"+id+"/"+day;
-  await api(path,"POST",{id:crypto.randomUUID(),settingVersion:version,method:"ai"},headers,202);
-  let draft;
-  for(let n=0;n<20;n++){await app(live?"server-"+live:"server-generate");draft=(await (await api(path,"GET",undefined,headers)).json()).jobs[0];if(draft?.state==="completed"||draft?.state==="failed")break;await new Promise(r=>setTimeout(r,150));}
-  assert.equal(draft?.state,"completed",draft?.generation?.reason);
-  assert.ok(draft.original.body.includes("## Example diagram") && draft.original.body.includes("## Example project"));
+  const submit = async () => {
+    const job=crypto.randomUUID();
+    await api(path,"POST",{id:job,settingVersion:version,method:"ai"},headers,202);
+    return job;
+  };
+  const history=async job=>(await (await api(path+"?id="+job,"GET",undefined,headers)).json()).jobs[0];
+  const waiting=await submit();
+  if (!live) {
+    const {rows:[row]}=await pool.query("UPDATE report_jobs SET reason='sourceUnavailable',attempts=1,next_attempt_at=clock_timestamp()+interval '1 hour' WHERE id=$1 RETURNING next_attempt_at",[waiting]);
+    assert.deepEqual((await history(waiting)).retry,{reason:"sourceUnavailable",at:row.next_attempt_at.toISOString()});
+  }
+  const due=live?waiting:await submit();
+  async function complete(job) {
+    let draft;
+    for(let n=0;n<20;n++) {
+      await app(live?"server-"+live:"server-generate"); draft=await history(job);
+      if(draft.state==="completed"||draft.state==="failed")break;
+      await new Promise(r=>setTimeout(r,150));
+    }
+    assert.equal(draft?.state,"completed",draft?.generation?.reason);
+    assert.ok(draft.original.body.includes("## Example diagram") && draft.original.body.includes("## Example project"));
+  }
+  await complete(due);
+  if (!live) {
+    assert.equal((await history(waiting)).state,"pending");
+    await pool.query("UPDATE report_jobs SET next_attempt_at=clock_timestamp() WHERE id=$1",[waiting]);
+    await complete(waiting);
+  }
   await api("/v1/devices/"+device.deviceId+"/revoke","POST",{},{},204);await app("server-revoked");
 });

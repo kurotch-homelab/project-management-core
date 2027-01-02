@@ -224,7 +224,7 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
     if (!finish || !context) return body;
     const parts = splitSections(body, context.order);
     if (!parts) return null;
-    const bodies = new Map((await reportVersions(db, job, context.versions)).map(row => [row.period, row.body]));
+    const bodies = new Map((await reportVersions(db, job, context.versions, providers.get(job.extensionId)?.reports.split)).map(row => [row.period, row.body]));
     const reports = context.context.reports.map(report => ({ ...report, body: bodies.get(report.date)! }));
     // Nothing is awaited between this and the call.
     const granted = authorize();

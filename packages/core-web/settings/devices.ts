@@ -10,12 +10,6 @@ const talking = 15 * minute;
 const quiet = 3 * day;
 const expiring = 30 * day;
 
-export const platforms = { windows: "Windows", macos: "macOS" } as const;
-
-export function deviceName({ name, number }: Pick<Device, "name" | "number">) {
-  return name ?? `端末 ${number}`;
-}
-
 export function ago(instant: string, now: number) {
   const minutes = Math.floor(Math.max(0, now - Date.parse(instant)) / minute);
   if (minutes < 1) return "たった今";
@@ -47,6 +41,15 @@ export function arrange(workspaces: readonly Workspace[], shown: readonly string
   const latest = (row: Workspace) => row.latestCapture ?? "";
   return workspaces.toSorted((a, b) => (place.get(a.workspace) ?? -1) - (place.get(b.workspace) ?? -1) ||
     Number(undecided(b)) - Number(undecided(a)) || (latest(a) < latest(b) ? 1 : latest(a) > latest(b) ? -1 : 0));
+}
+
+/**
+ * Everything that decides how much room the page needs: which rows there are, and their names. The rest of an answer
+ * fits into the lines it already has.
+ */
+export function rows(devices: readonly Device[], workspaces: readonly Workspace[]) {
+  return JSON.stringify([devices.map(({ deviceId, name, revokedAt }) => [deviceId, name, revokedAt !== null]),
+    workspaces.map(row => row.workspace).toSorted(), workspaces.some(undecided)]);
 }
 
 export function remaining(milliseconds: number) {

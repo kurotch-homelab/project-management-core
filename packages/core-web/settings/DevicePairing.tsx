@@ -7,7 +7,7 @@ import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { noteSession } from "../shell/context";
 import { Loading } from "../src/states";
-import { deviceName, remaining, send, type Device } from "./devices";
+import { remaining, send, type Device } from "./devices";
 
 type Code = { code: string; until: number };
 const lifetime = 10 * 60_000;
@@ -18,8 +18,9 @@ function copy(label: string, text: string) {
 }
 
 /** Shows one code until a device used it. `check` reads the list again and tells which device that was. */
-export function DevicePairing({ device, downloadUrl, check, registered, close }: {
-  device?: Device; downloadUrl?: string; check(): Promise<Device | undefined>; registered(device: Device): void; close(): void;
+export function DevicePairing({ device, name, downloadUrl, check, registered, close }: {
+  /** The device to connect again, and how the page calls it. */
+  device?: Device; name?: string; downloadUrl?: string; check(): Promise<Device | undefined>; registered(device: Device): void; close(): void;
 }) {
   const [code, setCode] = useState<Code | null>(null);
   const [failure, setFailure] = useState("");
@@ -64,7 +65,7 @@ export function DevicePairing({ device, downloadUrl, check, registered, close }:
     return () => { current = false; clearInterval(clock); clearInterval(poll); };
   }, [waiting]);
 
-  const title = device ? `${deviceName(device)}を再接続` : "端末を追加";
+  const title = device ? `${name}を再接続` : "端末を追加";
   return <Modal visible onDismiss={close} closeAriaLabel="閉じる" header={title}
     footer={<div className="device-actions"><Button onClick={close}>閉じる</Button></div>}>
     <SpaceBetween size="m">

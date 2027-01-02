@@ -1,3 +1,7 @@
+import { parse, postprocess, preprocess } from "micromark";
+import { gfm } from "micromark-extension-gfm";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import type { Nodes } from "mdast";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generalInstructions, limits, reportPrompt } from "../reports/prompts.ts";
@@ -9,9 +13,9 @@ import { chunks, fit, materialPieces } from "../reports/selection.ts";
 test("only the marked report is taken from the output, without anything that loads or runs", () => {
   assert.equal(extractReport("考え中 <REPORT>古い</REPORT>\n<REPORT>\n# 題\r\n- a\u0007\u202e\n</REPORT> 以上", 100), "# 題\n- a");
   for (const output of ["", "本文", "<REPORT>開いたまま", "</REPORT><REPORT>", "<REPORT> \n </REPORT>", `<REPORT>${"a".repeat(101)}</REPORT>`]) assert.equal(extractReport(output, 100), null);
-  assert.equal(extractReport("<REPORT>入力 pass<!-- removed -->word=sample-value を変更</REPORT>", 100), "入力 password=sample-value を変更");
+  assert.equal(extractReport("<REPORT>入力 pass<!-- removed -->word=sample-value を変更</REPORT>", 100), "入力 pass＜!-- removed -->word=sample-value を変更");
   const body = extractReport("<REPORT>![画像](https://example.test/?q=1) ![x][y] <img src=x> <IFRAME> [a](javascript:alert) [b](https://example.test) <!-- 隠し --> Map<String> /home/example/a</REPORT>", 1000);
-  assert.equal(body, "画像 x &lt;img src=x> &lt;IFRAME> [a](#) [b](https://example.test)  Map<String> /home/example/a");
+  assert.equal(body, "[画像](https://example.test/?q=1) [x][y] ＜img src=x> ＜IFRAME> [a］(javascript:alert) [b](https://example.test) ＜!-- 隠し --> Map＜String> /home/example/a");
   assert.equal(plain("a\u0000b\tc\ud800d\r\ne"), "ab\tcd\ne");
 });
 
@@ -80,8 +84,9 @@ test("a text in parts reaches the extension per project, or not at all", async (
     JSON.stringify([["q", "p"], "## 同じ名前\n- A\n\n## 同じ名前\n- B", ["p", "q"], ""]));
   for (const run of [() => { throw new Error("架空の失敗"); }, () => " \n", () => "a".repeat(finishedMaximum + 1), () => "a\0", () => Promise.reject(new Error("非同期")) as never,
     (given: { projects: readonly { seconds: number }[] }) => { (given.projects[0] as { seconds: number }).seconds = 9; return "書き換え"; }]) assert.equal(finish(run), null);
-  // Marks belong to programs. A device cannot assemble one from pieces that are removed.
-  for (const text of ["a <!<!-- x -->-- p 9999 -->", "a <![](x)!-- p -->", "a <!-- p"]) assert.ok(!extractReport(`<REPORT>${text}</REPORT>`, 100)?.includes("<!--"));
+  const label = "<!-- project-id 2026-01-01=120 -->";
+  assert.equal(extractReport("<REPORT>前 " + label + " 後</REPORT>", 100), "前 ＜!-- project-id 2026-01-01=120 --> 後");
+  assert.equal(extractReport("<REPORT>\x60" + label + "\x60</REPORT>", 100), "\x60＜!-- project-id 2026-01-01=120 -->\x60");
 });
 
 test("a report begins and ends once, with nothing around it", () => {
@@ -89,5 +94,80 @@ test("a report begins and ends once, with nothing around it", () => {
   for (const output of ["<REPORT>first <REPORT>second</REPORT> tail</REPORT>", "<REPORT>a</REPORT><REPORT>b</REPORT>", "前置き<REPORT>a</REPORT>", "<REPORT>a</REPORT>後書き",
     "<REPORT>a</REPORT></REPORT>", "<REPORT>a", "a</REPORT>", "<report>a</report>", "<REPORT>a <report> b</REPORT>", "</REPORT>a<REPORT>", "<REPORT>a < /REPORT > b</REPORT>", "<REPORT> </REPORT>"]) {
     assert.equal(readReport(output, 100), null, output);
+  }
+});
+
+test("saved Markdown allows only report links and plain text for embedded media", () => {
+  const source = [
+    "[manual](https://example.test/a) [mail](mailto:demo@example.test) [local](demo:part)",
+    "![sample](https://example.test/a) <example>text</example>",
+    "[allowed][manual] [other][local]", "",
+    "[manual]: https://example.test/help", "[local]: demo:part",
+  ].join("\n\n");
+  const saved = extractReport("<REPORT>"+source+"</REPORT>",2000)!;
+  assert.ok(saved.includes("sample") && saved.includes("＜example>"));
+  const tree = fromMarkdown(saved);
+  function check(node: Nodes) {
+    assert.ok(node.type !== "html" && node.type !== "image" && node.type !== "imageReference");
+    if (node.type === "link" || node.type === "definition") assert.match(node.url, /^(?:https?:|mailto:)/);
+    if ("children" in node) node.children.forEach(check);
+  }
+  check(tree);
+  assert.match(saved,/mailto:demo@example.test/);
+});
+
+test("safe source spelling is preserved around report markup", () => {
+  let seed = 431;
+  const samples = ["| 結果 | a_b |", "- [ ] 確認", "~~保留~~", "4) 完了", "`x < y`", "_read_file", "見出し  "];
+  for (let i = 0; i < 500; i++) {
+    const pick = () => samples[(seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % samples.length];
+    const a = pick(), b = pick();
+    const plain = a + "\n\n" + b;
+    assert.equal(extractReport("<REPORT>" + plain + "</REPORT>", 500), plain);
+    assert.equal(extractReport("<REPORT>" + a + "\n\n<!-- example -->\n\n" + b + "</REPORT>", 500), a + "\n\n＜!-- example -->\n\n" + b);
+  }
+});
+
+test("both standard parsers find only permitted markup after character replacement", () => {
+  const save = (s: string) => extractReport("<REPORT>"+s+"</REPORT>",100_000)!;
+  const section = "[[P1]]:\n- 作業\n[[P2]]:\n- 完了";
+  assert.equal(save(section),section);
+  for (const extensions of [[], [gfm()]]) {
+    const events = postprocess(parse({extensions}).document().write(preprocess()(section,undefined,true)));
+    assert.equal(events.some(([,token]) => token.type === "definition" || token.type === "link"), false);
+  }
+  assert.deepEqual(splitSections(save(section),["a","b"])?.sections,[{projectId:"a",text:"- 作業"},{projectId:"b",text:"- 完了"}]);
+  const chunks=["<demo>", "</demo>", "`Map<String>`", "![item]", "[label](demo:part)", "[a](https://example.test)",
+    "> [ref]: demo:note", "[ref]", "[local](<https://example.test>)", section, "a < b", "a <- b", "a <= b",
+    "| a | b |", "|---|---|", "~~済~~", "- [x] 完了", "[説明]:", "!![例]", " [mail](MAILTO:info@example.test)"];
+  let seed=6727;
+  for(let i=0;i<1200;i++) {
+    const pick=()=>chunks[(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%chunks.length];
+    const source=[pick(),pick(),pick(),pick()].join(i%2?"\n":" ");
+    const result=save(source);
+    for(const extensions of [[],[gfm()]]) {
+      const events=postprocess(parse({extensions}).document().write(preprocess()(result,undefined,true)));
+      for(const [phase,t] of events) if(phase==="enter") {
+        assert.ok(!["htmlFlow","htmlText","image","labelImageMarker"].includes(t.type),result);
+        if(t.type==="definitionDestinationString" || t.type==="resourceDestinationString" || t.type==="autolinkProtocol")
+          assert.match(result.slice(t.start.offset,t.end.offset),/^(?:https?:\/\/|mailto:)/i);
+      }
+    }
+  }
+  assert.equal(save("> [note]: chapter\n\n[重要]: 説明"),"> [note］: chapter\n\n[重要］: 説明");
+  assert.equal(save("[manual](<https://example.test>)"),"[manual］(＜https://example.test>)");
+});
+test("incomplete inline constructs and block openers stay within the report processing budget", () => {
+  const markers = ["<!--","<?","<!A ","<![CDATA[","<tag ","</tag ","<a b=\"","<x:","[", "![", "](", "[a](", "[a][b] ", "[a]: ", "`", "```\n","~~~\n","~","**","_","&amp","&#", "\\", "> ", "- ", "| x |\n"];
+  for (const marker of markers) {
+    const measure = (size: number) => {
+      const body = "報告 "+marker.repeat(Math.ceil(size/marker.length));
+      const start=performance.now();
+      assert.notEqual(extractReport("<REPORT>"+body+"</REPORT>",100_000),null);
+      return performance.now()-start;
+    };
+    measure(100);
+    const small=measure(4000),large=measure(12000);
+    assert.ok(large<small*5+750,marker+" "+Math.round(small)+" / "+Math.round(large)+" ms");
   }
 });

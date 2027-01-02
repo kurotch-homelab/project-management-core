@@ -28,15 +28,14 @@ function siteKind(url: URL, server: DemoServer | null, { demo }: WebExtensions):
   return server ? "intro" : "owner";
 }
 
-export function resolveRoute(address: string, server: DemoServer | null, extensions: WebExtensions,
-  /** Whether an installed extension offers reports. Until then the page has an address but no menu entry. */
-  reports = false): Route {
+/** The pages follow from the address and the composition alone, so the menu is complete before anything is read. */
+export function resolveRoute(address: string, server: DemoServer | null, extensions: WebExtensions): Route {
   const url = new URL(address);
   const kind = siteKind(url, server, extensions);
   const all: Page[] = [...corePages, ...extensions.pages].filter(page => !extensions.hiddenPages.includes(page.id));
   const demoPages = kind === "intro" ? ["home"]
     : ["home", "work", ...(kind === "http" || server === "projects" ? ["projects"] : [])];
-  const pages = kind === "owner" ? all.filter(page => reports || page.id !== "report-drafts") : all.filter(page => demoPages.includes(page.id));
+  const pages = kind === "owner" ? all : all.filter(page => demoPages.includes(page.id));
 
   const site: Site = {
     kind, pages, demoHref: extensions.demo ? "/?demo" : null,
@@ -53,6 +52,6 @@ export function resolveRoute(address: string, server: DemoServer | null, extensi
   if (view === "settings") view = url.searchParams.get("section") === "mail" ? "mail" : "connections";
   const known = all.some(page => page.id === view);
   // A demo opens its own home for the pages that only the signed-in app has.
-  const page = (kind === "owner" ? all : pages).find(page => page.id === (known && kind !== "owner" && !site.href(view) ? "home" : view)) ?? null;
+  const page = pages.find(page => page.id === (known && kind !== "owner" && !site.href(view) ? "home" : view)) ?? null;
   return { site, page };
 }

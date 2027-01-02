@@ -146,7 +146,7 @@ internal sealed class DeviceWindow : Window
             await Cycle();
         }));
         Heading("3　送信する作業場所を選択");
-        content.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = "作業場所名は接続先に送られます。ホスト名を含む場合は保存前に変更できます。「時間と報告書の素材」を選ぶと、依頼・報告の文章と自分のコミット件名を接続先に送ります。保存済みの素材は Web の作業場所から削除できます。" });
+        content.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = "作業場所名は接続先に送られます。ホスト名を含む場合は保存前に変更できます。「時間と報告書の素材」を選ぶと、依頼・報告の文章と自分のコミット件名を接続先に送ります。短い合言葉や、コマンドの引数と空白で区切った短いパスワードは残ることがあります。その場合は「時間だけ」を選んでください。保存済みの素材は Web の作業場所から削除できます。" });
         content.Children.Add(search);
         search.TextChanged += async (_, _) => await Act(() => { page = 0; displayedPlaces = ""; Refresh(); return Task.CompletedTask; });
         content.Children.Add(Button("選択を保存して完了", async () =>

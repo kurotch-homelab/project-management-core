@@ -1,3 +1,39 @@
+// Work on source characters, regardless of how a reader treats code or tables.
+function safeMarkdown(source: string) {
+  const parts: string[] = [];
+  const section = /[ \t#*-]*\[\[[ \t]*P[1-9][0-9]*[ \t]*\]\]:[ \t]*$/imy;
+  const scheme = /(?:https?:\/\/|mailto:)/iy;
+  let copy = 0, sectionColon = -1;
+  function replace(from: number, end: number, text: string) {
+    parts.push(source.slice(copy,from),text);
+    copy = end;
+  }
+  for (let i=0; i<source.length; i++) {
+    const c = source[i], next = source[i+1];
+    if (i===0 || source[i-1]==="\n") {
+      section.lastIndex=i;
+      const marker=section.exec(source);
+      sectionColon=marker ? i+marker[0].indexOf(":") : -1;
+    }
+    if (c === "<" && next && /[a-z/!?]/i.test(next)) replace(i,i+1,"＜");
+    if (c === "!") {
+      let end=i+1;
+      while (source[end] === "!") end++;
+      if (source[end] === "[") replace(i,end,"");
+      i=end-1;
+    }
+    if (c !== "]" || (next !== "(" && next !== ":")) continue;
+    if (i+1===sectionColon) continue;
+    let target=i+2;
+    while (target<source.length && /[ \t\n]/.test(source[target])) target++;
+    // A '<' before a scheme becomes fullwidth, so that spelling can no longer
+    // be a destination with an allowed scheme.
+    scheme.lastIndex=target;
+    if (!scheme.test(source)) replace(i,i+1,"］");
+  }
+  return parts.join("")+source.slice(copy);
+}
+
 export function plain(text: string) {
   return text.replace(/\r\n?/g, "\n").replace(/[\p{Cs}\ufeff\u202a-\u202e\u2066-\u2069]|(?![\n\t])\p{Cc}/gu, "");
 }
@@ -18,13 +54,7 @@ export function extractReport(output: string, maximum: number) {
   const close = text.lastIndexOf("</REPORT>");
   const open = close < 0 ? -1 : text.lastIndexOf("<REPORT>", close);
   if (open < 0) return null;
-  const markdown = text.slice(open + "<REPORT>".length, close)
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-    .replace(/!\[([^\]\n]{0,500})\](?:\([^)\n]*\)|\[[^\]\n]*\])?/g, "$1")
-    .replace(/<(?=\/?(?:a|audio|base|button|embed|form|frame|iframe|img|input|link|math|meta|object|script|source|style|svg|video)\b)/gi, "&lt;")
-    .replace(/(\]\(\s{0,4}<?)(?:javascript|data|vbscript|file):[^)\n]*/gi, "$1#")
-    // Removing something can join the pieces of a new comment. Programs put their own marks in comments.
-    .replace(/<!--/g, "&lt;!--")
-    .trim();
-  return markdown && markdown.length <= maximum ? markdown : null;
+  const body = text.slice(open + "<REPORT>".length, close);
+  const markdown = safeMarkdown(body.startsWith("\n") && body.endsWith("\n") ? body.slice(1,-1) : body);
+  return markdown.trim().length > 0 && markdown.length <= maximum ? markdown : null;
 }

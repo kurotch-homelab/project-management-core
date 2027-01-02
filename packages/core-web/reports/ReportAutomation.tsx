@@ -15,7 +15,7 @@ import type { useReportSettings } from "./useReportSettings";
 const options = (["claude", "codex"] as const).map(value => ({ value, label: providerNames[value] }));
 
 export function ReportAutomation({ state, clientName }: { state: ReturnType<typeof useReportSettings>; clientName: string }) {
-  const { settings, failed, message, busy } = state;
+  const { settings, names, failed, message, busy } = state;
   const id = useId();
   const devices = useSite().href("devices");
   return <ExpandableSection headerText="自動作成と文章を作る端末" headingTagOverride="h3">
@@ -37,7 +37,7 @@ export function ReportAutomation({ state, clientName }: { state: ReturnType<type
         <div>
           <Box variant="strong">文章を作る端末</Box>
           {settings.devices.length ? <ul className="report-unused">{settings.devices.map(device => <li key={device.number}>
-            端末 {device.number}{device.name && `　${device.name}`}　{device.providers.map(name => providerNames[name]).join("、")}{"　"}
+            {names.get(device.number) ?? device.name ?? "名前のない端末"}　{device.providers.map(name => providerNames[name]).join("、")}{"　"}
             <StatusIndicator type={device.active ? "success" : "stopped"}>{device.active ? "待機中" : "応答なし"}</StatusIndicator>
           </li>)}</ul> : <p>まだありません。端末アプリで「このPCで報告書の文章を作る」をオンにすると、ここに出ます。</p>}
           {devices && <Link href={devices}>端末を開く</Link>}

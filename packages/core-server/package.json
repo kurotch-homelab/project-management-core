@@ -58,6 +58,9 @@
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@hono/node-server": "2.1.13"
+    "@hono/node-server": "2.1.13",
+    "mdast-util-from-markdown": "2.0.2",
+    "micromark": "4.0.3",
+    "micromark-extension-gfm": "3.0.0"
   }
 }

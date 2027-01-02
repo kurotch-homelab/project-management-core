@@ -42,7 +42,20 @@ body { margin: 0; font-family: "Open Sans", "Helvetica Neue", Roboto, Arial, san
   #app-header { border-color: #424650; }
   .shell-bar { background: #080c12; }
 }
-.shell-notifications { display: grid; gap: 8px; }
+/* The scrollbar has its room from the start. A page that grows past the screen does not become narrower. */
+html { scrollbar-gutter: stable; }
+/* At least as tall as the screen below the header and the breadcrumbs, so the notices keep to the lower edge on a short page too. */
+.shell-content { display: flex; flex-direction: column; min-height: calc(100dvh - 180px); }
+/* Nothing is drawn below a part that is still being read, so nothing has to give way when it arrives. An open dialog lies
+   above the page and stays. The columns of the home page decide for themselves. */
+.shell-page :is([data-loading="page"], :has([data-loading="page"]:not(dialog *))) ~ :not(dialog, dialog *, :has(dialog[open]), .home-lower > *) { display: none !important; }
+/* Notices come, grow and go at any time. Here they push nothing: they lie over the end of the screen and have their own room after the page. */
+.shell-notices {
+  position: sticky; inset-block-end: 0; z-index: 800;
+  display: grid; max-height: 40dvh; margin-block-start: auto; overflow: auto; background: #fff;
+}
+.shell-notices > :not(:empty) { margin-block: 4px; }
+.shell-notices:has(> :not(:empty)) { padding-block: 8px; border-block-start: 1px solid #c6c6cd; }
 .shell-problem { max-width: 48rem; margin: 48px auto; padding: 0 16px; }
 .shell-confirmation {
   box-sizing: border-box;
@@ -61,4 +74,5 @@ body { margin: 0; font-family: "Open Sans", "Helvetica Neue", Roboto, Arial, san
 }
 @media (prefers-color-scheme: dark) {
   .shell-confirmation { background: #161d26; color: #f1f6fa; }
+  .shell-notices { background: #161d26; border-color: #424650; }
 }

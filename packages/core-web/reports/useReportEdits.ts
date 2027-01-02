@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import type { ReportMethod } from "@project-management/core-server";
+import type { ReportMethod, ReportPart } from "@project-management/core-server";
 import { useLeave, useUnsaved } from "../shell/context";
 
 export interface UnsavedReport {
@@ -11,11 +11,12 @@ export interface UnsavedReport {
   originalVersion: number;
   revision: number;
   approvedAt: string | null;
-  body: string;
+  /** The whole text with what the owner wrote in its places. */
+  parts: readonly ReportPart[];
 }
 
 /** A text that cannot be saved any more, kept for copying until the owner gives it up. */
-export interface RefusedReport { id: number; client: string; period: string; originalVersion: number; body: string }
+export interface RefusedReport { id: number; client: string; period: string; originalVersion: number; parts: readonly ReportPart[] }
 
 /** What is shown for one extension and client. */
 export interface ReportScreen {
@@ -43,13 +44,14 @@ export function useReportEdits() {
   const [store] = useState(() => {
     const kept = new Map<string, UnsavedReport>();
     const screens = new Map<string, ReportScreen>();
+    const open = new Map<string, boolean>();
     let refused: RefusedReport[] = [], next = 1;
     function refuse(extensionId: string) {
       const draft = kept.get(extensionId);
       if (!draft) return;
-      const { client, period, originalVersion, body } = draft;
+      const { client, period, originalVersion, parts } = draft;
       kept.delete(extensionId);
-      refused = [...refused, { id: next++, client, period, originalVersion, body }];
+      refused = [...refused, { id: next++, client, period, originalVersion, parts }];
       redraw();
     }
     return {
@@ -67,6 +69,9 @@ export function useReportEdits() {
       unsaved: () => kept.size + refused.length > 0,
       screen: (key: string) => screens.get(key),
       show(key: string, screen: ReportScreen) { screens.set(key, screen); redraw(); },
+      /** What the owner has opened or closed in a draft, by the number of the part. */
+      isOpen: (jobId: string, part: number) => open.get(jobId + "/" + part),
+      setOpen(jobId: string, parts: readonly number[], value: boolean) { for (const part of parts) open.set(jobId + "/" + part, value); redraw(); },
       /** Switch to something else. Ask first if that gives up the text of the extension, or of any without one. */
       giveUp(extensionId: string | null, proceed: () => void) {
         if (extensionId === null ? !kept.size : !kept.has(extensionId)) return proceed();

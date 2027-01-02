@@ -52,18 +52,15 @@ test("hidden pages lose their menu entry, their links and their address", () => 
   assert.equal(route("/?demo&view=projects", extensions, "projects").page, null);
 });
 
-test("report drafts enter the menu once an extension offers reports", () => {
+test("the address and the composition alone decide the menu", () => {
   const address = "http://localhost/?view=report-drafts&client=a";
-  const without = resolveRoute(address, null, none);
-  assert.deepEqual([without.page?.title, without.site.href("report-drafts")], ["報告書の下書き", null]);
-  assert.ok(!without.site.pages.some(item => item.id === "report-drafts"));
-  const { page, site } = resolveRoute(address, null, none, true);
+  const { page, site } = resolveRoute(address, null, none);
   assert.equal(page?.id, "report-drafts");
   assert.equal(site.href("report-drafts", { client: "a" }), "/?view=report-drafts&client=a");
   assert.equal(site.pages.find(item => item.id === "report-drafts")?.section, "reports");
-  const hidden = resolveRoute(address, null, { ...none, hiddenPages: ["report-drafts"] }, true);
+  const hidden = resolveRoute(address, null, { ...none, hiddenPages: ["report-drafts"] });
   assert.deepEqual([hidden.page, hidden.site.href("report-drafts")], [null, null]);
-  assert.equal(resolveRoute("http://localhost/?demo&view=report-drafts", null, none, true).page?.id, "home");
+  assert.equal(resolveRoute("http://localhost/?demo&view=report-drafts", null, none).page?.id, "home");
 });
 
 test("each demo keeps to its own pages and addresses", () => {

@@ -5,7 +5,7 @@ import Header from "@cloudscape-design/components/header";
 import SegmentedControl from "@cloudscape-design/components/segmented-control";
 import { periods, type Period } from "../home/summary";
 import { CandidateList, CandidateStatus, type CandidateReport } from "./Candidates";
-import { PendingRegistrations, useRegistration, type Names } from "./Registration";
+import { PendingRegistrations, RegistrationCheck, useRegistration, type Names } from "./Registration";
 import "../home/home.css";
 
 function requestedPeriod(): Period {
@@ -30,6 +30,7 @@ export function CandidatesPage({ report, timeZone, names, retry }: {
       {report?.status === "available" && <Container header={<Header variant="h2" actions={
         <SegmentedControl label="対象期間" selectedId={period} onChange={({ detail }) => select(detail.selectedId as Period)}
           options={Object.entries(periods).map(([id, text]) => ({ id, text }))} />}>{periods[period]}の未登録候補</Header>}>
+        <RegistrationCheck report={report} status={status} />
         <PendingRegistrations status={status} timeZone={timeZone} names={names} />
         <CandidateList key={period} period={period} report={report} status={status} names={names} retry={retry} />
       </Container>}

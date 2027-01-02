@@ -20,7 +20,7 @@
   "candidateReport": {
     "context": {"memberId": "member-self", "organizationId": "demo-org", "connectionId": "demo-source", "asOf": "2025-12-24T12:00:00Z", "timeZone": "Asia/Tokyo", "weekStartsOn": "monday"},
     "status": "available",
-    "devices": [{"number": 1, "latestCapture": "2025-12-24T11:00:07Z", "lagSeconds": 3593}],
+    "devices": [{"number": 1, "name": "自宅のPC", "platform": "windows", "registeredAt": "2025-12-01T00:00:00Z", "latestCapture": "2025-12-24T11:00:07Z", "lagSeconds": 3593}],
     "periods": {
       "today": {
         "startDate": "2025-12-24", "endDateExclusive": "2025-12-25", "seconds": 6,

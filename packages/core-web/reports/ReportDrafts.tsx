@@ -9,6 +9,7 @@ import FormField from "@cloudscape-design/components/form-field";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import { Loading } from "../src/states";
 import { useShown } from "../src/useShown";
 import type { ReportJob, ReportMethod } from "@project-management/core-server";
 import { GenerationDetails } from "./GenerationDetails";
@@ -38,11 +39,12 @@ interface HistoryProps {
   edits: ReportEdits; extensionId: string; url: string; stamp: string; version: number; client: string; period: string;
   /** Whether a device has offered to write. Undefined until it is known. */
   devices: boolean | undefined;
+  names: ReadonlyMap<number, string>;
   screen: ReportScreen;
   show(change: Partial<ReportScreen>): void;
 }
 
-function DraftHistory({ edits, extensionId, url, stamp, version, client, period, devices, screen, show }: HistoryProps) {
+function DraftHistory({ edits, extensionId, url, stamp, version, client, period, devices, names, screen, show }: HistoryProps) {
   const { opened, wanted } = screen;
   const setOpened = useCallback((opened: string | null) => show({ opened }), [show]);
   const [jobs, setJobs] = useState<ReportJob[] | null>(null);
@@ -192,10 +194,11 @@ function DraftHistory({ edits, extensionId, url, stamp, version, client, period,
       <Button iconName="refresh" disabled={busy} onClick={() => setRevision(r => r + 1)}>下書きの履歴を更新</Button>
     </SpaceBetween>
     {pending && jobs?.some(job => job.id === pending) && <p role="status">前回の依頼は受付済みです。同じ依頼を再試行しても版は増えません。</p>}
+    {(devices === undefined || (busy && !jobs)) && <Loading>下書きの履歴を読み込み中</Loading>}
     {message && <Alert type="error">{message}</Alert>}
     {!!jobs?.length && <ul className="report-jobs" ref={list}>{jobs.slice(0, shown).map(job => <li key={job.id}>
       <div className="report-job">
-        <StatusIndicator type={jobLabel(job).type}>{jobLabel(job).text}</StatusIndicator>
+        <StatusIndicator type={jobLabel(job, names).type}>{jobLabel(job, names).text}</StatusIndicator>
         {job.original && <>
           <Box color="text-body-secondary">版 {job.original.version}（採用 {job.original.included} 件、除外 {job.original.excluded} 件）</Box>
           <Button ariaExpanded={opened === job.id} disabled={busy}
@@ -258,7 +261,7 @@ export function ReportDrafts({ edits, clientId, clientName, extensionId, months,
           onChange={({ detail }) => select({ date: detail.value })} />
       </FormField>}
     </SpaceBetween>
-    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} devices={devices} screen={screen} show={show} />
+    {period.slice(0, 7) === month && (!daily || /^\d{4}-\d{2}-\d{2}$/.test(period)) ? <DraftHistory edits={edits} extensionId={extensionId} key={url} url={url} stamp={stamp} version={version} client={clientName} period={period} devices={devices} names={settings.names} screen={screen} show={show} />
       : <p role="status">対象月の日付を選んでください。</p>}
     <ReportAutomation state={settings} clientName={clientName} />
   </SpaceBetween>;

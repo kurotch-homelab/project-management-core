@@ -1,6 +1,8 @@
 import "./servers.test.mjs";
 import "./queue.test.mjs";
 import "./review-http.test.mjs";
+import "./parts-http.test.mjs";
+import "./fields-http.test.mjs";
 import "./default-source.test.mjs";
 import "./generation.test.mjs";
 import "./standing.test.mjs";

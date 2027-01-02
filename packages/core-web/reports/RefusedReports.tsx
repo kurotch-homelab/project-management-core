@@ -6,16 +6,19 @@ import Header from "@cloudscape-design/components/header";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
 import { useId } from "react";
+import { isWhole, readable } from "./parts";
+import { ReportText } from "./ReportText";
 import type { RefusedReport, ReportEdits } from "./useReportEdits";
 
 function Refused({ report, forget }: { report: RefusedReport; forget(): void }) {
   const id = useId();
+  const label = `${report.client}　${report.period}　原本 ${report.originalVersion}`;
   return <SpaceBetween size="s">
-    <FormField label={`${report.client}　${report.period}　原本 ${report.originalVersion}`} controlId={id}>
-      <Textarea controlId={id} value={report.body} rows={7} readOnly />
-    </FormField>
+    {isWhole(report.parts) ? <FormField label={label} controlId={id}>
+      <Textarea controlId={id} value={report.parts[0].text} rows={7} readOnly />
+    </FormField> : <><h3>{label}</h3><ReportText parts={report.parts} label={label} /></>}
     <SpaceBetween direction="horizontal" size="xs">
-      <CopyToClipboard variant="button" textToCopy={report.body} copyButtonText="文をコピー" copySuccessText="コピーしました" copyErrorText="コピーできません。文を選んでコピーしてください" />
+      <CopyToClipboard variant="button" textToCopy={readable(report.parts)} copyButtonText="文をコピー" copySuccessText="コピーしました" copyErrorText="コピーできません。文を選んでコピーしてください" />
       <Button onClick={forget}>この文を破棄</Button>
     </SpaceBetween>
   </SpaceBetween>;

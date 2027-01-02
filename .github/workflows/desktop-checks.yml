@@ -68,7 +68,11 @@ jobs:
           dotnet run --project "$project" -c Release -r "$RID" --no-build -- --native-file-identity "$RID"
 
       - name: Check desktop material selection and redaction
-        run: node apps/agent/Desktop/tests/material-properties.mjs dotnet "apps/agent/Desktop/tests/bin/Release/net10.0/$RID/DesktopChecks.dll"
+        run: |
+          checks="apps/agent/Desktop/tests/bin/Release/net10.0/$RID/DesktopChecks.dll"
+          node apps/agent/Desktop/tests/material-properties.mjs dotnet "$checks"
+          node apps/agent/Desktop/tests/redaction-quote-positions.mjs dotnet "$checks"
+          node apps/agent/Desktop/tests/compare-redaction.mjs --check dotnet "$checks" --redact-fixtures
 
       - name: Publish and check local outputs
         run: |

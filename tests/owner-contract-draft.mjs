@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { foreground, holdResponse } from "./foreground.mjs";
+import { answered, foreground, holdResponse } from "./foreground.mjs";
 
 const path = "/v1/monthly-contracts";
 const month = "2025-12";
@@ -42,11 +42,7 @@ export async function checkOwnerDraft({ page, peer, pool, origin, clientId, view
   const offline = () => pool.query("ALTER TABLE monthly_contracts RENAME TO offline_contracts");
   const online = () => pool.query("ALTER TABLE offline_contracts RENAME TO monthly_contracts");
   async function monthlyResponse(action, expected) {
-    const [response] = await Promise.all([
-      page.waitForResponse(r => r.url() === origin + readPath && r.request().method() === "GET"), action(),
-    ]);
-    assert.equal(response.status(), expected);
-    await response.finished();
+    assert.equal(await answered(page, origin + readPath, action), expected);
   }
   async function returnFromPeer() {
     await page.bringToFront();

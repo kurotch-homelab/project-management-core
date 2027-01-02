@@ -314,6 +314,20 @@ assert.equal(review.revisions.at(-1).body, save.body);
 for (const invalid of [{ ...approve, body: save.body }, { ...save, revision: 0 }, { ...save, body: "  " }]) {
   assert.equal(ajv.validate("report-change.schema.json", invalid), false);
 }
+const saveTexts = example("reports", "save-texts", "report-change");
+const reviewParts = example("reports", "review-parts", "report-review");
+const reviewFields = example("reports", "review-fields", "report-review");
+for (const { body, parts } of [...reviewParts.revisions, ...reviewFields.revisions]) assert.equal(parts.map(part => part.saved ?? part.text).join(""), body);
+const [before, after] = reviewParts.revisions.map(({ parts }) => parts);
+assert.deepEqual(after.filter(part => part.kind === "text").map(part => part.text), saveTexts.texts);
+assert.deepEqual(after.filter(part => part.kind === "fixed"), before.filter(part => part.kind === "fixed"));
+assert.equal(ajv.validate("report-change.schema.json", { ...saveTexts, body: save.body }), false);
+assert.equal(ajv.validate("report-review.schema.json", { ...reviewParts, revisions: [{ ...reviewParts.revisions[0], parts: null }] }), true);
+const withPart = part => ajv.validate("report-review.schema.json", { ...reviewParts, revisions: [{ ...reviewParts.revisions[0], parts: [part] }] });
+const field = { kind: "text", text: "", label: "欄" };
+assert.equal(withPart({ ...field, rule: "書き方", error: "理由", input: { type: "date", max: "2025-12-31" }, collapsed: true }), true);
+for (const invalid of [{ ...field, section: true }, { ...field, kind: "fixed", rule: "書き方" }, { ...field, input: { type: "time" } }, { ...field, input: { type: "date", min: "12月" } },
+  { ...field, input: { type: "choice", options: [] } }]) assert.equal(withPart(invalid), false);
 const reconciliation = example("registration", "reconciliation", "registration-review");
 assert.equal(ajv.validate("registration-review.schema.json", { ...reconciliation, options: read("examples/registration/review.json").options }), false);
 const samples = [
@@ -322,7 +336,7 @@ const samples = [
   ["RegistrationReview", reconciliation],
   ["RegistrationConfirmation", example("registration", "confirmation", "registration-confirmation")],
   ["RegistrationReceipt", example("registration", "receipt", "registration-receipt")],
-  ["ReportChange", save], ["ReportChange", saveTime], ["ReportChange", approve], ["ReportReview", review],
+  ["ReportChange", save], ["ReportChange", saveTime], ["ReportChange", approve], ["ReportReview", review], ["ReportChange", saveTexts], ["ReportReview", reviewParts], ["ReportReview", reviewFields],
   ["TimeSummary", combined],
   ...reports.map(report => ["CandidateReport", report]),
   ["ReportRequest", example("reports", "request", "report-request")],

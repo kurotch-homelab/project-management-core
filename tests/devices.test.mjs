@@ -81,7 +81,7 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
     assert.deepEqual(await device.status("0.9.0", 1234), { status: 200, body: { protocolVersion: 2, receivedThrough: 0 } });
     await page.reload();
     const card = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /を再接続$/ }) });
-    for (const text of ["自宅のPC", "通信中", "1,234件", "0.9.0", "Windows（端末 1）"]) await card.getByText(text, { exact: true }).waitFor();
+    for (const text of ["自宅のPC", "通信中", "1,234件", "0.9.0", "Windows"]) await card.getByText(text, { exact: true }).waitFor();
     assert.ok(await narrowEnough(page));
 
     await card.getByRole("button", { name: "自宅のPCの名前を変更" }).press("Enter");
@@ -124,7 +124,7 @@ for (const [width, scheme] of [[375, "dark"], [1280, "light"]]) {
     assert.equal((await again.status("0.9.0", 0)).status, 401);
     await page.getByText("端末はまだありません。").waitFor();
     await page.getByRole("button", { name: "取り消した端末（1）" }).press("Enter");
-    await page.getByText(/^机のPC（端末 1）.*に取り消し$/).waitFor();
+    await page.getByText(/^机のPC　.*に取り消し$/).waitFor();
     assert.ok(await narrowEnough(page));
   });
 

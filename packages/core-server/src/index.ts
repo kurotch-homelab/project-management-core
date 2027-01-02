@@ -40,6 +40,7 @@ export type { Device } from "../sync/devices.ts";
 export type { Workspace } from "../sync/workspaces.ts";
 export type { ExtensionDirectory } from "../extensions/routes.ts";
 export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
+export type { ReportField, ReportFixedPart, ReportInputType, ReportPart, ReportTextChange, ReportTextPart, SplitReport, WriteReportText } from "../reports/parts.ts";
 export type { ReportChange, ReportReview } from "../reports/review.ts";
 export type { ReportGeneration, ReportJob, ReportMethod, ReportProvider } from "../reports/postgres.ts";
 export type { ReportSources } from "../reports/plan.ts";

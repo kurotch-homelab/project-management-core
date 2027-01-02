@@ -2,6 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { isContractMonth } from "../contracts/index.ts";
 import type { ExtensionScope } from "../extensions/registry.ts";
 import type { BuildReportPrompt, ReportProject } from "./prompts.ts";
+import type { SplitReport, WriteReportText } from "./parts.ts";
 import type { FinishReport } from "./sections.ts";
 import { ExtensionFailure } from "./queue.ts";
 import { validDate } from "../projects/history.ts";
@@ -39,6 +40,10 @@ export interface ReportConfiguration {
   prompt?: BuildReportPrompt;
   /** Builds the saved text from what a device wrote per project. Reports made by `generate` do not pass through it. */
   finish?: FinishReport;
+  /** Tells what the program put into a saved text from what the owner may write. Without it the whole text is the owner's. */
+  split?: SplitReport;
+  /** The other direction, for what the owner writes. Without it a text that looks like a part of the program is refused. */
+  write?: WriteReportText;
 }
 
 export function reportMonths(reports: ReportConfiguration, scope: ExtensionScope, clientId: string) {

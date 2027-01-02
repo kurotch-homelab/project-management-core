@@ -62,7 +62,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   await button("下書きを作成").press("Enter");
   await page.getByText("端末を待っています").waitFor();
   const run = await pc.claim();
-  await page.getByText(`端末 ${pc.number} で文章を作成中（Claude）`).waitFor();
+  await page.getByText("机のPC で文章を作成中（Claude）").waitFor();
   await page.getByText("素材 3 件").waitFor();
   await page.getByText("1 件（案件の割り当てがない）", { exact: false }).waitFor();
   await shot("report-generating");
@@ -70,7 +70,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   // The finished draft opens by itself, as plain text in the editor.
   const body = page.getByLabel("報告書本文（1 版）");
   await body.waitFor();
-  assert.ok((await body.inputValue()).includes("<b>画面</b>での確認"));
+  assert.ok((await body.inputValue()).includes("＜b>画面＜/b>での確認"));
   await page.getByText("Claude で作成").waitFor();
   await button("元の素材を見る").press("Enter");
   const evidence = page.getByRole("region", { name: "元の素材" });
@@ -124,7 +124,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
 
   // Settings and materials, with the keyboard alone.
   await button("自動作成と文章を作る端末").press("Enter");
-  await page.getByText(`端末 ${pc.number}　机のPC`, { exact: false }).waitFor();
+  await page.getByText(/^机のPC　Claude/).waitFor();
   const automatic = page.getByRole("switch", { name: /自動で作成/ });
   assert.equal(await automatic.isChecked(), true);
   await automatic.press("Space");

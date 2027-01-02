@@ -61,7 +61,10 @@ public sealed class ReportGeneration(DeviceProfile profile, IReadOnlyList<IRepor
         var pulse = Heartbeats(); object result;
         try
         {
-            var text = await writer.Write(prompt, max, limit.Token);
+            var raw = (await writer.Write(prompt, max, limit.Token)).Trim();
+            var text = raw.StartsWith("<REPORT>", StringComparison.Ordinal) && raw.EndsWith("</REPORT>", StringComparison.Ordinal)
+                ? "<REPORT>" + ReportRedactor.Inline(raw[8..^9], "（パス）") + "</REPORT>"
+                : ReportRedactor.Inline(raw, "（パス）");
             if (string.IsNullOrWhiteSpace(text) || text.Length > max) throw new InvalidDataException();
             result = new { protocolVersion = 2, deviceId, lease, text };
         }
