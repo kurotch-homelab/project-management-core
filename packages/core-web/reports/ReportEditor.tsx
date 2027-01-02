@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReportEdits } from "./useReportEdits";
 import Alert from "@cloudscape-design/components/alert";
 import Box from "@cloudscape-design/components/box";
 import Modal from "@cloudscape-design/components/modal";
 import Button from "@cloudscape-design/components/button";
-import FormField from "@cloudscape-design/components/form-field";
 import SpaceBetween from "@cloudscape-design/components/space-between";
-import Textarea from "@cloudscape-design/components/textarea";
-import type { DraftStanding, ReportChange, ReportReview } from "@project-management/core-server";
+import type { DraftStanding, ReportChange, ReportReview, ReportTextChange } from "@project-management/core-server";
+import { bodyOf, isUnclear, isWhole, partsOf, sameFrame, textsOf } from "./parts";
+import { ReportText } from "./ReportText";
 
 interface Props {
   edits: ReportEdits;
@@ -29,15 +29,16 @@ function concerns(standing: DraftStanding | "unread" | null, moved: boolean) {
 }
 
 export function ReportEditor({ url, stamp, version, client, period, originalVersion, invalidate, edits, extensionId, jobId }: Props) {
-  const controlId = useId();
+  const section = useRef<HTMLElement>(null);
   const [review, setReview] = useState<ReportReview | null>(null);
   const [standing, setStanding] = useState<DraftStanding | "unread" | null>(null);
   const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState<{ index: number; text: string } | null>(null);
   const [busy, setBusy] = useState(true);
   const [asked, setAsked] = useState(false);
   const active = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => active.current?.abort(), []);
-  const request = useCallback(async (path: string, signal: AbortSignal, change?: ReportChange) => {
+  const request = useCallback(async (path: string, signal: AbortSignal, change?: ReportChange | ReportTextChange) => {
     const response = await fetch(path, {
       method: change ? "POST" : "GET", cache: "no-store", mode: "same-origin", redirect: "error", signal,
       headers: { "Extension-View-Scope": stamp, "Extension-Setting-Version": String(version),
@@ -82,10 +83,11 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
       const draft = edits.get(extensionId);
       const sameOriginal = draft && draft.stamp === stamp && draft.version === version && draft.period === period &&
         draft.jobId === jobId && draft.originalVersion === originalVersion;
-      if (sameOriginal && data.current && draft.revision === latest.revision && draft.approvedAt === latest.approvedAt) {
+      if (sameOriginal && data.current && draft.revision === latest.revision && draft.approvedAt === latest.approvedAt &&
+        !isUnclear(latest) && sameFrame(draft.parts, partsOf(latest))) {
         setMessage("未保存の修正を復元しました。内容を確認して保存してください。");
       } else {
-        const saved = sameOriginal && latest.revision === draft.revision + 1 && latest.body === draft.body;
+        const saved = sameOriginal && latest.revision === draft.revision + 1 && latest.body === bodyOf(draft.parts);
         if (saved) edits.delete(extensionId); else edits.refuse(extensionId);
         if (sameOriginal) {
           setMessage(saved ? `修正は本文 ${latest.revision} 版に保存されています。`
@@ -103,14 +105,17 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
   const latest = review?.revisions.at(-1);
   // The page keeps the only copy of an unsaved text, so giving it up there also changes what is shown here.
   const draft = edits.get(extensionId);
-  const body = draft?.jobId === jobId ? draft.body : latest?.body ?? "";
+  const parts = draft?.jobId === jobId ? draft.parts : latest ? partsOf(latest) : [];
+  const body = bodyOf(parts);
   const dirty = !!latest && latest.body !== body;
   const warnings = review?.current ? concerns(standing, !!review.moved) : [];
-  function edit(value: string) {
+  function edit(index: number, text: string) {
     if (!latest || busy) return;
     setMessage("");
-    if (value === latest.body) edits.delete(extensionId);
-    else edits.set(extensionId, { stamp, version, client, period, jobId, originalVersion, revision: latest.revision, approvedAt: latest.approvedAt, body: value });
+    setProblem(null);
+    const changed = parts.with(index, { ...parts[index], text });
+    if (bodyOf(changed) === latest.body) edits.delete(extensionId);
+    else edits.set(extensionId, { stamp, version, client, period, jobId, originalVersion, revision: latest.revision, approvedAt: latest.approvedAt, parts: changed });
   }
 
   async function act(action: "save" | "approve" | "export", moved = false) {
@@ -119,6 +124,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
     active.current = op;
     setBusy(true);
     setMessage("");
+    setProblem(null);
     try {
       const { revision } = latest;
       let response;
@@ -138,12 +144,21 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
           return;
         }
       } else {
-        const change: ReportChange = action === "save" ? { action, revision, approved: !!latest.approvedAt, body } : { action, revision, ...(moved && { moved: true as const }) };
+        const change: ReportChange | ReportTextChange = action === "save" ? { action: "saveTexts", revision, approved: !!latest.approvedAt, texts: textsOf(parts) } : { action, revision, ...(moved && { moved: true as const }) };
         response = await request(url, op.signal, change);
         if (response.ok && !op.signal.aborted) {
           active.current = null;
           setReview(null);
           await load();
+          return;
+        }
+        if (response.status === 422) {
+          const { text }: { text: number | null } = await response.json();
+          if (op.signal.aborted) return;
+          const index = text === null ? -1 : parts.findIndex((part, at) => part.kind === "text" && textsOf(parts.slice(0, at)).length === text);
+          const reason = "プログラムが付ける印や見出しと同じ形の行があり、保存していません。その行を書き換えてから、もう一度保存してください。書いた文は残っています。";
+          if (index < 0) setMessage(reason); else setProblem({ index, text: reason });
+          section.current?.querySelector<HTMLElement>(`[data-part="${index}"] textarea`)?.focus();
           return;
         }
       }
@@ -158,7 +173,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
     }
   }
 
-  return <section aria-label="報告書の確認"><SpaceBetween size="s">
+  return <section aria-label="報告書の確認" ref={section}><SpaceBetween size="s">
     <h3 style={{ overflowWrap: "anywhere" }}>{client}　{period}　原本 {originalVersion}</h3>
     {message && <p role="status">{message}</p>}
     {!review && <Button disabled={busy} onClick={() => void load()}>本文と履歴を再取得</Button>}
@@ -176,10 +191,11 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
           <ul>{warnings.map(text => <li key={text}>{text}</li>)}</ul>
           {standing !== "unread" && !!standing?.deleted && !latest.approvedAt && period.length === 10 && <p>この日報は、承認するまで月報の材料に使いません。</p>}
         </Alert></div>}
-        <FormField label={`報告書本文（${latest.revision} 版）`} controlId={controlId}>
-          <Textarea controlId={controlId} value={body} rows={7} readOnly={busy}
-            onChange={({ detail }) => edit(detail.value)} />
-        </FormField>
+        {isUnclear(latest) && <div style={{ marginBottom: 12 }}><Alert type="warning" header="この版は修正できません">
+          提出に使う印と本文を見分けられません。新しい版を作成するか、拡張機能の導入元に確認してください。
+        </Alert></div>}
+        <ReportText parts={parts} edit={isUnclear(latest) ? undefined : edit} busy={busy} problem={problem} label={`報告書本文（${latest.revision} 版）`} />
+        {!isWhole(parts) && <p>見出しはプログラムが付けたもので、修正できません。出力するファイルには、画面に出していない提出用の印も入ります。</p>}
         <p role="status">{dirty ? "未保存の変更があります。修正を保存してから承認してください。"
           : `本文 ${latest.revision} 版　${latest.approvedAt ? "承認済み" : "未承認"}`}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -189,13 +205,13 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
         </div>
       </> : <>
         <p>過去の原本です。最新の原本から修正・承認・出力できます。</p>
-        <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{latest.body}</p>
+        <ReportText parts={partsOf(latest)} label={`報告書本文（${latest.revision} 版）`} />
       </>}
       <details><summary>本文と承認の履歴</summary>
         <ol>{review.revisions.map(row => <li key={row.revision}>
           本文 {row.revision} 版（{row.revision === 1 ? "生成時の原本" : "保存済みの修正"}）　
           {row.approvedAt ? <>承認済み　<time dateTime={row.approvedAt}>{new Date(row.approvedAt).toLocaleString("ja-JP")}</time></> : "未承認"}
-          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{row.body}</p>
+          <ReportText parts={partsOf(row)} label={`本文 ${row.revision} 版`} />
         </li>)}</ol>
       </details>
     </>}

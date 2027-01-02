@@ -312,6 +312,14 @@ assert.equal(review.revisions.at(-1).body, save.body);
 for (const invalid of [{ ...approve, body: save.body }, { ...save, revision: 0 }, { ...save, body: "  " }]) {
   assert.equal(ajv.validate("report-change.schema.json", invalid), false);
 }
+const saveTexts = example("reports", "save-texts", "report-change");
+const reviewParts = example("reports", "review-parts", "report-review");
+for (const { body, parts } of reviewParts.revisions) assert.equal(parts.map(part => part.text).join(""), body);
+const [before, after] = reviewParts.revisions.map(({ parts }) => parts);
+assert.deepEqual(after.filter(part => part.kind === "text").map(part => part.text), saveTexts.texts);
+assert.deepEqual(after.filter(part => part.kind === "fixed"), before.filter(part => part.kind === "fixed"));
+assert.equal(ajv.validate("report-change.schema.json", { ...saveTexts, body: save.body }), false);
+assert.equal(ajv.validate("report-review.schema.json", { ...reviewParts, revisions: [{ ...reviewParts.revisions[0], parts: null }] }), true);
 const reconciliation = example("registration", "reconciliation", "registration-review");
 assert.equal(ajv.validate("registration-review.schema.json", { ...reconciliation, options: read("examples/registration/review.json").options }), false);
 const samples = [
@@ -320,7 +328,7 @@ const samples = [
   ["RegistrationReview", reconciliation],
   ["RegistrationConfirmation", example("registration", "confirmation", "registration-confirmation")],
   ["RegistrationReceipt", example("registration", "receipt", "registration-receipt")],
-  ["ReportChange", save], ["ReportChange", approve], ["ReportReview", review],
+  ["ReportChange", save], ["ReportChange", approve], ["ReportReview", review], ["ReportChange", saveTexts], ["ReportReview", reviewParts],
   ["TimeSummary", combined],
   ...reports.map(report => ["CandidateReport", report]),
   ["ReportRequest", example("reports", "request", "report-request")],

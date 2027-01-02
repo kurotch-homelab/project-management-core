@@ -70,7 +70,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   // The finished draft opens by itself, as plain text in the editor.
   const body = page.getByLabel("報告書本文（1 版）");
   await body.waitFor();
-  assert.ok((await body.inputValue()).includes("<b>画面</b>での確認"));
+  assert.ok((await body.inputValue()).includes("＜b>画面＜/b>での確認"));
   await page.getByText("Claude で作成").waitFor();
   await button("元の素材を見る").press("Enter");
   const evidence = page.getByRole("region", { name: "元の素材" });

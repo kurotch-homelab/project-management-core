@@ -1,0 +1,9 @@
+{
+  "action": "saveTexts",
+  "revision": 1,
+  "approved": false,
+  "texts": [
+    "一覧を直した",
+    "並び順を直した"
+  ]
+}

@@ -88,7 +88,7 @@ for (const [width, scheme, client, period, original] of [
     const reviewUrl = endpoint + "/" + id;
     let saves = 0;
     page.on("request", req => {
-      if (req.url() === reviewUrl && req.method() === "POST" && req.postDataJSON().action === "save") saves++;
+      if (req.url() === reviewUrl && req.method() === "POST" && req.postDataJSON().action === "saveTexts") saves++;
     });
 
     phase = "保存前の切断からの復元";

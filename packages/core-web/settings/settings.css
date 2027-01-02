@@ -19,3 +19,12 @@
 .workspace-list > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem) auto; align-items: center; gap: 8px 20px; padding-block: 12px; }
 .workspace-list > li + li { border-block-start: 1px solid #8c8c94; }
 @media (max-width: 800px) { .workspace-list > li { grid-template-columns: minmax(0, 1fr); } }
+.report-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-nothing { opacity: 0.85; }
+.report-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.report-parts h4 { margin: 12px 0 0; font-size: 1rem; }
+/* The heading right above a field belongs to it. The others begin something new. */
+.report-parts h4:has(+ [data-part]) { margin-block-start: 0; font-size: 0.875rem; }
+.report-parts p { margin: 0; }
+/* A month has many fields. Each is as tall as its text, within limits. */
+.report-parts textarea { field-sizing: content; min-block-size: 3.5rem; max-block-size: 20rem; }

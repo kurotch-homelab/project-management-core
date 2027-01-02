@@ -1,7 +1,9 @@
 import { HTTPException } from "hono/http-exception";
 import type { PoolClient } from "pg";
+import type { ReportPart } from "./parts.ts";
 
-export interface ReportRevision { revision: number; body: string; approvedAt: string | null }
+export interface ReportRevision { revision: number; body: string; approvedAt: string | null;
+  /** For the owner's screen, of an extension that tells the parts apart. Null if it cannot, and then nothing may be edited. */ parts?: ReportPart[] | null }
 export interface ReportReview { originalVersion: number; current: boolean; revisions: ReportRevision[];
   /** Something behind the original belongs to another client by now. Approving it takes the owner's word. */ moved?: true }
 export type ReportChange =
