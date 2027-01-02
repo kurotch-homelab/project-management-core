@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import { Temporal } from "@js-temporal/polyfill";
 import { createApp } from "@project-management/core-server";
 import { getRequestListener } from "@hono/node-server";
+import { hang, reached } from "./databases.mjs";
 import { extensionDatabase } from "./extension-database.mjs";
 import { clientId, organization, ownerFixture, projectId } from "./owner-fixture.ts";
 import { ownerHttp } from "./owner-http.mjs";
@@ -53,14 +53,21 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
   const address = await database(url);
   const stopped = new AbortController();
   t.after(() => stopped.abort());
-  const passes = [];
+  const servers = [];
   const start = (overrides = timing) => {
-    const counts = [];
-    if (overrides.tickMs < 1000) passes.push(counts);
-    return launch({ ...overrides, passed(step, steps) { counts.length ||= steps; counts[step] = (counts[step] ?? 0) + 1; } });
+    const ended = new AbortController(), counts = [];
+    let busy = 0;
+    servers.push({ counts, stop: () => ended.abort(), busy: () => busy, ticks: overrides.tickMs < 1000 });
+    // The limit for the time record service is a matter of its own test. Elsewhere a slow machine must not reach it.
+    return launch({ readLimitMs: hang, ...overrides, signal: AbortSignal.any([stopped.signal, ended.signal]), watch(step, steps) {
+      counts.length ||= steps;
+      busy++;
+      return () => { busy--; counts[step] = (counts[step] ?? 0) + 1; };
+    } });
   };
-  const launch = overrides => serve(createApp({ ...env, ...extra, CONTRACT_DATABASE_URL: address }, undefined, config, undefined, undefined, { ...overrides, signal: stopped.signal }));
-  let app = start();
+  const launch = overrides => serve(createApp({ ...env, ...extra, CONTRACT_DATABASE_URL: address }, undefined, config, undefined, undefined, overrides));
+  const first = start();
+  let app = first;
   web.on("request", getRequestListener(request => app.fetch(request)));
   const { login, request } = ownerHttp(origin);
   await login();
@@ -99,14 +106,7 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
   }
   const job = async (client, period, id) => (await jobs(client, period)).find(row => row.id === id);
   /** Waits for what the server does on its own after a response. */
-  async function until(read, accept) {
-    for (let n = 0; n < 250; n++) {
-      const value = await read();
-      if (accept(value)) return value;
-      await delay(20);
-    }
-    assert.fail("The expected state was not reached");
-  }
+  const until = reached;
   const settled = (client, period, id) => until(() => job(client, period, id), row => row.state !== "pending");
   async function act(client, period, id, path_, value) {
     const { headers, version } = await view(client);
@@ -152,8 +152,15 @@ export async function generationFixture(t, { reports = {}, timing = { tickMs: 3_
     clock: date => setClock(pool, date),
     /** Waits until each server has gone through all of its background work once more from now on. */
     async worked() {
-      const before = passes.map(counts => [...counts]);
-      while (passes.some((counts, server) => !counts.length || Array.from(counts).some((count = 0, step) => count < (before[server]?.[step] ?? 0) + 2))) await delay(5);
+      const before = servers.filter(server => server.ticks).map(({ counts }) => [counts, [...counts]]);
+      await reached(() => before.every(([counts, earlier]) => counts.length && Array.from(counts).every((count = 0, step) => count >= (earlier[step] ?? 0) + 2)));
+    },
+    /** Stops the servers that were started later than the first one, and waits until nothing of them is left. */
+    async alone() {
+      const later = servers.splice(1);
+      for (const server of later) { server.stop(); await reached(() => !server.busy()); }
+      app = first;
+      if (later.length) await login();
     },
     restart(overrides) { app = start(overrides); } };
 }

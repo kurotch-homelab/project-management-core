@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { hang } from "../test/databases.mjs";
 import { createPool } from "../database/index.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { fork } from "node:child_process";
@@ -12,7 +13,7 @@ import { checkDirectoryOutage } from "./directory-outage.mjs";
 import { dispatchCases, checkDispatch } from "./grant-cases.mjs";
 import { exampleExtensions, month, secondClient } from "../test/extension-fixture.mjs";
 
-test("owner HTTP gates settings, each invocation and queued jobs against durable client scope", { timeout: 90_000 }, async t => {
+test("owner HTTP gates settings, each invocation and queued jobs against durable client scope", { timeout: hang }, async t => {
   assert.ok(process.env.PGHOST?.startsWith("/"));
   const fixture = await ownerFixture(t, [organization, otherOrganization]);
   const { origin, env, upstream } = fixture;

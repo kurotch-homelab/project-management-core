@@ -33,7 +33,7 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
   async function open(job: Job) {
     const provider = providers.get(job.extensionId);
     if (!provider) throw new Later("sourceUnavailable");
-    const session = await connect(pool, job.scope, resolve, owner => extensionScopeKey(owner.scope), firstRetryMs);
+    const session = await connect(pool, versions, job.scope, resolve, owner => extensionScopeKey(owner.scope), firstRetryMs);
     /**
      * The time entries as they are now. Called once per transaction, with all locks held, so that every change made here
      * is either seen or has to wait. What changes in the other service meanwhile cannot be seen.

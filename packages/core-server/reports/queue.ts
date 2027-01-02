@@ -55,19 +55,25 @@ export const targetOf = (ticket: Ticket): ReportTarget =>
 /** The ticket is no longer valid. The job belongs to someone else, or has ended. */
 export class Lost extends Error {}
 
-/** The versions of the installed extensions. A job that one of them cannot do waits for another. */
+/** What this server can do: the versions of its installed extensions. A job that one of them cannot do waits for another. */
 export type Versions = ReadonlyMap<string, string>;
+/** Owners whose connection is not the one selected on this server, and when to look again. That says nothing about other servers. */
+interface Elsewhere { attempts: number; until: number }
+const elsewhere = new WeakMap<Versions, Map<string, Elsewhere>>();
+const elsewhereOf = (versions: Versions) => { const known = elsewhere.get(versions) ?? new Map<string, Elsewhere>(); elsewhere.set(versions, known); return known; };
+/** Elapsed time only. What is due is told by the database. */
+const notHere = (versions: Versions) => [...elsewhereOf(versions)].filter(([, { until }]) => performance.now() < until).map(([scope]) => scope);
 export function extensionVersion(reports: ReportConfiguration) {
   const { version, months, read, generate, prompt, finish } = reports;
   return version ?? createHash("sha256").update([months, read, generate, prompt, finish].map(String).join("\n")).digest("hex").slice(0, 16);
 }
 
 const live = (now: string) => `j.worker IS NOT NULL AND j.worker_until > ${now}`;
-/** `$2` holds the versions. */
-const mark = `coalesce($2::jsonb->>j.extension_id,'')||CASE WHEN j.state='planned' THEN '#'||coalesce((SELECT e.version::text FROM public.client_extensions e
+/** `$2` holds what this server can do. */
+const mark = `coalesce($2::jsonb->'versions'->>j.extension_id,'')||CASE WHEN j.state='planned' THEN '#'||coalesce((SELECT e.version::text FROM public.client_extensions e
   WHERE (e.scope,e.client_id,e.extension_id)=(j.scope,j.client_id,j.extension_id)),'') ELSE '' END`;
 export const haltedNow = `(${mark}) = ANY(j.halted)`;
-export const markValue = (versions: Versions) => JSON.stringify(Object.fromEntries(versions));
+export const markValue = (versions: Versions) => JSON.stringify({ versions: Object.fromEntries(versions), elsewhere: notHere(versions) });
 const samePlace = (a: string, b: string) => key.map(column => `${a}.${column}=${b}.${column}`).join(" AND ");
 
 /**
@@ -80,7 +86,7 @@ export async function takeNext(pool: Pool, versions: Versions, condition: string
   const { rows } = await pool.query<Ticket>(`WITH at AS MATERIALIZED (SELECT ${clock} AS now), turn AS MATERIALIZED (
       SELECT ${key.map(column => "j." + column).join(",")},${mark} AS mark FROM public.report_jobs j, at
       WHERE j.state IN ('planned','pending') AND $2::jsonb IS NOT NULL ${free ? `AND NOT (${live("at.now")})` : ""} AND (${condition})
-      ${ready ? `AND j.next_attempt_at <= at.now AND $2::jsonb ? j.extension_id AND NOT ${haltedNow}
+      ${ready ? `AND j.next_attempt_at <= at.now AND $2::jsonb->'versions' ? j.extension_id AND NOT $2::jsonb->'elsewhere' ? j.scope AND NOT ${haltedNow}
         AND NOT EXISTS (SELECT 1 FROM public.report_outages o WHERE o.scope=j.scope AND (o.next_attempt_at > at.now OR o.worker_until > at.now))` : ""}
       ORDER BY j.next_attempt_at,j.created_at,length(j.period) DESC,j.period,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
     UPDATE public.report_jobs j SET worker=$1,worker_until=at.now+${serverLease} FROM turn, at WHERE ${samePlace("j", "turn")}
@@ -274,7 +280,7 @@ export class Later extends Error {
   readonly reason: string | null;
   constructor(reason: string | null) { super(reason ?? undefined); this.reason = reason; }
 }
-/** The connection is known to be away. The job has not been tried. */
+/** The connection is known to be away, or is not the one of this server. The job has not been tried. */
 export class Away extends Later {}
 
 /** Code of an extension failed. Waiting only helps if it was reading something that can recover. */
@@ -299,7 +305,7 @@ export const refused = (error: unknown) => error instanceof HTTPException && [40
 export function afterError(error: unknown, passed: ReadonlySet<Cause>, firstMs: number): Next {
   const fault = (cause: Cause, reason: string, lasting = false): Next => ({ to: "fault", cause, reason, lasting, passed: [...passed], firstMs });
   if (refused(error)) return { to: "denied", reason: null };
-  if (error instanceof Away) return { to: "return" };
+  if (error instanceof Away || (error instanceof Later && error.reason === "connectionChanged")) return { to: "return" };
   if (error instanceof Later) return error.reason === null || error.reason === "changed" ? { to: "again", reason: error.reason } : fault("source", error.reason);
   if (error instanceof ExtensionFailure) return fault(error.reason === "extensionReadFailed" ? "extensionRead" : "extension", error.reason, error.lasting);
   // The rest is the database, a connection or this server. It says nothing about the job.
@@ -315,9 +321,10 @@ export function release(pool: Pool, ticket: Ticket, error: unknown, passed: Read
 
 /**
  * Resolves the session for work in the background. The connection and its catalog are the same for all jobs of an owner,
- * so a failure is kept once for all of them, and one server at a time finds out whether it is over.
+ * so a failure of the service is kept once for all of them, and one server at a time finds out whether it is over. If this
+ * server has another connection selected, or none, it only leaves the jobs to the others.
  */
-export async function connect<S>(pool: Pool, scope: string, resolve: () => Promise<S>, scopeOf: (session: S) => string, firstMs: number): Promise<S> {
+export async function connect<S>(pool: Pool, versions: Versions, scope: string, resolve: () => Promise<S>, scopeOf: (session: S) => string, firstMs: number): Promise<S> {
   const pass = randomUUID();
   const { rows: [known] } = await pool.query<{ reason: string; mine: boolean }>(`WITH at AS MATERIALIZED (SELECT ${clock} AS now), probe AS (
       UPDATE public.report_outages o SET worker=$2,worker_until=at.now+${serverLease} FROM at
@@ -332,7 +339,13 @@ export async function connect<S>(pool: Pool, scope: string, resolve: () => Promi
     session = await resolve();
     if (scopeOf(session) !== scope) throw new Later("connectionChanged");
   } catch (error) {
-    const reason = error instanceof Later && error.reason ? error.reason : refused(error) ? "connectionChanged" : "sourceUnavailable";
+    if (error instanceof Later || error instanceof HTTPException) {
+      const here = elsewhereOf(versions), attempts = here.get(scope)?.attempts ?? 0;
+      here.set(scope, { attempts: attempts + 1, until: performance.now() + Math.min(300_000, firstMs * 2 ** attempts) });
+      if (known) await giveBack(() => pool.query("UPDATE public.report_outages SET worker=NULL,worker_until=NULL WHERE worker=$1", [pass]));
+      throw new Away("connectionChanged");
+    }
+    const reason = "sourceUnavailable";
     if (known) await giveBack(() => pool.query(`UPDATE public.report_outages SET reason=$3,worker=NULL,worker_until=NULL,attempts=attempts+1,
       next_attempt_at=${clock}+least(interval '1 hour',$4*power(2,least(attempts,16))*interval '1 millisecond') WHERE scope=$1 AND worker=$2`, [scope, pass, reason, Math.round(firstMs)]));
     else await pool.query(`INSERT INTO public.report_outages (scope,reason,attempts,next_attempt_at) VALUES ($1,$2,1,${clock}+$3*interval '1 millisecond')
@@ -340,8 +353,12 @@ export async function connect<S>(pool: Pool, scope: string, resolve: () => Promi
     throw new Away(reason);
   }
   if (known) await giveBack(() => pool.query("DELETE FROM public.report_outages WHERE scope=$1 AND worker=$2", [scope, pass]));
+  elsewhereOf(versions).delete(scope);
   return session;
 }
 
-/** The owner has just used the connection. */
-export const connected = (pool: Pool, scope: string) => pool.query("DELETE FROM public.report_outages WHERE scope=$1", [scope]);
+/** The owner has just used the connection here. */
+export function connected(pool: Pool, versions: Versions, scope: string) {
+  elsewhereOf(versions).delete(scope);
+  return pool.query("DELETE FROM public.report_outages WHERE scope=$1", [scope]);
+}

@@ -3,6 +3,23 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { createPool } from "../database/index.ts";
 
+/**
+ * Ends a run that hangs, for whole tests and for single waits. It is far beyond anything that happens, also on a slow or
+ * busy machine, so no result depends on it. What a test expects to happen in time is waited for with `reached`.
+ */
+export const hang = 15 * 60_000;
+
+/** Asks until the answer is accepted. */
+export async function reached(read, accept = Boolean) {
+  const started = performance.now();
+  for (;;) {
+    const value = await read();
+    if (accept(value)) return value;
+    assert.ok(performance.now() - started < hang, "The expected state was not reached: " + JSON.stringify(value));
+    await delay(10);
+  }
+}
+
 export async function disposableDatabase(t, migrations) {
   assert.ok(process.env.PGHOST?.startsWith("/"));
   const url = new URL("postgresql://summary_demo@localhost/summary_demo");
@@ -32,12 +49,8 @@ export const blocked = async pool => (await pool.query("SELECT 1 FROM pg_stat_ac
  */
 export async function earlierEnded(pool) {
   const { rows: [{ now }] } = await pool.query("SELECT clock_timestamp()::text AS now");
-  for (;;) {
-    const { rowCount } = await pool.query(`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend'
-      AND pid<>pg_backend_pid() AND xact_start < $1`, [now]);
-    if (!rowCount) return;
-    await delay(10);
-  }
+  await reached(async () => (await pool.query(`SELECT pid,query FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend'
+    AND pid<>pg_backend_pid() AND xact_start < $1`, [now])).rows, rows => !rows.length);
 }
 
 export function mailDatabase(t) {

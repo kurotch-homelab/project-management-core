@@ -179,7 +179,7 @@ export function reportStore(pool: Pool, versions: Versions, firstRetryMs = retry
     take: (target: ReportTarget, id: string) => takeNext(pool, versions,
       "j.state='pending' AND j.method='bullets' AND (j.scope,j.client_id,j.extension_id,j.period,j.id)=($3,$4,$5,$6,$7)", [...params(target), id], { ready: false }),
     takeNext: () => takeNext(pool, versions, "j.state='pending' AND j.method='bullets'", []),
-    connected: (scope: string) => connected(pool, scope),
+    connected: (scope: string) => connected(pool, versions, scope),
 
     /**
      * Works on bullets that were taken for this server. Another one can take them over when the ticket ends, so a stopped

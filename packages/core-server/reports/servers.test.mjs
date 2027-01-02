@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { hang } from "../test/databases.mjs";
 import { createPool, transaction } from "../database/index.ts";
 import { extensionScopeKey } from "../extensions/registry.ts";
 import { at, clientA, clientB, extensionId, generationFixture, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
@@ -29,7 +30,7 @@ function random(seed) {
   };
 }
 
-test(`nothing goes wrong with two servers in ${trials} random orders`, { timeout: 900_000 }, async t => {
+test(`nothing goes wrong with two servers in ${trials} random orders`, { timeout: hang }, async t => {
   const seen = { completed: 0, automatic: 0, halted: 0, outages: 0, refused: 0, expired: 0 };
   let following = 0;
   // Each fixture brings a certificate of its own, and the process trusts the last one.
@@ -80,7 +81,7 @@ test(`nothing goes wrong with two servers in ${trials} random orders`, { timeout
       const source = { async prepare() { if (!world.time) throw new Error("架空の停止"); return []; }, async read() { if (!world.time) throw new Error("架空の停止"); return { rows: [], work: [] }; } };
       const providers = new Map([[extensionId, { reports, source }]]);
       const build = pool => { const versions = new Map([[extensionId, String(world.version)]]), store = reportStore(pool, versions);
-        return { pool, versions, generation: reportGeneration(pool, providers, versions, resolve), store, ...reportRoutes(providers, store, resolve, () => { throw new Error(); }, pool) }; };
+        return { pool, versions, generation: reportGeneration(pool, providers, versions, resolve), store, ...reportRoutes(providers, store, resolve, () => { throw new Error(); }, pool, versions) }; };
       let servers = pools.map(build);
       const due = server => startDueReports(server.pool, providers, server.versions, resolve, { limit });
       const runs = [], stopped = new Set();

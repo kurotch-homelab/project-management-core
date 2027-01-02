@@ -60,7 +60,7 @@ export async function startDueReports(pool: Pool, providers: ReadonlyMap<string,
     try {
       let session = sessions.get(ticket.scope);
       if (!session) {
-        session = await connect(pool, ticket.scope, resolve, owner => extensionScopeKey(owner.scope), firstRetryMs);
+        session = await connect(pool, versions, ticket.scope, resolve, owner => extensionScopeKey(owner.scope), firstRetryMs);
         sessions.set(ticket.scope, session);
       }
       if (!await start(ticket, session, passed)) await settle(pool, ticket, { to: "wait", ms: waitMs });

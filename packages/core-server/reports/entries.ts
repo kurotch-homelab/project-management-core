@@ -41,6 +41,8 @@ export const readLimitMs = 5000;
 
 /** Where the time entries of a connection come from. There is no other way to them, so every draft counts the same time. */
 export interface EntrySource<Session> {
+  /** In place of the usual limit. */
+  limitMs?: number;
   /**
    * Without any lock and limit: when the entries began that reach into the period from long before it. They are rare,
    * and only a look through the whole history finds them.
@@ -68,7 +70,7 @@ export async function readEntries<Session extends { scope: ExtensionScope }>(sou
   reading.catch(() => {});
   try {
     return await Promise.race([reading, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(base ? new ExtensionFailure("extensionReadFailed", false) : new Later("sourceUnavailable")), readLimitMs);
+      timer = setTimeout(() => reject(base ? new ExtensionFailure("extensionReadFailed", false) : new Later("sourceUnavailable")), source.limitMs ?? readLimitMs);
     })]);
   } finally {
     clearTimeout(timer);

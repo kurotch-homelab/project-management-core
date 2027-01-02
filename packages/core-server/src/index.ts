@@ -62,7 +62,9 @@ export function publicApp() {
 
 /** Replaces the pace of reports in tests. The time itself comes from `report_clock` in the database. */
 export interface ReportTiming { tickMs?: number; /** The first wait after a failure. */ retryMs?: number; signal?: AbortSignal;
-  /** Hears of every step of the background work that has come to an end, so that a test can wait for work instead of time. */ passed?(step: number, steps: number): void }
+  /** How long a report may hold its locks for the time record service. */ readLimitMs?: number;
+  /** Hears of every step of the background work, and calls what it returns when the step has ended. A test waits for work, not for time. */
+  watch?(step: number, steps: number): () => void }
 
 /** `solidtime` supplies a renewable bearer token; leave `SOLIDTIME_TOKEN` unset when passing it. */
 export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, extensions?: ExtensionConfiguration,
@@ -203,6 +205,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   /** Most entries that reach into a period began within a week before it. The others are looked for. */
   const usual = (from: Date) => from.getTime() - 7 * 86400_000;
   const timeSource: EntrySource<ReportOwner> = {
+    limitMs: timing.readLimitMs,
     async prepare({ scope, timeZone }, period) {
       const { from } = periodRange(period, timeZone);
       return findLongEntries(await reportConnection(scope), wire(usual(from)), wire(from.getTime()));
@@ -222,9 +225,9 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   };
   const providers = new Map(extensions?.installed.flatMap(({ extension, reports }) => reports ? [[extension.id, { reports, source: timeSource }] as const] : []));
   if (providers.size && pool) {
-    const { tickMs = 30_000, retryMs = tickMs, signal, passed } = timing;
+    const { tickMs = 30_000, retryMs = tickMs, signal, watch } = timing;
     const versions = new Map([...providers].map(([id, { reports }]) => [id, extensionVersion(reports)]));
-    const { app: reportApp, resume } = reportRoutes(providers, reportStore(pool, versions, retryMs), extensionSession, requestScope, pool, retryMs);
+    const { app: reportApp, resume } = reportRoutes(providers, reportStore(pool, versions, retryMs), extensionSession, requestScope, pool, versions, retryMs);
     app.route("/v1/reports", reportApp);
     app.route("/v1", reportSettingsRoutes(pool, versions, extensionSession, requestScope));
     const active = generation = reportGeneration(pool, providers, versions, extensionSession, retryMs);
@@ -240,7 +243,8 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     const timer = setInterval(() => steps.forEach((step, index) => {
       if (busy.has(index)) return;
       busy.add(index);
-      void step().catch(() => {}).finally(() => { busy.delete(index); passed?.(index, steps.length); });
+      const done = watch?.(index, steps.length);
+      void step().catch(() => {}).finally(() => { busy.delete(index); done?.(); });
     }), tickMs).unref();
     signal?.addEventListener("abort", () => clearInterval(timer), { once: true });
   }

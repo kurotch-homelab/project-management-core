@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { createPool, transaction } from "../database/index.ts";
-import { disposableDatabase } from "../test/databases.mjs";
-import { connect, end, expire, Lost, plan, renew, request, seize, settle, takeNext } from "./queue.ts";
+import { disposableDatabase, hang } from "../test/databases.mjs";
+import { connect, connected, end, expire, Lost, plan, renew, request, seize, settle, takeNext } from "./queue.ts";
 
 /*
  * The rules of the queue as a small model, and two servers that run the real statements in random orders. The clock of the
@@ -97,7 +97,7 @@ const rowsOf = async pool => (await pool.query(`SELECT id,state,stage,worker,wor
   .map(row => ({ ...row, until: row.until?.getTime() ?? null, due: row.due.getTime(), started: row.started?.getTime() ?? null, faults: Object.fromEntries(Object.entries(row.faults).sort()) }));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-test(`two servers keep to the model of the queue in ${trials} random orders`, { timeout: 600_000 }, async t => {
+test(`two servers keep to the model of the queue in ${trials} random orders`, { timeout: hang }, async t => {
   const seen = { taken: 0, lost: 0, halted: 0, expired: 0, both: 0, steps: 0 };
   let following = 0;
   async function worker() {
@@ -188,7 +188,7 @@ test(`two servers keep to the model of the queue in ${trials} random orders`, { 
           // The connection fails or works again, as one server finds out for both.
           const works = next() < 0.5, known = model.away;
           let asked = 0;
-          const answer = await connect(pick(servers), "s", async () => { asked++; if (!works) throw new Error("架空の障害"); return "s"; }, value => value, retry).then(() => "ok", () => "away");
+          const answer = await connect(pick(servers), new Map(), "s", async () => { asked++; if (!works) throw new Error("架空の障害"); return "s"; }, value => value, retry).then(() => "ok", () => "away");
           const open = !known || known.due <= model.now;
           assert.deepEqual([asked, answer], [open ? 1 : 0, open && works ? "ok" : "away"]);
           if (open) model.away = works ? null : { attempts: (known?.attempts ?? 0) + 1, due: model.now + Math.min(hour, retry * 2 ** (known?.attempts ?? 0)) };
@@ -245,10 +245,10 @@ test(`two servers keep to the model of the queue in ${trials} random orders`, { 
   if (trials >= 1000) for (const [name, count] of Object.entries(seen)) assert.ok(count > trials / 100, `${name}: ${count}`);
 });
 
-test("one server finds out whether the connection is back, however many ask", { timeout: 30_000 }, async t => {
+test("one server finds out whether the connection is back, however many ask", { timeout: hang }, async t => {
   const { pool, servers } = await database(t);
   let calls = 0;
-  const ask = (works, n) => connect(servers[n % 2], "s", async () => { calls++; await new Promise(resolve => setTimeout(resolve, 20)); if (!works) throw new Error("架空の障害"); return "s"; }, value => value, retry).then(() => true, () => false);
+  const ask = (works, n) => connect(servers[n % 2], new Map(), "s", async () => { calls++; await new Promise(resolve => setTimeout(resolve, 20)); if (!works) throw new Error("架空の障害"); return "s"; }, value => value, retry).then(() => true, () => false);
   assert.equal(await ask(false, 0), false);
   for (const works of [false, true]) {
     calls = 0;
@@ -258,6 +258,15 @@ test("one server finds out whether the connection is back, however many ask", { 
     assert.deepEqual((await Promise.all([0, 1, 2, 3].map(n => ask(works, n)))).filter(Boolean).length, works ? 1 : 0);
     assert.equal(calls, 1);
   }
-  // Another connection is selected. That one waits without being asked about, and the jobs of this one are not taken.
-  assert.equal(await connect(pool, "s", async () => "another", value => value, retry).catch(error => error.reason), "connectionChanged");
+  // Another connection is selected on one server. It leaves the jobs to the other one, until the owner uses them there.
+  const here = new Map([["x", "1"]]), there = new Map([["x", "1"]]);
+  await transaction(pool, db => request(db, { scope: "s", clientId: "a", extensionId: "x", period: "2026-01-05" }, randomUUID(), 1, "ai"));
+  assert.equal(await connect(pool, here, "s", async () => "another", value => value, hour).catch(error => error.reason), "connectionChanged");
+  assert.equal((await pool.query("SELECT 1 FROM report_outages")).rowCount, 0);
+  assert.equal(await takeNext(servers[0], here, "true", []), undefined);
+  const ticket = await takeNext(servers[1], there, "true", []);
+  assert.ok(ticket);
+  await settle(pool, ticket, { to: "return" });
+  await connected(pool, here, "s");
+  assert.ok(await takeNext(servers[0], here, "true", []));
 });

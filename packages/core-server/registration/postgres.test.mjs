@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
+import { blocked, hang, reached } from "../test/databases.mjs";
 import { clientId, organization, otherOrganization, projectId } from "../test/owner-fixture.ts";
 import { scopeKey } from "../sync/scope.ts";
 import { registrationFixture } from "./fixture.mjs";
 
-test("a read-only grant sees scoped totals and cannot submit an owner's reviewed interval", { timeout: 45_000 }, async t => {
+test("a read-only grant sees scoped totals and cannot submit an owner's reviewed interval", { timeout: hang }, async t => {
   const f = await registrationFixture(t);
   f.restart(true);
   await f.login();
@@ -42,7 +43,7 @@ test("a read-only grant sees scoped totals and cannot submit an owner's reviewed
   assert.equal(f.calls.length, 1);
 });
 
-test("owner confirmation rechecks identity, actual entries and membership before reserving an interval", { timeout: 60_000 }, async t => {
+test("owner confirmation rechecks identity, actual entries and membership before reserving an interval", { timeout: hang }, async t => {
   const f = await registrationFixture(t);
   assert.deepEqual(await f.get(f.root), { enabled: false, pending: [] });
   assert.equal((await f.post({ ...f.target(), confirmation: "a".repeat(64) })).status, 403);
@@ -123,7 +124,7 @@ test("organization entries from another account cannot confirm an otherwise exac
   assert.equal((await f.summary()).periods.today.actual.seconds, 2);
 });
 
-test("a newer revision of the same assignment cannot confirm the earlier review", { timeout: 45_000 }, async t => {
+test("a newer revision of the same assignment cannot confirm the earlier review", { timeout: hang }, async t => {
   const f = await registrationFixture(t);
   f.restart(true);
   await f.login();
@@ -143,7 +144,7 @@ test("a newer revision of the same assignment cannot confirm the earlier review"
   assert.equal(f.calls.length, 1);
 });
 
-test("an older reservation or a replacement entry cannot establish the original confirmation", { timeout: 45_000 }, async t => {
+test("an older reservation or a replacement entry cannot establish the original confirmation", { timeout: hang }, async t => {
   const f = await registrationFixture(t);
   f.restart(true);
   await f.login();
@@ -163,7 +164,7 @@ test("an older reservation or a replacement entry cannot establish the original 
   assert.equal(f.calls.length, 1);
 });
 
-test("intervals with a workspace become candidates which register on the assigned project", { timeout: 45_000 }, async t => {
+test("intervals with a workspace become candidates which register on the assigned project", { timeout: hang }, async t => {
   const f = await registrationFixture(t);
   f.restart(true);
   await f.login();
@@ -232,7 +233,7 @@ test("intervals with a workspace become candidates which register on the assigne
   assert.ok(left.intervals.length > 0 && left.intervals.every(row => row.seconds <= 2 && !row.workspaces.length));
 });
 
-test("a confirmation ends when the workspace, its project or the sharing of the candidate changes", { timeout: 45_000 }, async t => {
+test("a confirmation ends when the workspace, its project or the sharing of the candidate changes", { timeout: hang }, async t => {
   const f = await registrationFixture(t);
   f.restart(true);
   await f.login();
@@ -272,12 +273,7 @@ test("a confirmation ends when the workspace, its project or the sharing of the 
     await gate.query("BEGIN");
     await gate.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [scopeKey({ ...f.scope, issuer: f.issuer, subject: "example-owner" })]);
     const waiting = confirm(current);
-    for (let tries = 0; ; tries++) {
-      const { rows } = await f.pool.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted");
-      if (rows.length) break;
-      assert.ok(tries < 200, "The confirmation waits for the lock");
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
+    await reached(() => blocked(f.pool));
     await gate.query(sql, values);
     await gate.query("COMMIT");
     assert.equal((await waiting).status, 409);
@@ -302,7 +298,7 @@ test("a confirmation ends when the workspace, its project or the sharing of the 
   assert.equal(f.calls.length, 0);
 });
 
-test("nothing that makes up a candidate changes between its last check and its reservation", { timeout: 60_000 }, async t => {
+test("nothing that makes up a candidate changes between its last check and its reservation", { timeout: hang }, async t => {
   const f = await registrationFixture(t);
   f.restart(true);
   await f.login();
@@ -337,13 +333,8 @@ test("nothing that makes up a candidate changes between its last check and its r
     return () => f.post({ ...target, confirmation: options.find(option => option.id === projectId).confirmation });
   };
   const waiting = async (kind, count) => {
-    for (let tries = 0; ; tries++) {
-      const { rows } = await f.pool.query(`SELECT 1 FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = $1`, [kind]);
-      if (rows.length === count) return;
-      assert.ok(tries < 150, `${rows.length} of ${count} requests wait for ${kind}`);
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
+    await reached(async () => (await f.pool.query(`SELECT 1 FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = $1`, [kind])).rowCount, number => number === count);
   };
   const gate = await f.pool.connect();
   // A failed step must not leave the lock to the end of the test.

@@ -8,7 +8,7 @@ import { registrationStore } from "../registration/store.ts";
 import { scopeKey } from "../sync/scope.ts";
 import { databaseRelay } from "../test/database-relay.mjs";
 import { at, clientA, day, generationFixture, hash, material, month, projectA, report } from "../test/generation-fixture.mjs";
-import { disposableDatabase, earlierEnded } from "../test/databases.mjs";
+import { disposableDatabase, earlierEnded, hang, reached } from "../test/databases.mjs";
 import { createPool, transaction } from "./index.ts";
 
 const moments = ["while idle", "in the transaction", "waiting for a lock", "before the commit arrives", "before the commit is answered"];
@@ -58,7 +58,7 @@ async function server(t, options = {}) {
   return { f, relay, lines, count, interrupted, free };
 }
 
-test("device requests broken anywhere are refused, and done once when they are repeated", { timeout: 90_000 }, async t => {
+test("device requests broken anywhere are refused, and done once when they are repeated", { timeout: hang }, async t => {
   const { f, count, interrupted, free, lines } = await server(t);
   const pc = await f.device("机のPC");
   let position = 2;
@@ -96,7 +96,7 @@ test("device requests broken anywhere are refused, and done once when they are r
   assert.ok(lines.length >= 15 && lines.every(text => line.test(text)), lines.find(text => !line.test(text)));
 });
 
-test("what the server does by itself goes on after a break, and is done once", { timeout: 90_000 }, async t => {
+test("what the server does by itself goes on after a break, and is done once", { timeout: hang }, async t => {
   const now = new Date(at(month + "-16", "06:00"));
   const { f, count, interrupted, free, lines } = await server(t, { now, timing: { tickMs: 20, retryMs: 20 } });
   const pc = await f.device("机のPC");
@@ -136,7 +136,7 @@ test("what the server does by itself goes on after a break, and is done once", {
   assert.ok(lines.length >= 15 && lines.every(text => line.test(text)), lines.find(text => !line.test(text)));
 });
 
-test("a job whose taking is not answered is free again at once", { timeout: 60_000 }, async t => {
+test("a job whose taking is not answered is free again at once", { timeout: hang }, async t => {
   const now = new Date(at(month + "-16", "06:00"));
   const { f, relay, free } = await server(t, { now, timing: { tickMs: 20, retryMs: 20 } });
   const pc = await f.device("机のPC");
@@ -180,7 +180,7 @@ test("a job whose taking is not answered is free again at once", { timeout: 60_0
   await free();
 });
 
-test("a reservation of time is made once, whatever becomes of the answer", { timeout: 60_000 }, async t => {
+test("a reservation of time is made once, whatever becomes of the answer", { timeout: hang }, async t => {
   const { pool: direct, url } = await disposableDatabase(t, ["projects/001_project_history.sql", "registration/001_candidate_registrations.sql", "registration/002_confirmation_evidence.sql"]);
   const relay = await databaseRelay(t, url);
   const pool = createPool({ connectionString: relay.href }, () => {});
@@ -203,7 +203,7 @@ test("a reservation of time is made once, whatever becomes of the answer", { tim
   assert.equal(await confirm("01"), false);
 });
 
-test("contracts and memberships saved over a broken connection are saved once", { timeout: 60_000 }, async t => {
+test("contracts and memberships saved over a broken connection are saved once", { timeout: hang }, async t => {
   const { pool: direct, url } = await disposableDatabase(t, ["projects/001_project_history.sql", "contracts/001_monthly_contracts.sql"]);
   const relay = await databaseRelay(t, url);
   const pool = createPool({ connectionString: relay.href, max: 1 }, () => {});
@@ -230,7 +230,7 @@ test("contracts and memberships saved over a broken connection are saved once", 
   await earlierEnded(direct);
 });
 
-test("while the database is away the process goes on, and everything comes back with it", { timeout: 120_000 }, async t => {
+test("while the database is away the process goes on, and everything comes back with it", { timeout: hang }, async t => {
   const { f, relay, count, free } = await server(t);
   const stray = [];
   const note = error => stray.push(error);
@@ -263,7 +263,7 @@ test("while the database is away the process goes on, and everything comes back 
   assert.deepEqual(stray, []);
 });
 
-test("the wait for earlier transactions sees one that was left open, and no later one", { timeout: 30_000 }, async t => {
+test("the wait for earlier transactions sees one that was left open, and no later one", { timeout: hang }, async t => {
   const { pool } = await disposableDatabase(t, []);
   const left = await pool.connect(), later = await pool.connect();
   await left.query("BEGIN");
@@ -282,7 +282,7 @@ test("the wait for earlier transactions sees one that was left open, and no late
   later.release();
 });
 
-test("a broken connection is given up, and the first error is the one that is told", { timeout: 30_000 }, async t => {
+test("a broken connection is given up, and the first error is the one that is told", { timeout: hang }, async t => {
   const { url } = await disposableDatabase(t, []);
   const lines = [];
   const pool = createPool({ connectionString: url.href, max: 1 }, text => lines.push(text));
@@ -298,6 +298,6 @@ test("a broken connection is given up, and the first error is the one that is to
   const other = createPool({ connectionString: url.href }, () => {});
   await other.query("SELECT pg_terminate_backend($1)", [await pid(pool)]);
   await other.end();
-  for (let n = 0; n < 100 && lines.length < 2; n++) await delay(20);
+  await reached(() => lines.length > 1);
   assert.deepEqual(lines, ["database connection lost (closed)", "database connection lost (57P01)"]);
 });

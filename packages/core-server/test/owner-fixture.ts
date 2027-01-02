@@ -35,6 +35,8 @@ export async function ownerFixture(t: TestContext, organizations = [organization
   const tls = { cert, key: await readFile(keyFile) };
   async function listen(server: Server) {
     const connections = new Set<Duplex>();
+    // Closing an idle connection after a while can meet a request that is just being sent on it, on a slow machine most of all.
+    server.keepAliveTimeout = 0;
     server.on("connection", socket => {
       connections.add(socket);
       socket.once("close", () => connections.delete(socket));

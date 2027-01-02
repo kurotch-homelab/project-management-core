@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { hang } from "../test/databases.mjs";
 import { at, clientA, clientB, day, extensionId, generationFixture, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
 const settle = pool => pool.query("UPDATE report_materials SET received_at=public.report_clock()-interval '11 minutes'");
 
 /** Gives every waiting period its turn, and waits until the servers have been through all of them. */
 async function looked(f) {
-  await f.pool.query("UPDATE report_jobs SET next_attempt_at=report_clock() WHERE state='planned'");
+  await f.pool.query("UPDATE report_jobs SET next_attempt_at=(SELECT report_clock()) WHERE state='planned'");
   await f.worked();
 }
 
@@ -17,7 +18,7 @@ async function turnedOn(pool, time = "2020-01-01T00:00:00Z") {
   await pool.query("UPDATE report_generators SET first_at=$1", [time]);
 }
 
-test("finished days and months start once, and never over the owner's own draft", { timeout: 90_000 }, async t => {
+test("finished days and months start once, and never over the owner's own draft", { timeout: hang }, async t => {
   const now = new Date(at(month + "-16", "04:59"));
   const f = await generationFixture(t, { now, timing: { tickMs: 15 } });
   const started = async () => (await f.pool.query("SELECT client_id,period,origin,method,state FROM report_jobs WHERE state NOT IN ('planned','skipped') ORDER BY created_at,period")).rows;
@@ -25,10 +26,11 @@ test("finished days and months start once, and never over the owner's own draft"
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);
   assert.equal(await pc.claim(), null);
-  await turnedOn(f.pool);
   const days = [5, 8, 9, 15].map(n => `${month}-${String(n).padStart(2, "0")}`);
   await pc.materials(...days.map((date, i) => material("r" + i, "作業" + i, { at: at(date, "23:59") })));
   await settle(f.pool);
+  // Only now, so that all periods are planned at one moment and none of them was looked at before it was ready.
+  await turnedOn(f.pool);
   await pause();
   // Before five the day before yesterday is the latest. Seven days back from it is the 8th.
   assert.deepEqual((await started()).map(row => row.period), [days[1], days[2]]);
@@ -83,7 +85,7 @@ test("finished days and months start once, and never over the owner's own draft"
   for (const part of ["5日の要約", days[1] + " の本文", "本人の修正", "月末の日報"]) assert.ok(final.prompt.includes(part), part);
 });
 
-test("automatic drafts need settled materials, and stay off where the owner turned them off", { timeout: 60_000 }, async t => {
+test("automatic drafts need settled materials, and stay off where the owner turned them off", { timeout: hang }, async t => {
   const now = new Date(at(month + "-16", "06:00"));
   const f = await generationFixture(t, { now, timing: { tickMs: 15 } });
   const count = async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE state NOT IN ('planned','skipped')")).rowCount;
@@ -116,7 +118,7 @@ test("automatic drafts need settled materials, and stay off where the owner turn
   assert.equal(await count(), 1);
 });
 
-test("the first day starts nothing from before, and no day starts more than the limit", { timeout: 60_000 }, async t => {
+test("the first day starts nothing from before, and no day starts more than the limit", { timeout: hang }, async t => {
   const now = new Date(at(month + "-16", "06:00"));
   const f = await generationFixture(t, { now, timing: { tickMs: 15 }, env: { REPORT_AUTOMATIC_DAILY_LIMIT: "2" } });
   // A second server counts with the first.
@@ -155,7 +157,7 @@ test("the first day starts nothing from before, and no day starts more than the 
   await f.until(periods, rows => rows.includes(month));
 });
 
-test("a period that cannot be started waits behind the others and says why", { timeout: 60_000 }, async t => {
+test("a period that cannot be started waits behind the others and says why", { timeout: hang }, async t => {
   const now = new Date(at(month + "-16", "06:00"));
   const timing = { tickMs: 15, retryMs: 300 };
   let broken = true;
@@ -184,7 +186,7 @@ test("a period that cannot be started waits behind the others and says why", { t
   assert.equal(await problem(), undefined);
 });
 
-test("due periods follow five o'clock in Japan across months, years and a leap day", { timeout: 30_000 }, async t => {
+test("due periods follow five o'clock in Japan across months, years and a leap day", { timeout: hang }, async t => {
   const { pool } = await generationFixture(t, { enable: false });
   const due = async at => (await pool.query("SELECT period FROM report_periods($1,'Asia/Tokyo') ORDER BY length(period) DESC,period", [at])).rows.map(row => row.period);
   assert.deepEqual(await due("2025-12-31T19:59:59Z"), ["2025-12-24", "2025-12-25", "2025-12-26", "2025-12-27", "2025-12-28", "2025-12-29", "2025-12-30"]);
@@ -211,7 +213,7 @@ async function ready(t, reports) {
   return { f, row };
 }
 
-test("two servers give a period one try, and it waits as long as one failure asks for", { timeout: 60_000 }, async t => {
+test("two servers give a period one try, and it waits as long as one failure asks for", { timeout: hang }, async t => {
   let calls = 0;
   const { f, row } = await ready(t, { months: (_, client) => { if (client !== clientA) return []; calls++; throw new Error("架空の障害"); } });
   for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10_000 });
@@ -222,7 +224,7 @@ test("two servers give a period one try, and it waits as long as one failure ask
   assert.ok(job.wait > 5 && job.wait <= 10, String(job.wait));
 });
 
-test("an extension that grants nonsense is asked once for each of its versions", { timeout: 60_000 }, async t => {
+test("an extension that grants nonsense is asked once for each of its versions", { timeout: hang }, async t => {
   let calls = 0, months = ["いつか"];
   const { f, row } = await ready(t, { version: "1", months: (_, client) => { if (client !== clientA) return []; calls++; return months; } });
   for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10 });
@@ -237,7 +239,7 @@ test("an extension that grants nonsense is asked once for each of its versions",
   assert.deepEqual((await row()).halted, []);
 });
 
-test("while the catalog is away it is asked once and then not before its turn", { timeout: 60_000 }, async t => {
+test("while the catalog is away it is asked once and then not before its turn", { timeout: hang }, async t => {
   const { f, row } = await ready(t, {});
   f.upstream.fail = true;
   for (let n = 0; n < 2; n++) f.restart({ tickMs: 10, retryMs: 10_000 });
@@ -256,7 +258,7 @@ test("while the catalog is away it is asked once and then not before its turn", 
   await f.until(row, job => job.state === "pending");
 });
 
-test("the day of the limit turns at midnight of the database", { timeout: 60_000 }, async t => {
+test("the day of the limit turns at midnight of the database", { timeout: hang }, async t => {
   const f = await generationFixture(t, { now: new Date(at(month + "-16", "23:58")), timing: { tickMs: 3_600_000 }, env: { REPORT_AUTOMATIC_DAILY_LIMIT: "1" } });
   const pc = await f.device("机のPC");
   await f.assign("app-a", projectA);

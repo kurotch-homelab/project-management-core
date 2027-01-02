@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { request as httpsRequest } from "node:https";
 import test from "node:test";
+import { hang } from "../test/databases.mjs";
 import { at, clientA, clientB, day, extensionId, generationFixture, hash, material, month, projectA, projectB, report } from "../test/generation-fixture.mjs";
 
-const timeout = 60_000;
+const timeout = hang;
 const expireLease = pool => pool.query("UPDATE report_jobs SET worker_until=clock_timestamp()-interval '1 second' WHERE stage='write'");
 
 test("two devices and two companies: one copy of each record, and never a word of the other company", { timeout }, async t => {
