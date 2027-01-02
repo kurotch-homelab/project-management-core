@@ -10,6 +10,7 @@ import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { labels } from "../projects/names";
 import { useSite } from "../shell/context";
+import { Steady } from "../shell/Steady";
 import { ConnectionsLink, EmptyState, Loading, Notice, SignedOut } from "../src/states";
 import { useExtensionDirectory, type ExtensionView } from "../src/useExtensionDirectory";
 import { ReportDrafts } from "./ReportDrafts";
@@ -73,7 +74,8 @@ export function ReportDraftsPage() {
             filteringType={view!.clients.length > 10 ? "auto" : "none"} filteringAriaLabel="取引先を検索"
             onChange={({ detail }) => edits.giveUp(null, () => select(detail.selectedOption.value!))} />
         </FormField></Container>
-        {providers.map(item => <Container key={item.id} header={<Header variant="h2">{item.name}</Header>}>{content(item)}</Container>)}
+        {/* No heading follows the last one, so it may have any length. */}
+        {providers.map((item, index) => <Container key={item.id} header={<Header variant="h2">{item.name}</Header>}>{index < providers.length - 1 ? <Steady id={`reports-${clientId}-${item.id}`}>{content(item)}</Steady> : content(item)}</Container>)}
         {devices && <Box>端末から届いた素材は、<Link href={devices}>「端末」の作業場所</Link>で件数を確かめ、いつでも消せます。</Box>}
       </SpaceBetween>}
     </SpaceBetween>

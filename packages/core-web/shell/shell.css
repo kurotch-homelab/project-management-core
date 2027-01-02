@@ -49,6 +49,13 @@ html { scrollbar-gutter: stable; }
 /* Nothing is drawn below a part that is still being read, so nothing has to give way when it arrives. An open dialog lies
    above the page and stays. The columns of the home page decide for themselves. */
 .shell-page :is([data-loading="page"], :has([data-loading="page"]:not(dialog *))) ~ :not(dialog, dialog *, :has(dialog[open]), .home-lower > *) { display: none !important; }
+/* The margins of its content stay inside a part, so its height is all that stands between its neighbours. */
+.shell-steady > div { display: flow-root; }
+/* What changes inside never makes the browser scroll the page to follow it. */
+.shell-steady { overflow-anchor: none; }
+/* A part that has to keep its height while it holds more. One that is, or was, empty takes up no gap between its neighbours. */
+.shell-steady[style*="height: 0px"], .shell-steady:not([style]):has(> div:empty) { margin-block-start: calc(-1 * var(--steady-gap, 0px)); }
+.shell-steady[data-over] { overflow-y: auto; scrollbar-width: thin; }
 /* Notices come, grow and go at any time. Here they push nothing: they lie over the end of the screen and have their own room after the page. */
 .shell-notices {
   position: sticky; inset-block-end: 0; z-index: 800;

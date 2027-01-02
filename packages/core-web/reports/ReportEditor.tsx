@@ -212,10 +212,6 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
     </Modal>
     {review && latest && <>
       {review.current ? <>
-        {warnings.length > 0 && <div style={{ marginBottom: 12 }}><Alert type="warning" header="承認や提出の前に確認してください">
-          <ul>{warnings.map(text => <li key={text}>{text}</li>)}</ul>
-          {standing !== "unread" && !!standing?.deleted && !latest.approvedAt && period.length === 10 && <p>この日報は、承認するまで月報の材料に使いません。</p>}
-        </Alert></div>}
         {isUnreadable(latest) && <div style={{ marginBottom: 12 }}><Alert type="warning" header="書式を読み取れません">
           提出に使う印と本文を見分けられないため、保存した形の全文をそのまま表示しています。印を直して保存するか、新しい版を作成してください。直しても読み取れないときは、拡張機能の導入元に確認してください。
           読み取れるまで、この版は承認も出力もできません。{period.length === 10 && "月報の材料にも使いません。"}
@@ -223,6 +219,11 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
         <ReportText parts={parts} editing={{ saved: partsOf(latest), edit, busy, problem,
           isOpen: index => edits.isOpen(jobId, index), setOpen: (indexes, open) => edits.setOpen(jobId, indexes, open) }} label={`報告書本文（${latest.revision} 版）`} />
         {!isWhole(parts) && <p>見出しはプログラムが付けたもので、修正できません。出力するファイルには、画面に出していない提出用の印も入ります。</p>}
+        {/* Known only after the text is on screen, and needed where it is approved. */}
+        {warnings.length > 0 && <div style={{ marginBottom: 12 }}><Alert type="warning" header="承認や提出の前に確認してください">
+          <ul>{warnings.map(text => <li key={text}>{text}</li>)}</ul>
+          {standing !== "unread" && !!standing?.deleted && !latest.approvedAt && period.length === 10 && <p>この日報は、承認するまで月報の材料に使いません。</p>}
+        </Alert></div>}
         <p role="status">{dirty ? "未保存の変更があります。修正を保存してから承認してください。"
           : `本文 ${latest.revision} 版　${latest.approvedAt ? "承認済み" : "未承認"}`}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

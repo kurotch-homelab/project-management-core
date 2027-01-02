@@ -63,6 +63,8 @@
     "shell/AppShell.tsx",
     "shell/HeaderSearch.tsx",
     "shell/Loaded.tsx",
+    "shell/Steady.tsx",
+    "shell/steadyParts.ts",
     "shell/TopBar.tsx",
     "shell/context.ts",
     "shell/contract.ts",

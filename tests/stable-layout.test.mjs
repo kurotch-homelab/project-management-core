@@ -82,7 +82,8 @@ function watch() {
       // The component library keeps copies far outside the screen to measure them.
       if (x < -1000 || element.closest("dialog") || !element.checkVisibility({ visibilityProperty: true })) continue;
       const menu = element.closest('nav[aria-label="メニュー"]');
-      const name = (!element.matches("a") ? element.localName : menu ? "menu" : "breadcrumb") + " " + element.textContent;
+      // A heading stays the same one when only its count changes.
+      const name = (!element.matches("a") ? element.localName : menu ? "menu" : "breadcrumb") + " " + element.textContent.replace(/（[\d,]+）/, "").trim();
       const nth = count.get(name) ?? 0;
       count.set(name, nth + 1);
       const key = name + (nth ? ` #${nth + 1}` : "");
@@ -203,23 +204,103 @@ test("time and other answers move nothing on the device page", { timeout: 120_00
         materials: row.materials && { count: 123_456, firstAt: at(start - 100 * day), latestAt: at(start) } })));
       await again(JSON.stringify(changes));
     }
-    // Other rows wait until the owner asks for them.
-    const other = page.getByRole("button", { name: "最新の一覧を表示" });
+    // Other rows are there at once. What needs more room waits for the owner.
+    const other = page.getByRole("button", { name: "広げて表示" });
     assert.equal(await other.count(), 0);
-    for (const [list, places] of [[[...devices, device(5)], workspaces], [devices.slice(1), workspaces], [devices.with(0, device(1, { name: "とても長い名前の端末".repeat(6) })), workspaces],
+    const more = [...devices, device(5), device(6), device(7)];
+    for (const [list, places] of [[more, workspaces], [devices.slice(1), workspaces], [devices.with(0, device(1, { name: "とても長い名前の端末".repeat(6) })), workspaces],
       [devices, [...workspaces, { ...workspaces[0], workspace: "新しい場所" }]], [devices, workspaces.map(row => ({ ...row, materials: null }))],
       [devices, workspaces.map(row => ({ ...row, materials: workspaces[0].materials }))], [devices, []], [devices.map(row => ({ ...row, revokedAt: at(start) })), workspaces]]) {
       answer(list, places);
       await again("other rows");
-      await other.waitFor();
+      if (list === more) { await other.waitFor(); await page.getByText("PC5", { exact: true }).waitFor(); }
     }
     answer();
     await again("the same rows again");
     await other.waitFor({ state: "detached" });
-    answer([...devices, device(5)]);
+    answer(more);
     await again("one more");
     await other.press("Enter");
-    await page.getByText("PC5", { exact: true }).waitFor();
     await other.waitFor({ state: "detached" });
+    assert.equal(await page.locator(".shell-steady[data-over]").count(), 0);
+  });
+});
+
+/** What an answer can turn into while the owner is away. Each starts from the example. */
+const later = {
+  "longer": value => grow(value, 3, text => text),
+  "much more": value => grow(value, 12, text => text + "とても長い名前".repeat(6)),
+  "nothing": value => shrink(value),
+};
+const keys = new Set(["clients", "intervals", "devices", "pending", "connections", "history", "workspaces", "projects", "extensions", "jobs", "entries", "unattributed"]);
+const named = new Set(["clientName", "name", "alias"]);
+function grow(value, times, text, key = "") {
+  if (Array.isArray(value)) {
+    const items = value.map(item => grow(item, times, text));
+    if (!keys.has(key) || !items.length) return items;
+    return Array.from({ length: items.length * times }, (_, n) => {
+      const item = structuredClone(items[n % items.length]), copy = Math.floor(n / items.length);
+      if (!copy || typeof item !== "object") return item;
+      for (const id of ["id", "number", "clientId", "deviceId", "workspace"]) if (id in item) item[id] = typeof item[id] === "number" ? item[id] + 100 * copy : item[id] + "-" + copy;
+      if (item.contract) item.contract.clientId += "-" + copy;
+      if (item.start) for (const edge of ["start", "end"]) item[edge] = new Date(Date.parse(item[edge]) - copy * 3600_000).toISOString().replace(".000Z", "Z");
+      return item;
+    });
+  }
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, grow(item, times, text, name)]));
+  if (typeof value === "string" && named.has(key)) return text(value);
+  return typeof value === "number" && /seconds$/i.test(key) ? value * 97 + 3599 : value;
+}
+/** Hours go on, delays grow over an hour, counts get another digit. The rows stay. */
+function ordinary(value, key = "") {
+  if (Array.isArray(value)) return value.map(item => ordinary(item, key));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, ordinary(item, name)]));
+  return key === "lagSeconds" && value !== null ? 7 * 86400 + 86_399 : key === "count" || key === "pending" && value !== null ? value * 9 + 9 : value;
+}
+function shrink(value, key = "") {
+  if (Array.isArray(value)) return keys.has(key) && key !== "devices" && key !== "extensions" ? [] : value.map(item => shrink(item));
+  return value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, shrink(item, name)])) : value;
+}
+
+/** Time passes, values and lists change, and nothing that the owner had on screen moves when they come back. */
+test("no page moves its headings when other answers arrive later", { timeout: 240_000 }, async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, ignoreDefaultArgs: ["--hide-scrollbars"] });
+  t.after(() => browser.close());
+  for (const width of [1280, 375]) await t.test(`${width}px`, { concurrency: 5 }, async t => {
+    await Promise.all(pages.map(id => t.test(id, async t => {
+      const { state, origin } = await serve(t, "apps/web/dist");
+      const found = [];
+      for (const [name, change] of [["a little more", ordinary], ...Object.entries(later)]) {
+        state.answers = undefined;
+        // The clock belongs to the context.
+        const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "ja-JP" });
+        t.after(() => context.close());
+        context.setDefaultTimeout(8000);
+        await context.addInitScript(watch);
+        const page = await context.newPage();
+        await page.clock.setFixedTime(Date.parse("2026-02-10T03:00:00Z"));
+        await page.goto(origin + "/" + (id === "home" ? "" : "?view=" + id));
+        await settled(page);
+        await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        const scrolled = await page.evaluate(() => scrollY);
+        const again = async step => {
+          await page.evaluate(() => { window.layout.moved = []; window.dispatchEvent(new Event("focus")); });
+          await settled(page);
+          found.push(...(await page.evaluate(() => window.layout.moved)).map(move => `${name}, ${step}: ${move}`));
+          const now = await page.evaluate(() => scrollY);
+          if (now !== scrolled) found.push(`${name}, ${step}: scrolled ${scrolled} -> ${now}`);
+        };
+        state.answers = Object.fromEntries(Object.entries(answers).map(([path, value]) => [path, change(value)]));
+        await again("changed");
+        // What changes on an ordinary day needs no more room at all.
+        if (change === ordinary && await page.getByRole("button", { name: "広げて表示" }).count()) found.push("an ordinary change needs more room");
+        await page.clock.setFixedTime(Date.parse("2026-05-20T03:59:00Z"));
+        await again("time has passed");
+        state.answers = undefined;
+        await again("back");
+        await context.close();
+      }
+      assert.deepEqual(found, []);
+    })));
   });
 });

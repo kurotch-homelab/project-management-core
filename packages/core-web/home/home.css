@@ -162,3 +162,6 @@ html:has(.home-detail[open]) { overflow: hidden; }
 }
 .home-candidate { flex-wrap: wrap; }
 .home-candidate-place { flex-basis: 100%; color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+.home-line { display: block; }
+/* Room for three digits, so that one more candidate does not wrap the heading of a narrow screen. */
+.home-review { justify-content: center; min-inline-size: 15rem; }

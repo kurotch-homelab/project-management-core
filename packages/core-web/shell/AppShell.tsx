@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import Alert from "@cloudscape-design/components/alert";
 import AppLayout, { type AppLayoutProps } from "@cloudscape-design/components/app-layout";
@@ -16,6 +16,7 @@ import { checkExtensions, sections, type CorePageId, type PageProps, type WebExt
 import { noteSession, ShellContext, useSession } from "./context";
 import { Loaded } from "./Loaded";
 import { resolveRoute, type DemoServer, type SiteKind } from "./routes";
+import { SteadyParts } from "./steadyParts";
 import { appName, TopBar } from "./TopBar";
 import "./shell.css";
 
@@ -83,31 +84,58 @@ function LeaveConfirmation({ onStay, onLeave }: { onStay(): void; onLeave(): voi
  */
 function useRoom(page: RefObject<HTMLDivElement | null>, visit: number) {
   const holds = useRef(0);
+  const [steady] = useState(() => new SteadyParts());
+  steady.reading = () => holds.current > 0;
+  useEffect(() => {
+    // These run before the page's own listeners, and whatever the page does then is no wish of the owner.
+    const visible = () => { if (document.visibilityState === "visible") steady.keepAll(); };
+    window.addEventListener("focus", visible, true);
+    window.addEventListener("pageshow", visible, true);
+    document.addEventListener("visibilitychange", visible, true);
+    window.addEventListener("resize", steady.letGo);
+    // Another owner or organization has nothing to keep.
+    const owners = new BroadcastChannel("owner-connection");
+    owners.onmessage = steady.letGo;
+    return () => {
+      owners.close();
+      window.removeEventListener("focus", visible, true);
+      window.removeEventListener("pageshow", visible, true);
+      document.removeEventListener("visibilitychange", visible, true);
+      window.removeEventListener("resize", steady.letGo);
+    };
+  }, [steady]);
   const shrinking = useRef<number | undefined>(undefined);
   const keep = useCallback(() => {
     const fit = () => {
-      if (page.current && !holds.current) page.current.parentElement!.style.minHeight = page.current.offsetHeight + "px";
+      // In the background the page only becomes longer. A shorter one would scroll by itself.
+      if (page.current && !holds.current && !(steady.background && page.current.offsetHeight < page.current.parentElement!.offsetHeight)) page.current.parentElement!.style.minHeight = page.current.offsetHeight + "px";
     };
     clearTimeout(shrinking.current);
     // Components can be shorter for a moment while they measure themselves. Only what stays shorter counts.
     if (page.current && page.current.offsetHeight < page.current.parentElement!.offsetHeight) shrinking.current = window.setTimeout(fit, 200);
     else fit();
-  }, [page]);
+  }, [page, steady]);
   useLayoutEffect(() => {
     // Another page has a height of its own.
     page.current!.parentElement!.style.minHeight = "";
+    steady.forget();
     const observer = new ResizeObserver(keep);
     observer.observe(page.current!);
     return () => { observer.disconnect(); clearTimeout(shrinking.current); };
-  }, [page, visit, keep]);
-  return useCallback(() => {
+  }, [page, visit, keep, steady]);
+  const hold = useCallback(() => {
+    if (!steady.background && !holds.current) steady.letGo();
     holds.current++;
     return () => {
       holds.current--;
       // What takes the place of the part is complete only after this change of the page.
-      requestAnimationFrame(keep);
+      requestAnimationFrame(() => {
+        keep();
+        if (!holds.current) for (const measure of steady.measures) measure();
+      });
     };
-  }, [keep]);
+  }, [keep, steady]);
+  return { hold, steady };
 }
 
 function Shell({ extensions, server, loadPage }: Props) {
@@ -163,8 +191,9 @@ function Shell({ extensions, server, loadPage }: Props) {
     observer.observe(notices);
     return () => observer.disconnect();
   }, [notices]);
-  const hold = useRoom(content, visit.count);
-  const shell = useMemo(() => ({ site, track, leave, hold, notices }), [site, track, leave, hold, notices]);
+  const { hold, steady } = useRoom(content, visit.count);
+  const more = useSyncExternalStore(steady.subscribe, steady.hasMore);
+  const shell = useMemo(() => ({ site, track, leave, hold, notices, steady }), [site, track, leave, hold, notices, steady]);
 
   const open = useCallback((address: string) => leave(() => {
     discard();
@@ -277,7 +306,7 @@ function Shell({ extensions, server, loadPage }: Props) {
       navigation={<div className="shell-navigation"><SideNavigation items={items} activeHref={(page && site.href(page.id)) ?? undefined} /></div>}
       breadcrumbs={<BreadcrumbGroup items={[{ text: "ホーム", href: home },
         ...(page?.id === "home" ? [] : [{ text: title, href: location.href }])]} />}
-      content={<div className="shell-content"><div><div ref={content} className="shell-page">{visit.leaving ? null : page ? <Loaded key={visit.count} kind="page" title={title}
+      content={<div className="shell-content"><div><div ref={content} className="shell-page" onClick={steady.ownerActs} onInput={steady.ownerActs}>{visit.leaving ? null : page ? <Loaded key={visit.count} kind="page" title={title}
         load={extensionPage?.load ?? (() => loadPage(page.id as CorePageId, site.kind))} />
         : <ContentLayout header={<Header variant="h1">{title}</Header>}>
           <EmptyState title="このアドレスのページはありません" action={<Button href={home}>ホームを開く</Button>}>
@@ -285,6 +314,7 @@ function Shell({ extensions, server, loadPage }: Props) {
           </EmptyState>
         </ContentLayout>}</div></div>
         <section ref={setNotices} className="shell-notices" aria-label="お知らせ">
+          <div role="status">{more && <Alert type="info" action={<Button onClick={steady.letGo}>広げて表示</Button>}>内容が増えました。見ていた位置を保つため、増えた分はその場所の中でスクロールできます。</Alert>}</div>
           {notice && <Alert type="error" dismissible onDismiss={() => setNotice("")}>{notice}</Alert>}
           {extensions.banners.map(banner => <Loaded key={banner.id} kind="banner" title="お知らせ" load={banner.load} />)}
         </section></div>} />
