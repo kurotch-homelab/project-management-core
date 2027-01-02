@@ -67,7 +67,7 @@
     "expected": "作業場所"
   },
   {
-    "input": "/Users/Example Person/work/file",
+    "input": "/Users/example/Example Person/work/file",
     "expected": "作業場所 Person/work/file",
     "reason": "引用されていないパスは空白まで。"
   },
@@ -134,11 +134,13 @@
   },
   {
     "input": "curl -u example:sample",
-    "expected": "curl -u [伏せ字]"
+    "expected": "curl -u example:sample",
+    "reason": "短い引数と資格情報の形に合わない値は残す。"
   },
   {
     "input": "mysql -pexample",
-    "expected": "mysql -p[伏せ字]"
+    "expected": "mysql -pexample",
+    "reason": "短い引数と資格情報の形に合わない値は残す。"
   },
   {
     "input": "Ocp-Apim-Subscription-Key: example",
@@ -146,8 +148,8 @@
   },
   {
     "input": "https://example.test/?sig=example",
-    "expected": "https://example.test/?sig=",
-    "reason": "クエリの値は取り除く。"
+    "expected": "https://example.test/",
+    "reason": "URL の付加情報を除き、囲みの後ろの ASCII 値を伏せる。"
   },
   {
     "input": "password is example",
@@ -156,8 +158,8 @@
   },
   {
     "input": "パスワード「example」",
-    "expected": "パスワード「example」",
-    "reason": "代入以外に続く英小文字の単語は残す。"
+    "expected": "パスワード「[伏せ字]」",
+    "reason": "URL の付加情報を除き、囲みの後ろの ASCII 値を伏せる。"
   },
   {
     "input": "パスワードを example に変更",
@@ -166,8 +168,8 @@
   },
   {
     "input": "Bearer　example-value",
-    "expected": "Bearer　[伏せ字]",
-    "reason": "全角の空白は維持する。"
+    "expected": "Bearer　example-value",
+    "reason": "短い引数と資格情報の形に合わない値は残す。"
   },
   {
     "input": "C:\\\\Example\\\\report.txt",
@@ -225,7 +227,8 @@
   },
   {
     "input": "http://example.test,/home/example/y",
-    "expected": "http://example.test,作業場所"
+    "expected": "http://example.test,/home/example/y",
+    "reason": "URL は空白・引用までをまとめて扱う。"
   },
   {
     "input": "get /nested/route/file",
@@ -273,19 +276,23 @@
   },
   {
     "input": "mysql -u example -psample1",
-    "expected": "mysql -u example -p[伏せ字]"
+    "expected": "mysql -u example -psample1",
+    "reason": "短い引数と資格情報の形に合わない値は残す。"
   },
   {
     "input": "curl -s -u sample1",
-    "expected": "curl -s -u [伏せ字]"
+    "expected": "curl -s -u sample1",
+    "reason": "短い引数と資格情報の形に合わない値は残す。"
   },
   {
     "input": "curl --user sample1",
-    "expected": "curl --user [伏せ字]"
+    "expected": "curl --user sample1",
+    "reason": "短い引数と資格情報の形に合わない値は残す。"
   },
   {
     "input": "sshpass -p sample1",
-    "expected": "sshpass -p [伏せ字]"
+    "expected": "sshpass -p sample1",
+    "reason": "短い引数と資格情報の形に合わない値は残す。"
   },
   {
     "input": "GET /deep/example/route",
@@ -329,8 +336,8 @@
   },
   {
     "input": "passwordField=example-value",
-    "expected": "passwordField=example-value",
-    "reason": "名前の末尾が秘密の名前に一致するときだけ伏せる。"
+    "expected": "passwordField=[伏せ字]",
+    "reason": "password は独立した単語。"
   },
   {
     "input": "API_TOKENS=123sample",
@@ -357,13 +364,13 @@
   },
   {
     "input": "access_tokens: [\"example\", \"another\"]",
-    "expected": "access_tokens: [\"[伏せ字]\", \"another\"]",
-    "reason": "配列を評価せず、最初の値だけを伏せる。"
+    "expected": "access_tokens: [[伏せ字]]",
+    "reason": "対応する括弧の内側を伏せる。"
   },
   {
     "input": "<password>example value</password>",
-    "expected": "<password>example value</password>",
-    "reason": "代入以外に続く英小文字の単語は残す。"
+    "expected": "<password>[伏せ字] value</password>",
+    "reason": "URL の付加情報を除き、囲みの後ろの ASCII 値を伏せる。"
   },
   {
     "input": "tokens=4096",

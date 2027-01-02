@@ -55,7 +55,7 @@ internal static partial class Program
             var text = await Console.In.ReadToEndAsync();
             if (text.Length != 300000 || !text.EndsWith('終') || !text.StartsWith("架空の作業") || Directory.GetFileSystemEntries(Environment.CurrentDirectory).Length != 0)
                 throw new InvalidDataException();
-            Console.Write("検証用の下書き"); return;
+            Console.Write("検証用の下書き token=sample-value /home/example/file"); return;
         }
         if (args is ["--check-providers"])
         {

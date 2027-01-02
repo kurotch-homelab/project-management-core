@@ -47,7 +47,7 @@ internal static partial class Program
                     })
                 };
             }
-            Check(path == "/v1/device-generation/sample/result" && r.GetProperty("text").GetString() == "検証用の下書き"
+            Check(path == "/v1/device-generation/sample/result" && r.GetProperty("text").GetString() == "検証用の下書き token=[伏せ字] （パス）"
                 && r.GetProperty("lease").GetString() == "example-lease", "Return only the synthetic draft on its lease");
             return new(HttpStatusCode.NoContent);
         }
@@ -123,7 +123,7 @@ internal static partial class Program
                 var bytes = reader.ReadToEnd();
                 Check(!bytes.Contains("The report marker") && !bytes.Contains("synthetic-password"), "No body in database or journal");
             }
-            foreach (var secret in new[]{"Bearer example-value","Basic ZGVtbw==","-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----",
+            foreach (var secret in new[]{"Bearer EXAMPLE1234=","Basic ZGVtbzEyMw==","-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----",
                 "https://name:secret@example.test","ghp_syntheticexample","/private/example/data","C:\\Example\\private.txt"})
             {
                 Check(!ReportMaterials.Clean(secret, "example").Contains(secret), "Remove protected material");

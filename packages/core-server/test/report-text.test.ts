@@ -1,3 +1,5 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
+import type { Nodes } from "mdast";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { duePeriods } from "../reports/automatic.ts";
@@ -12,7 +14,7 @@ test("only the marked report is taken from the output, without anything that loa
   for (const output of ["", "本文", "<REPORT>開いたまま", "</REPORT><REPORT>", "<REPORT> \n </REPORT>", `<REPORT>${"a".repeat(101)}</REPORT>`]) assert.equal(extractReport(output, 100), null);
   assert.equal(extractReport("<REPORT>入力 pass<!-- removed -->word=sample-value を変更</REPORT>", 100), "入力 password=sample-value を変更");
   const body = extractReport("<REPORT>![画像](https://example.test/?q=1) ![x][y] <img src=x> <IFRAME> [a](javascript:alert) [b](https://example.test) <!-- 隠し --> Map<String> /home/example/a</REPORT>", 1000);
-  assert.equal(body, "画像 x &lt;img src=x> &lt;IFRAME> [a](#) [b](https://example.test)  Map<String> /home/example/a");
+  assert.equal(body, "画像 !\\[x]\\[y] &lt;img src=x> &lt;IFRAME> a [b](https://example.test)  Map&lt;String> /home/example/a");
   assert.equal(plain("a\u0000b\tc\ud800d\r\ne"), "ab\tcd\ne");
 });
 
@@ -100,4 +102,23 @@ test("a report begins and ends once, with nothing around it", () => {
     "<REPORT>a</REPORT></REPORT>", "<REPORT>a", "a</REPORT>", "<report>a</report>", "<REPORT>a <report> b</REPORT>", "</REPORT>a<REPORT>", "<REPORT>a < /REPORT > b</REPORT>", "<REPORT> </REPORT>"]) {
     assert.equal(readReport(output, 100), null, output);
   }
+});
+
+test("saved Markdown allows only report links and plain text for embedded media", () => {
+  const source = [
+    "[manual](https://example.test/a) [mail](mailto:demo@example.test) [local](demo:part)",
+    "![sample](https://example.test/a) <example>text</example>",
+    "[allowed][manual] [other][local]", "",
+    "[manual]: https://example.test/help", "[local]: demo:part",
+  ].join("\n\n");
+  const saved = extractReport("<REPORT>"+source+"</REPORT>",2000)!;
+  assert.ok(saved.includes("sample") && saved.includes("&lt;example>"));
+  const tree = fromMarkdown(saved);
+  function check(node: Nodes) {
+    assert.ok(node.type !== "html" && node.type !== "image" && node.type !== "imageReference");
+    if (node.type === "link" || node.type === "definition") assert.match(node.url, /^(?:https?:|mailto:)/);
+    if ("children" in node) node.children.forEach(check);
+  }
+  check(tree);
+  assert.match(saved,/mailto:demo@example.test/);
 });

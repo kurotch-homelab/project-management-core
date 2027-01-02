@@ -24,15 +24,21 @@
     "DB_PASSWORD=SYNTHETIC1"
   ],
   [
-    "hide",
+    "shape",
+    "mysql -u root -pSYNTHETIC1 app",
+    "短い引数は名前として扱わない。",
     "mysql -u root -pSYNTHETIC1 app"
   ],
   [
-    "hide",
+    "shape",
+    "curl -s -u user:SYNTHETIC1 https://x.test",
+    "短い引数は名前として扱わない。",
     "curl -s -u user:SYNTHETIC1 https://x.test"
   ],
   [
-    "hide",
+    "shape",
+    "curl --user user:SYNTHETIC1 https://x.test",
+    "短い引数は名前として扱わない。",
     "curl --user user:SYNTHETIC1 https://x.test"
   ],
   [
@@ -88,7 +94,9 @@
     "Server=x;Password=SYNTHETIC1;"
   ],
   [
-    "hide",
+    "shape",
+    "sshpass -p SYNTHETIC1 ssh x",
+    "短い引数は名前として扱わない。",
     "sshpass -p SYNTHETIC1 ssh x"
   ],
   [
@@ -97,15 +105,15 @@
   ],
   [
     "hide",
-    "delete /Users/SYNTHETIC/work/a.log"
+    "delete /Users/example/work/a.log"
   ],
   [
     "hide",
-    "Delete /home/SYNTHETIC/tmp/x して"
+    "Delete /home/example/tmp/x して"
   ],
   [
     "hide",
-    "put /home/SYNTHETIC/.ssh/id を置く"
+    "put /home/example/.ssh/id を置く"
   ],
   [
     "hide",
@@ -113,19 +121,19 @@
   ],
   [
     "hide",
-    "ファイルは/home/SYNTHETIC/a.txtです"
+    "ファイルは/home/example/a.txtです"
   ],
   [
     "hide",
-    "/Users/SYNTHETIC"
+    "/Users/example"
   ],
   [
     "hide",
-    "C:\\Users\\SYNTHETIC\\a.txt"
+    "C:\\Users\\example\\a.txt"
   ],
   [
     "hide",
-    "c:/Users/SYNTHETIC/a b/c.txt"
+    "c:/Users/example/a b/c.txt"
   ],
   [
     "hide",
@@ -133,7 +141,7 @@
   ],
   [
     "hide",
-    "file:///Users/SYNTHETIC/a"
+    "file:///Users/example/a"
   ],
   [
     "hide",
@@ -145,11 +153,11 @@
   ],
   [
     "hide",
-    "/mnt/c/Users/SYNTHETIC/x"
+    "/mnt/c/Users/example/x"
   ],
   [
     "hide",
-    "PATH=/usr/local/SYNTHETIC/bin:/home/SYNTHETIC/bin"
+    "PATH=/usr/local/SYNTHETIC/bin:/home/example/bin"
   ],
   [
     "hide",
@@ -161,17 +169,19 @@
   ],
   [
     "hide",
-    "https://x.test/ と /home/SYNTHETIC/y"
+    "https://x.test/ と /home/example/y"
   ],
   [
     "shape",
-    "vscode://file/Users/SYNTHETIC/x",
+    "vscode://file/Users/example/x",
     "指定した根以外の経路と URL の経路は残す。",
-    "vscode://file/Users/SYNTHETIC/x"
+    "vscode://file/Users/example/x"
   ],
   [
-    "hide",
-    "http://x.test,/home/SYNTHETIC/y"
+    "shape",
+    "http://x.test,/home/example/y",
+    "空白・引用までを同じ URL として読む。",
+    "http://x.test,/home/example/y"
   ],
   [
     "keep",
@@ -258,8 +268,10 @@
     "https://example.test/a/b/c.html"
   ],
   [
-    "keep",
-    "passwordField = required にする"
+    "shape",
+    "passwordField = required にする",
+    "単語 password と代入に続く値を伏せる。",
+    "passwordField = [伏せ字] にする"
   ],
   [
     "keep",
@@ -307,51 +319,51 @@
   ],
   [
     "hide",
-    "Delete the file /Users/SYNTHETIC/a.log"
+    "Delete the file /Users/example/a.log"
   ],
   [
     "hide",
-    "open /home/SYNTHETIC/x"
+    "open /home/example/x"
   ],
   [
     "hide",
-    "GET /home/SYNTHETIC/x"
+    "GET /home/example/x"
   ],
   [
     "hide",
-    "GET  /Users/SYNTHETIC/a"
+    "GET  /Users/example/a"
   ],
   [
     "hide",
-    "(GET /home/SYNTHETIC/x)"
+    "(GET /home/example/x)"
   ],
   [
     "hide",
-    "ログは/home/SYNTHETIC/x"
+    "ログは/home/example/x"
   ],
   [
     "hide",
-    "「/Users/SYNTHETIC/a」"
+    "「/Users/example/a」"
   ],
   [
     "hide",
-    "cp /tmp/SYNTHETIC/a /home/SYNTHETIC/b"
+    "cp /tmp/SYNTHETIC/a /home/example/b"
   ],
   [
     "hide",
-    "PATH=/usr/bin/x:/home/SYNTHETIC/bin"
+    "PATH=/usr/bin/x:/home/example/bin"
   ],
   [
     "hide",
-    "scp host:/home/SYNTHETIC/x ."
+    "scp host:/home/example/x ."
   ],
   [
     "hide",
-    "at run (/Users/SYNTHETIC/app/a.js:10:5)"
+    "at run (/Users/example/app/a.js:10:5)"
   ],
   [
     "hide",
-    "C:\\Users\\SYNTHETIC\\src\\a.cs:line 20"
+    "C:\\Users\\example\\src\\a.cs:line 20"
   ],
   [
     "hide",
@@ -371,27 +383,29 @@
   ],
   [
     "hide",
-    "cd /Users/SYNTHETIC && ls"
+    "cd /Users/example && ls"
   ],
   [
     "hide",
-    "[a](/Users/SYNTHETIC/a.md)"
+    "[a](/Users/example/a.md)"
   ],
   [
     "hide",
-    "**/home/SYNTHETIC/a**"
+    "**/home/example/a**"
+  ],
+  [
+    "shape",
+    "http://example.test:3000、/home/example/x",
+    "URL は空白・引用までをまとめて扱う。",
+    "http://example.test:3000、/home/example/x"
   ],
   [
     "hide",
-    "http://example.test:3000、/home/SYNTHETIC/x"
+    "--config=/home/example/c.yml"
   ],
   [
     "hide",
-    "--config=/home/SYNTHETIC/c.yml"
-  ],
-  [
-    "hide",
-    "-v /home/SYNTHETIC/d:/app"
+    "-v /home/example/d:/app"
   ],
   [
     "hide",
@@ -508,8 +522,8 @@
   [
     "shape",
     "SECRET_KEY_BASE=SYNTHETIC1",
-    "名前の末尾で判定する。",
-    "SECRET_KEY_BASE=SYNTHETIC1"
+    "単語の並びに secret がある。",
+    "SECRET_KEY_BASE=[伏せ字]"
   ],
   [
     "hide",
@@ -626,9 +640,7 @@
     "password：SYNTHETIC1"
   ],
   [
-    "shape",
-    "passwordField=SYNTHETIC1",
-    "名前の末尾で判定する。",
+    "hide",
     "passwordField=SYNTHETIC1"
   ],
   [
@@ -636,11 +648,15 @@
     "postgres://u:p@SYNTHETIC1@db/x"
   ],
   [
-    "hide",
+    "shape",
+    "mysqldump -u a -pSYNTHETIC1",
+    "短い引数は名前として扱わない。",
     "mysqldump -u a -pSYNTHETIC1"
   ],
   [
-    "hide",
+    "shape",
+    "docker login -u a -p SYNTHETIC1",
+    "短い引数は名前として扱わない。",
     "docker login -u a -p SYNTHETIC1"
   ],
   [
@@ -651,13 +667,13 @@
   ],
   [
     "shape",
-    "cursor://file/Users/SYNTHETIC/a",
+    "cursor://file/Users/example/a",
     "指定した根以外の経路と URL の経路は残す。",
-    "cursor://file/Users/SYNTHETIC/a"
+    "cursor://file/Users/example/a"
   ],
   [
     "shape",
-    "/Users/A B/c d/SYNTHETIC.txt",
+    "/Users/example/A B/c d/SYNTHETIC.txt",
     "空白はパスの終わり。",
     "作業場所 B/c d/SYNTHETIC.txt"
   ],
@@ -827,7 +843,7 @@
     "shape",
     "password?: string = \"SYNTHETIC1\"",
     "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "password?: string = \"SYNTHETIC1\""
+    "password?: [伏せ字] = \"SYNTHETIC1\""
   ],
   [
     "shape",
@@ -855,7 +871,7 @@
     "shape",
     "tokens: [\"SYNTHETIC1\",\"SYNTHETIC2\"]",
     "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "tokens: [\"[伏せ字]\",\"SYNTHETIC2\"]"
+    "tokens: [[伏せ字]]"
   ],
   [
     "shape",
@@ -866,8 +882,8 @@
   [
     "shape",
     "tokens: [SYNTHETIC1, SYNTHETIC2]",
-    "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "tokens: [[伏せ字], SYNTHETIC2]"
+    "対応する括弧の中を伏せる。",
+    "tokens: [[伏せ字]]"
   ],
   [
     "hide",
@@ -1041,7 +1057,7 @@
     "shape",
     "password: !!binary SYNTHETICabc=",
     "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "password: [伏せ字] SYNTHETICabc="
+    "password: !![伏せ字] SYNTHETICabc="
   ],
   [
     "keep",

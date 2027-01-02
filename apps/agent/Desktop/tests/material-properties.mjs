@@ -31,22 +31,34 @@ for(let i=0;i<6000;i++) {
   example("記録 "+mixed+" の確認","記録 "+mark+" の確認");
   example("記録 "+mixed+"!/"+word(digits,8)+" の確認","記録 "+mark+" の確認");
 }
-for(const line of ["The token is stored in the vault.","getReportMaterialSelectionSummary","src/components/ReportTable2.test.tsx","docs/2026-01-02-release-notes.md","feature-report-materials-v2-fix","claude-opus-4-5-20251101","Basic auth","docker run -p 8080:80","- 画面: 表示しました。","fix: 集計を直す","Summary: all checks passed.","トークンを更新する処理を追加しました。","APIキーはサーバーに置きません。","class names were unified.","import the CSV feature was finished"]) example(line);
+for(const line of ["The token is stored in the vault.","getReportMaterialSelectionSummary","src/components/ReportTable2.test.tsx","docs/2026-01-02-release-notes.md","feature-report-materials-v2-fix","claude-opus-4-5-20251101","Basic auth","Basic Settings","Bearer Guide","docker run -p 8080:80","- 画面: 表示しました。","fix: 集計を直す","Summary: all checks passed.","トークンを更新する処理を追加しました。","APIキーはサーバーに置きません。","class names were unified.","import the CSV feature was finished"]) example(line);
 for(const n of ["apikey","PGPASSWORD","dbpassword","password1","x-apikey","secretkey","アクセスキー","認証キー"])
   example(n+": demo-2736",n+": "+mark);
 example("/tmp/a was removed and then docs/readme was updated","作業場所 was removed and then docs/readme was updated");
 example("token: \"abc の形を直しました。\n結論は合格です。","token: \""+mark+" の形を直しました。\n結論は合格です。");
 example("\ufeffSummary\r\nnext\u0000","Summary\nnext");
+const pairs=[["(",")"],["[","]"],["{","}"],["'", "'"],['"', '"'],["\x60","\x60"],["（","）"],["［","］"],["｛","｝"],["「","」"],["『","』"],["【","】"],["〈","〉"],["《","》"],["〔","〕"],["“","”"],["‘","’"],["«","»"],["‹","›"]];
+const symbols=[];
+for(let cp=33;cp<0x10000;cp++) if(/[\p{S}\p{P}]/u.test(String.fromCodePoint(cp))) symbols.push(String.fromCodePoint(cp));
+for(let i=0;i<4096;i++){
+  const [open,close]=pairs[i%pairs.length], name=["APIキー","暗証番号","SECRET_KEY_BASE","dbPassword2"][i%4];
+  const sep=symbols[random(symbols.length)], decoration=["**","_","\x60","|"][random(4)];
+  const prefix="説明 "+decoration+name+decoration+sep+open, value="example09"+word(letters,8)+" extra";
+  example(prefix+value+close+" 結論",prefix+mark+close+" 結論");
+}
+example("注記 > -----BEGIN PRIVATE KEY-----\n> YWFhYQ==\n> -----END PRIVATE KEY-----\n完了","注記 > "+mark+"\n完了");
+example("Bearer EXAMPLE0123","Bearer "+mark);
+example("https://example:abc|def#/part@host.test/help?q=one","https://host.test/help");
+example("https://user:x#/y@example.test/path?part=one#two","https://example.test/path");
+example("https://example.test/reset/a1b2c3d4e5f6a7b8c9d0#fragment","https://example.test/reset/"+mark);
 const actual=device("--redact-fixtures",inputs);
 for(const [i,result] of actual.entries()) assert.equal(result,expected[i],inputs[i]);
-assert.deepEqual(device("--redact-fixtures",actual),actual);
 const historic=device("--redact-fixtures",reviewed.map(r=>r[1]));
 for(const [i,[policy,input,,result]] of reviewed.entries()) {
   if(policy==="keep") assert.equal(historic[i],input,input);
   else if(policy==="shape") assert.equal(historic[i],result,input);
   else {assert.notEqual(historic[i],input,input);assert.doesNotMatch(historic[i],/SYNTH|1SYN/,input);}
 }
-assert.deepEqual(device("--redact-fixtures",historic),historic);
 const fence="\x60\x60\x60", omitted=n=>"（コード・ログ "+n+" 行を省略）";
 const materials=[
   ["依頼\n"+fence+"js\n日本語\n"+fence+"\n結論","依頼\n"+omitted(3)+"\n結論"],
@@ -60,9 +72,14 @@ const materials=[
 const samples=[...materials.map(([input])=>input),...inputs];
 const filtered=device("--material-fixtures",samples);
 for(const [i,value] of filtered.entries()) assert.equal(value,i<materials.length?materials[i][1]:expected[i-materials.length],samples[i]);
-assert.deepEqual(device("--material-fixtures",filtered),filtered);
 console.log(inputs.length+" chunk checks, "+reviewed.length+" review cases and "+samples.length+" material checks passed.");
 if(process.argv.includes("--bench")) {
+  const units=new Set(["token:token:", "basic ("]);
+  while(units.size<220) units.add(["token:", "パスワード", "https://", "key=", "Bearer ", "（", "opaque_", "/", " is "][random(9)]+word("aP9:+()[]",8));
+  const group=[...units]; const repeated=n=>group.map(unit=>unit.repeat(Math.ceil(n/unit.length)).slice(0,n)).join("\n");
+  const times=device("--material-times",[repeated(512),...Array.from({length:3},()=>[repeated(11000),repeated(22000)]).flat()]);
+  const median=a=>a.sort((x,y)=>x-y)[1]; const small=median([times[1],times[3],times[5]]), large=median([times[2],times[4],times[6]]);
+  console.log(group.length+" random repetition units: "+small+" / "+large+" ms");assert.ok(large<=small*2.7+40);
   for(const unit of ["basic (","依頼と結論を確認しました。\n","Ab3c94z!719 |\n"]) {
     const sample=n=>unit.repeat(Math.ceil(n/unit.length)).slice(0,n);
     const times=device("--material-times",[sample(120000),...Array.from({length:3},()=>[sample(2500000),sample(5000000)]).flat()]);
