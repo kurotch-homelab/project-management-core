@@ -194,7 +194,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
         </Container>
         {owner && retryCandidates && <Container header={<Header variant="h2" description="今月の直近3件">未登録の候補</Header>}>
           {candidateReport?.status === "available" && (count === 0 ? <EmptyState title="今月の候補はありません。" /> :
-            <OwnerCandidateRows rows={candidateReport.periods.month.intervals.slice(0, 3)} timeZone={candidateReport.context.timeZone}
+            <OwnerCandidateRows rows={candidateReport.periods.month.intervals.slice(0, 3)} timeZone={candidateReport.context.timeZone} names={source}
               onSelect={id => setOwnerSelection({ id })} />)}
           <CandidateStatus report={candidateReport} retry={retryCandidates} />
           <PendingRegistrations status={registration} timeZone={summary.context.timeZone} names={source} />
@@ -211,7 +211,7 @@ export function Dashboard({ summary, source, example = false, owner = false, can
       </SpaceBetween>
       <ServiceStatus />
       </div></ContentLayout>
-      {ownerSelection && retryCandidates && <CandidatePanel selection={ownerSelection} report={candidateReport} status={registration} retry={retryCandidates}
+      {ownerSelection && retryCandidates && <CandidatePanel selection={ownerSelection} report={candidateReport} status={registration} names={source} retry={retryCandidates}
         onBack={() => setOwnerSelection(null)} />}
       {!example && (selectedClient || (owner && selectedId !== null && !data)) ? <ClientDetails key={selectedId} client={selectedClient} source={source} readFailed={failed} refreshing={refreshing}
         onBack={() => { returnFocus.current = selectedRow.current ?? listHeading.current; setSelection(null); }}

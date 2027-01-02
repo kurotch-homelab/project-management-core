@@ -41,6 +41,10 @@
     "reports/ReportEditor.tsx",
     "reports/useReportEdits.ts",
     "settings/ClientExtensions.tsx",
+    "settings/DevicePairing.tsx",
+    "settings/DevicesPage.tsx",
+    "settings/Workspaces.tsx",
+    "settings/devices.ts",
     "settings/McpPreview.tsx",
     "settings/McpSettings.tsx",
     "settings/MailSettings.tsx",
@@ -110,10 +114,17 @@
     "summary/routes",
     "summary/service",
     "sync/activity",
+    "sync/auth",
     "sync/batch",
     "sync/candidates",
+    "sync/devices",
+    "sync/owner-routes",
+    "sync/pairing",
     "sync/postgres",
-    "sync/routes"
+    "sync/routes",
+    "sync/scope",
+    "sync/transaction",
+    "sync/workspaces"
   ],
   "migrations": [
     "contracts/001_monthly_contracts.sql",
@@ -127,7 +138,8 @@
     "reports/001_report_drafts.sql",
     "reports/002_report_revisions.sql",
     "sync/001_device_events.sql",
-    "sync/002_candidate_scope.sql"
+    "sync/002_candidate_scope.sql",
+    "sync/003_device_pairing.sql"
   ],
   "domain": [
     "time/index",

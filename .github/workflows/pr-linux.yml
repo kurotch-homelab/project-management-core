@@ -67,7 +67,7 @@ jobs:
           tap=$(mktemp)
           trap 'rm -f "$tap"' EXIT
           sh packages/core-server/summary/with-demo-db.sh node --test --test-reporter=tap \
-            packages/core-server/*/postgres.test.mjs | tee "$tap"
+            packages/core-server/*/postgres.test.mjs packages/core-server/sync/pairing.test.mjs | tee "$tap"
           grep -Fx '# skipped 0' "$tap"
 
       - name: Install Chromium system libraries and fonts

@@ -168,10 +168,14 @@ function readTimeEntries<T extends { id: string }>(read: Read, identity: Awaited
     row => projectRow(entry(row, organizationId, userId, memberId, scope), row), filter);
 }
 
+/** The verified member of the connection, without reading any work records. */
+export async function readSolidtimeIdentity(connection: SolidtimeConnection) {
+  return resolveIdentity(makeReader(connection), connection.organizationId, connection.expectedUserId);
+}
+
 /** Check the credential and membership without reading any work records. */
 export async function checkSolidtimeMembership(connection: SolidtimeConnection) {
-  const read = makeReader(connection);
-  await resolveIdentity(read, connection.organizationId, connection.expectedUserId);
+  await readSolidtimeIdentity(connection);
 }
 
 async function loadCatalog(connection: SolidtimeConnection) {

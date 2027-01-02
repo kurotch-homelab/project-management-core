@@ -21,6 +21,10 @@ test("extension ids are checked before anything is shown", () => {
     { pages: [page("a")], connections: [{ id: "a", title: "例", load }] }, { banners: [{ id: "b", load }, { id: "b", load }] },
   ]) assert.throws(() => checkExtensions({ ...none, ...extensions }), /重複/);
   assert.throws(() => checkExtensions({ ...none, pages: [page("a", "other")] }), /区分が不正/);
+  for (const deviceAppUrl of ["https://example.test/app", "/app/"]) checkExtensions({ ...none, deviceAppUrl });
+  for (const deviceAppUrl of ["", "http://example.test/app", "//example.test/app", "/\\example.test", "javascript:alert(1)", "https://"]) {
+    assert.throws(() => checkExtensions({ ...none, deviceAppUrl }), /deviceAppUrl/);
+  }
   // Login returns to the connections page.
   for (const id of ["home", "settings", "missing", "connections"]) {
     assert.throws(() => checkExtensions({ ...none, hiddenPages: [id] }), new RegExp(`hiddenPages.*${id}`));

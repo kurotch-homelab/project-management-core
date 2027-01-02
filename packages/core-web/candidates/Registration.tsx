@@ -50,7 +50,7 @@ export function Registration({ period, row, report, status, refresh, settled }: 
   period: Period; row: CandidateInterval; report: CandidateReport; status: Extract<RegistrationStatus, { enabled: true }>;
   refresh: () => void; settled: (message: string) => void;
 }) {
-  const { start, end } = row;
+  const { start, end, projectId } = row;
   const [review, setReview] = useState<Review>();
   const [choice, setChoice] = useState("");
   const [message, setMessage] = useState("");
@@ -61,9 +61,11 @@ export function Registration({ period, row, report, status, refresh, settled }: 
       if (controller.signal.aborted) return;
       if (!sameIdentity(data.scope, status.scope) || data.scope.userId !== status.scope.userId) throw new Error();
       setReview(data);
+      // The owner's choice for the workspace comes first. It is still shown, and confirmed like any other.
+      setChoice(data.options.find(option => option.id === projectId)?.confirmation ?? "");
     }).catch(() => { if (!controller.signal.aborted) setMessage("登録対象を再取得してください。"); });
     return () => controller.abort();
-  }, [status, period, start, end]);
+  }, [status, period, start, end, projectId]);
   async function confirm() {
     if (submitted.current || !choice) return;
     submitted.current = true;

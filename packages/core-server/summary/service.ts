@@ -1,6 +1,6 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { forecastMonth } from "@project-management/domain/forecast";
-import { findUnregisteredTime } from "@project-management/domain/candidates";
+import { findCandidates, type DeviceActivity as Observations } from "@project-management/domain/candidates";
 import { evaluateMonthlyContract, type MonthlyTotals } from "@project-management/domain/contracts";
 import {
   billableTimeByDay, candidateTimeByDay, summaryCalendar, summaryRange,
@@ -20,7 +20,7 @@ interface Records {
 
 type DeviceActivity =
   | ScopedActivity
-  | { status: "available"; intervals: readonly { start: string; end: string }[] }
+  | ({ status: "available" } & Observations)
   | { status: "unconnected" | "unavailable" };
 
 export interface SummarySources {
@@ -63,7 +63,7 @@ async function periodReader(sources: SummarySources, range: ReturnType<typeof su
   const details = !clientIds && includeCandidates && complete && "devices" in device
     ? candidateReport(context, device, records.entries) : null;
   const candidateDays = !clientIds && !details && complete && device.status === "available"
-    ? candidateTimeByDay(context, findUnregisteredTime(context, device.intervals, records.entries).intervals, range) : null;
+    ? candidateTimeByDay(context, findCandidates(context, device, records.entries), range) : null;
 
   // Personal device intervals have no client membership, even for an empty timeline.
   const unknownStatus = device.status === "unconnected" ? "unconnected"

@@ -173,7 +173,7 @@ export function billableTimeByDay(context: TimeContext, entries: readonly TimeEn
   return splitDays(context, range, billableIntervals(entries, context.memberId, asOf));
 }
 
-/** Intervals returned by findUnregisteredTime are already disjoint and clipped to the snapshot. */
+/** Intervals returned by findUnregisteredTime and findCandidates are already disjoint and clipped to the snapshot. */
 export function candidateTimeByDay(context: TimeContext, intervals: readonly { start: string; end: string }[], range: DateRange) {
   return splitDays(context, range, intervals.map(({ start, end }) => ({
     start: parseInstant(start).epochMilliseconds / 1000,

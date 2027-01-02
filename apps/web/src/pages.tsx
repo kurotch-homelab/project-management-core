@@ -28,6 +28,10 @@ export async function loadPage(id: CorePageId, site: SiteKind): Promise<Loaded> 
       const { ConnectionsPage } = await import("@project-management/core-web/settings");
       return { default: () => <ConnectionsPage panels={extensions.connections} /> };
     }
+    case "devices": {
+      const { DevicesPage } = await import("@project-management/core-web/devices");
+      return { default: () => <DevicesPage downloadUrl={extensions.deviceAppUrl} /> };
+    }
     case "mail": return { default: (await import("@project-management/core-web/mail")).MailSettings };
     case "mcp": return { default: (await import("@project-management/core-web/mcp")).McpSettings };
   }

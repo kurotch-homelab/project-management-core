@@ -16,8 +16,13 @@
       "properties": {
         "startDate": {"$ref": "./common.schema.json#/$defs/Date"}, "endDateExclusive": {"$ref": "./common.schema.json#/$defs/Date"},
         "seconds": {"anyOf": [{"$ref": "./common.schema.json#/$defs/Seconds"}, {"type": "null"}]},
-        "intervals": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["start", "end", "seconds"],
-          "properties": {"start": {"$ref": "./common.schema.json#/$defs/Instant"}, "end": {"$ref": "./common.schema.json#/$defs/Instant"}, "seconds": {"type": "integer", "minimum": 1}}}}
+        "intervals": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["start", "end", "seconds", "workspaces", "projectId", "allocated", "open"],
+          "properties": {
+            "workspaces": {"description": "この候補のもとになった作業場所。v1 の観測だけの候補では空", "type": "array", "uniqueItems": true, "items": {"$ref": "./devices.schema.json#/$defs/WorkspaceName"}},
+            "projectId": {"description": "作業場所に割り当てた案件", "anyOf": [{"$ref": "./common.schema.json#/$defs/Id"}, {"type": "null"}]},
+            "allocated": {"description": "重なった作業の時間を分けた候補。開始と終了は観測した時刻ではない", "type": "boolean"},
+            "open": {"description": "まだ伸びる可能性があり、登録できない", "type": "boolean"},
+            "start": {"$ref": "./common.schema.json#/$defs/Instant"}, "end": {"$ref": "./common.schema.json#/$defs/Instant"}, "seconds": {"type": "integer", "minimum": 1}}}}
       }
     }
   }
