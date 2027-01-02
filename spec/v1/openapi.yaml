@@ -196,6 +196,7 @@ paths:
     post:
       operationId: confirmRegistration
       summary: 明示的な確認後に全登録区間・候補・所属を再取得して模擬登録する
+      description: 本人が確認した内容は予約を保存した時点で確定する。その後の作業場所や端末の変更は、次の候補から効く。
       requestBody:
         required: true
         content:

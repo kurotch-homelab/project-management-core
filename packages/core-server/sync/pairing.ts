@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { sha256 } from "./auth.ts";
-import { scopeColumns, scopeValues, type OwnerScope } from "./scope.ts";
+import { lockCandidates, scopeColumns, scopeKey, scopeOf, scopeValues, type OwnerScope, type ScopeRow } from "./scope.ts";
 import { transaction } from "./transaction.ts";
 
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -40,17 +40,14 @@ export async function createPairing(pool: Pool, scope: OwnerScope, deviceId?: st
   });
 }
 
-interface Pairing {
-  owner_issuer: string; owner_subject: string; connection_id: string; organization_id: string; user_id: string; member_id: string;
-  device_id: string | null; used_digest: Buffer | null;
-}
+interface Pairing extends ScopeRow { device_id: string | null; used_digest: Buffer | null }
 
 // 365 days of 24 hours, whatever the time zone of the database session.
 const deviceExpiry = "date_trunc('second', clock_timestamp()) + interval '8760 hours'";
 
+/** The caller holds the lock of the scope, so numbers are given out one at a time. */
 async function addDevice(db: PoolClient, pairing: Pairing, { credentialDigest, name, platform }: Registration) {
-  const scope = [pairing.owner_issuer, pairing.owner_subject, pairing.connection_id, pairing.organization_id, pairing.user_id, pairing.member_id];
-  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", [JSON.stringify(scope)]);
+  const scope = scopeValues(scopeOf(pairing));
   const { rows: [{ number }] } = await db.query<{ number: number }>(`SELECT coalesce(max(display_number), 0) + 1 AS number
     FROM public.sync_devices WHERE (${scopeColumns}) = ($1, $2, $3, $4, $5, $6)`, scope);
   const deviceId = randomUUID();
@@ -81,8 +78,11 @@ export async function registerDevice(pool: Pool, input: Registration): Promise<R
   const codeDigest = sha256(code);
   return transaction(pool, async db => {
     // Concurrent requests for one code queue here, and read its state only after the wait.
-    const locked = await db.query("SELECT 1 FROM public.device_pairings WHERE code_digest = $1 FOR UPDATE", [codeDigest]);
-    if (!locked.rowCount) return undefined;
+    const { rows: [named] } = await db.query<ScopeRow>(
+      `SELECT ${scopeColumns} FROM public.device_pairings WHERE code_digest = $1 FOR UPDATE`, [codeDigest]);
+    if (!named) return undefined;
+    // A reconnected device brings its records back, which can change a candidate that is being registered.
+    await lockCandidates(db, scopeKey(scopeOf(named)));
     const { rows: [pairing] } = await db.query<Pairing>(
       "SELECT * FROM public.device_pairings WHERE code_digest = $1 AND expires_at > clock_timestamp()", [codeDigest]);
     if (!pairing || (pairing.used_digest && !pairing.used_digest.equals(input.credentialDigest))) return undefined;

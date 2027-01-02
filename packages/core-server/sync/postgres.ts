@@ -1,12 +1,15 @@
 import type { Pool } from "pg";
 import { lockAuthorizedDevice, type AuthorizedDevice } from "./auth.ts";
 import type { DeviceEvent } from "./batch.ts";
+import { lockDeviceTurn, shareCandidates } from "./scope.ts";
 
 export async function saveEvents(pool: Pool, device: AuthorizedDevice, events: DeviceEvent[]) {
   const { deviceId } = device;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await lockDeviceTurn(client, deviceId);
+    await shareCandidates(client, deviceId);
     const previous = await lockAuthorizedDevice(client, device);
     if (previous === undefined) {
       await client.query("ROLLBACK");

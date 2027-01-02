@@ -4,6 +4,7 @@ import { authorizedDevice, jsonContent, lockAuthorizedDevice, readText } from ".
 import { identifier, maxBatchBytes, maxBodyBytes, parseBatch, parseWire, plainText, record, replyVersion } from "./batch.ts";
 import { registerDevice } from "./pairing.ts";
 import { saveEvents } from "./postgres.ts";
+import { lockDeviceTurn } from "./scope.ts";
 import { transaction } from "./transaction.ts";
 
 export function receiveDeviceEvents(pool: Pool | null): Handler {
@@ -48,13 +49,16 @@ export function receiveDeviceStatus(pool: Pool | null): Handler {
         return c.json({ protocolVersion, code: "invalidRequest" }, 400);
       }
       if (value.deviceId !== device.deviceId) return expired();
-      const saved = await transaction(pool, async db => {
-        if (await lockAuthorizedDevice(db, device) === undefined) return undefined;
+      const receivedThrough = await transaction(pool, async db => {
+        // The device may number its unsent events anew from this position, so a batch being saved comes first.
+        await lockDeviceTurn(db, device.deviceId);
+        const through = await lockAuthorizedDevice(db, device);
+        if (through === undefined) return undefined;
         await db.query("UPDATE public.sync_devices SET app_version = $2, pending = $3, last_seen_at = clock_timestamp() WHERE device_id = $1",
           [device.deviceId, value.appVersion, value.pending]);
-        return true;
+        return Number(through);
       });
-      return saved ? c.body(null, 204) : expired();
+      return receivedThrough === undefined ? expired() : c.json({ protocolVersion, receivedThrough });
     } catch {
       return c.body(null, 503);
     }
