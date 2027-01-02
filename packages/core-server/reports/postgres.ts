@@ -3,7 +3,8 @@ import type { Pool, PoolClient } from "pg";
 import { readReview, updateReview, type ReportChange } from "./review.ts";
 import { HTTPException } from "hono/http-exception";
 import type { ReportSources } from "./plan.ts";
-import type { Basis } from "./routing.ts";
+import { basisState, concerns, lockOwner, materialProject, readRouting, type Basis, type Routing } from "./standing.ts";
+import type { OwnerScope } from "../sync/scope.ts";
 
 export interface ReportTarget { scope: string; clientId: string; extensionId: string; period: string }
 export interface Original { version: number; included: number; excluded: number; body: string }
@@ -26,6 +27,8 @@ export interface ReportJob {
   id: string;
   state: "pending" | "completed" | "denied" | "failed";
   original: Original | null;
+  /** An assignment or membership behind the finished text has changed since. */
+  moved?: true;
   /** Present for drafts written by a device. */
   generation?: ReportGeneration;
 }
@@ -68,6 +71,23 @@ export function discardRuns(db: PoolClient, target: ReportTarget, id: string) {
     WHERE ${settingKey} AND job_id=$4 AND state IN ('running','received')`, [...params(target).slice(0, 3), id]);
 }
 
+/** The name of a workspace can say as much as its text. Leave out those of other clients, also in earlier drafts. */
+function shownSources(sources: ReportSources | null, clientId: string, routing: Routing) {
+  return sources && { ...sources, workspaces: sources.workspaces.filter(workspace => concerns(workspace, clientId, routing)),
+    unused: sources.unused.filter(row => concerns(row.workspace, clientId, routing)) };
+}
+
+/** What a server does for a draft from bullets. Each step checks the session and permissions again. */
+export interface BulletWork<T> {
+  /** Reads what is not in the database. */
+  open(): Promise<OwnerScope>;
+  /** Chooses the input under the lock of the owner. */
+  select(db: PoolClient, setting: number): Promise<T>;
+  write(selected: T): Promise<Generated>;
+  /** Under the lock again, in the transaction that saves. False if the input has to be chosen again. */
+  holds(db: PoolClient, output: Generated): Promise<boolean>;
+}
+
 /** How long a server may be silent before another one takes over its job. */
 export const workerLease = "interval '2 minutes'";
 export const workerFree = "(worker IS NULL OR worker_until <= clock_timestamp())";
@@ -87,7 +107,7 @@ export function reportStore(pool: Pool) {
   }
 
   return {
-    review(target: ReportTarget, id: string, version: number, check: () => Promise<void>, operation?: ReportChange | { action: "export"; revision: number }) {
+    review(target: ReportTarget, id: string, version: number, check: () => Promise<OwnerScope>, operation?: ReportChange | { action: "export"; revision: number }) {
       return transaction(async db => {
         if (await lockSetting(db, target) !== version) throw new HTTPException(409);
         await lockPeriod(db, target);
@@ -100,8 +120,11 @@ export function reportStore(pool: Pool) {
           await updateReview(db, period, review, operation);
         }
         // Re-resolve the active owner and catalog after any wait for the setting or report lock.
-        await check();
-        return review;
+        const owner = await check();
+        const { rows: [job] } = await db.query<{ basis: unknown }>(`SELECT basis - 'materials' - 'inherited' - 'records' AS basis FROM public.report_jobs WHERE ${jobKey}`, [...period, id]);
+        const moved = basisState(job.basis, target.clientId, await readRouting(db, owner)) === "changed";
+        if (moved && operation?.action === "approve" && !operation.moved) throw new HTTPException(409);
+        return { ...review, ...(moved && { moved: true as const }) };
       });
     },
 
@@ -119,13 +142,14 @@ export function reportStore(pool: Pool) {
       });
     },
 
-    list(target: ReportTarget, id: string | undefined, authorize: () => void, version?: number) {
+    list(target: ReportTarget, id: string | undefined, authorize: () => void, owner: OwnerScope, version?: number) {
       return transaction(async db => {
         const current = await lockSetting(db, target);
         if (version !== undefined && version !== current) throw new HTTPException(409);
         const args = params(target);
         if (id) args.push(id);
-        const { rows } = await db.query<ReportJob & { method: ReportMethod; generation: ReportGeneration }>(`SELECT j.id,j.state,j.method,
+        const { rows } = await db.query<ReportJob & { method: ReportMethod; generation: ReportGeneration; basis: unknown }>(`SELECT j.id,j.state,j.method,
+          j.basis - 'materials' - 'inherited' - 'records' AS basis,
           CASE WHEN o.job_id IS NOT NULL THEN json_build_object('version',o.version,'included',o.included,
             'excluded',o.excluded,'body',o.body) END AS original,
           CASE WHEN j.method='ai' THEN json_build_object('origin',j.origin,'reason',j.reason,'sources',j.summary,
@@ -142,9 +166,11 @@ export function reportStore(pool: Pool) {
           LEFT JOIN public.report_runs r ON (r.scope,r.client_id,r.extension_id,r.job_id)
             = (j.scope,j.client_id,j.extension_id,j.id) AND r.state IN ('running','received')
           ORDER BY j.created_at DESC,j.id DESC`, args);
+        const routing = await readRouting(db, owner);
         authorize();
-        return rows.map(({ id, state, original, method, generation }) =>
-          ({ row: { id, state, original, ...(generation && { generation }) } as ReportJob, method }));
+        return rows.map(({ id, state, original, method, generation, basis }) => ({ method, row: { id, state, original,
+          ...(basisState(basis, target.clientId, routing) === "changed" && { moved: true }),
+          ...(generation && { generation: { ...generation, sources: shownSources(generation.sources, target.clientId, routing) } }) } as ReportJob }));
       });
     },
 
@@ -152,7 +178,7 @@ export function reportStore(pool: Pool) {
      * Takes a pending job of this method for one server. Another one can take it over when the lease ends, so a stopped
      * server never blocks it, and only the holder can finish it. Nothing is locked while `generate` reads and writes.
      */
-    async execute(target: ReportTarget, id: string, generate: () => Promise<Generated>, authorize: () => void) {
+    async execute<T>(target: ReportTarget, id: string, work: BulletWork<T>) {
       const args = [...params(target), id];
       const worker = randomUUID();
       const { rows: [job] } = await pool.query<{ setting_version: number }>(`UPDATE public.report_jobs
@@ -161,34 +187,39 @@ export function reportStore(pool: Pool) {
       if (!job) return;
       const renewal = setInterval(() => void pool.query(`UPDATE public.report_jobs SET worker_until=clock_timestamp()+${workerLease}
         WHERE ${jobKey} AND worker=$6`, [...args, worker]).catch(() => {}), 30_000);
-      const enabled = async (db: PoolClient) => { if (await lockSetting(db, target) !== job.setting_version) throw new HTTPException(403); };
+      const locked = async (db: PoolClient, owner: OwnerScope) => {
+        await lockOwner(db, owner);
+        if (await lockSetting(db, target) !== job.setting_version) throw new HTTPException(403);
+      };
+      const held = async (db: PoolClient) => (await db.query(`SELECT 1 FROM public.report_jobs WHERE ${jobKey} AND state='pending' AND worker=$6 FOR UPDATE`, [...args, worker])).rowCount === 1;
       let state: ReportJob["state"] = "failed";
-      let output: Generated | undefined;
+      let reason: string | null = null;
       try {
-        await transaction(enabled);
-        output = await generate();
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const owner = await work.open();
+          const selected = await transaction(async db => {
+            await locked(db, owner);
+            return work.select(db, job.setting_version);
+          });
+          const output = await work.write(selected);
+          const finished = await transaction(async db => {
+            await locked(db, owner);
+            if (!await work.holds(db, output)) return false;
+            if (await held(db)) await completeJob(db, target, id, output);
+            return true;
+          });
+          if (finished) return;
+        }
+        reason = "changed";
       } catch (error) {
+        // A lost database says nothing about the job. Its lease ends, and it is taken up again.
+        if (!(error instanceof HTTPException) && typeof (error as { code?: unknown }).code === "string") throw error;
         state = refused(error) ? "denied" : "failed";
       } finally { clearInterval(renewal); }
       await transaction(async db => {
-        if (output) {
-          try {
-            await enabled(db);
-            authorize();
-          } catch (error) {
-            if (!refused(error)) throw error;
-            output = undefined;
-            state = "denied";
-          }
-        }
-        const { rowCount } = await db.query(`SELECT 1 FROM public.report_jobs WHERE ${jobKey} AND state='pending' AND worker=$6 FOR UPDATE`, [...args, worker]);
-        if (!rowCount) return;
-        if (output) await completeJob(db, target, id, output);
-        else await db.query(`UPDATE public.report_jobs SET state=$6,worker=NULL,worker_until=NULL WHERE ${jobKey}`, [...args, state]);
+        if (await held(db)) await db.query(`UPDATE public.report_jobs SET state=$6,reason=$7,worker=NULL,worker_until=NULL WHERE ${jobKey}`, [...args, state, reason]);
       });
     },
-
-    enabled: (target: ReportTarget) => transaction(db => lockSetting(db, target)),
 
     /** Stops a draft that a device has not finished. It can be made from bullets instead, under the same request. */
     change(target: ReportTarget, id: string, version: number, action: "cancel" | "bullets", authorize: () => void) {
@@ -208,21 +239,38 @@ export function reportStore(pool: Pool) {
       });
     },
 
-    /** The materials a finished draft was made from, oldest first. Deleted ones keep their place without the text. */
-    async evidence(target: ReportTarget, id: string, version: number, offset: number, limit: number) {
-      await transaction(async db => { if (await lockSetting(db, target) !== version) throw new HTTPException(409); });
-      const { rows: [job] } = await pool.query<{ basis: Basis | null }>(`SELECT basis FROM public.report_jobs WHERE ${jobKey}`, [...params(target), id]);
-      if (!job) throw new HTTPException(404);
-      const all = new Map([...job.basis?.inherited ?? [], ...job.basis?.materials ?? []].map(row => [row[0], row]));
-      const { rows } = await pool.query<{ id: string; at: Date; kind: string; text: string | null }>(
-        "SELECT id,at,kind,text FROM public.report_materials WHERE scope=$1 AND id=ANY($2)", [target.scope, [...all.keys()]]);
-      const saved = new Map(rows.map(row => [row.id, row]));
-      const ordered = [...all.values()].sort((a, b) => a[3].localeCompare(b[3]) ||
-        (saved.get(a[0])?.at.getTime() ?? 0) - (saved.get(b[0])?.at.getTime() ?? 0) || (a[0] < b[0] ? -1 : 1));
-      return { total: ordered.length, materials: ordered.slice(offset, offset + limit).map(([materialId, workspace, projectId, day]) => {
-        const row = saved.get(materialId);
-        return { id: materialId, workspace, projectId, day, at: row?.at.toISOString() ?? null, kind: row?.kind ?? null, text: row?.text ?? null };
-      }) };
+    /**
+     * The materials a finished draft was made from, oldest first, as far as they belong to the client now. The others are
+     * only counted. Deleted and expired ones keep their place without the text.
+     */
+    async evidence(target: ReportTarget, id: string, version: number, offset: number, limit: number, owner: OwnerScope) {
+      return transaction(async db => {
+        await lockOwner(db, owner);
+        if (await lockSetting(db, target) !== version) throw new HTTPException(409);
+        const { rowCount } = await db.query(`SELECT 1 FROM public.report_jobs WHERE ${jobKey}`, [...params(target), id]);
+        if (!rowCount) throw new HTTPException(404);
+        const used = `SELECT DISTINCT ON (ref->>0) ref->>0 AS id, ref->>1 AS workspace, ref->>3 AS day FROM public.report_jobs,
+          jsonb_array_elements(coalesce(basis->'inherited','[]')||coalesce(basis->'materials','[]')) AS ref WHERE ${jobKey} ORDER BY ref->>0`;
+        const { rows: places } = await db.query<{ workspace: string; day: string; count: number }>(
+          `SELECT workspace,day,count(*)::int AS count FROM (${used}) used GROUP BY workspace,day`, [...params(target), id]);
+        const routing = await readRouting(db, owner);
+        const shown = places.flatMap(({ workspace, day, count }) => {
+          const projectId = materialProject(workspace, day, target.clientId, routing);
+          return projectId ? [{ workspace, day, count, projectId }] : [];
+        });
+        const total = shown.reduce((sum, place) => sum + place.count, 0);
+        const { rows } = await db.query<{ id: string; workspace: string; projectId: string; day: string; at: Date | null; kind: string | null; text: string | null }>(`
+          WITH page AS (
+            SELECT used.id,used.workspace,used.day,place.project_id,m.at FROM (${used}) used
+            JOIN unnest($6::text[],$7::text[],$8::text[]) AS place(workspace,day,project_id) USING (workspace,day)
+            LEFT JOIN public.report_materials m ON m.scope=$1 AND m.id=used.id
+            ORDER BY used.day,m.at NULLS LAST,used.id LIMIT $9 OFFSET $10
+          ) SELECT page.id,page.workspace,page.project_id AS "projectId",page.day,page.at,m.kind,m.text
+          FROM page LEFT JOIN public.report_materials m ON m.scope=$1 AND m.id=page.id ORDER BY page.day,page.at NULLS LAST,page.id`,
+        [...params(target), id, shown.map(p => p.workspace), shown.map(p => p.day), shown.map(p => p.projectId), limit, offset]);
+        return { total, hidden: places.reduce((sum, place) => sum + place.count, 0) - total,
+          materials: rows.map(row => ({ ...row, at: row.at?.toISOString() ?? null })) };
+      });
     },
   };
 }

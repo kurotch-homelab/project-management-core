@@ -2,13 +2,12 @@ import { randomUUID } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Pool, PoolClient } from "pg";
 import { extensionScopeKey } from "../extensions/registry.ts";
-import { indexMemberships } from "../projects/membership.ts";
 import { transaction } from "../sync/transaction.ts";
-import { readWorkspaceAssignments } from "../sync/workspaces.ts";
 import { reportMonths, type ReportConfiguration } from "./materials.ts";
 import { periodRange, routedMaterials, usableReports } from "./plan.ts";
 import { lockPeriod, lockSetting, refused, targetParams, type ReportTarget } from "./postgres.ts";
 import type { ReportSession } from "./routes.ts";
+import { lockOwner, readRouting } from "./standing.ts";
 
 const startHour = 5;
 const catchUpDays = 7;
@@ -27,6 +26,11 @@ export function duePeriods(now: Date, timeZone: string) {
   if (today.day <= catchUpDays) periods.push(today.subtract({ months: 1 }).toString().slice(0, 7));
   return periods;
 }
+
+/** Automatic drafts are on, and were before the period was over. `due.until` is its end. */
+const switchedOn = `a.enabled IS NOT FALSE AND due.until > greatest(e.enabled_at,a.enabled_at,g.first_at)`;
+const switches = `LEFT JOIN public.report_automation a ON (a.scope,a.client_id,a.extension_id)=(e.scope,e.client_id,e.extension_id)
+      JOIN (SELECT scope,min(first_at) AS first_at FROM public.report_generators GROUP BY scope) g ON g.scope=e.scope`;
 
 /** Started in this scope since midnight. */
 async function startedToday(db: Pool | PoolClient, scope: string, now: Date, timeZone: string) {
@@ -48,9 +52,8 @@ export async function startDueReports(pool: Pool, providers: ReadonlyMap<string,
   const { rows } = await pool.query<{ scope: string; client_id: string; extension_id: string; period: string; version: number }>(`
     SELECT e.scope,e.client_id,e.extension_id,e.version,due.period
     FROM public.client_extensions e CROSS JOIN unnest($1::text[],$2::timestamptz[],$3::timestamptz[]) WITH ORDINALITY AS due(period,first,until,turn)
-      LEFT JOIN public.report_automation a ON (a.scope,a.client_id,a.extension_id)=(e.scope,e.client_id,e.extension_id)
-      JOIN (SELECT scope,min(first_at) AS first_at FROM public.report_generators GROUP BY scope) g ON g.scope=e.scope
-    WHERE e.enabled AND e.extension_id=ANY($4) AND a.enabled IS NOT FALSE AND due.until > greatest(e.enabled_at,a.enabled_at,g.first_at)
+      ${switches}
+    WHERE e.enabled AND e.extension_id=ANY($4) AND ${switchedOn}
       AND NOT EXISTS (SELECT 1 FROM public.report_automatic_periods p
         WHERE (p.scope,p.client_id,p.extension_id,p.period)=(e.scope,e.client_id,e.extension_id,due.period))
       AND NOT EXISTS (SELECT 1 FROM public.report_jobs j WHERE (j.scope,j.client_id,j.extension_id,j.period)=(e.scope,e.client_id,e.extension_id,due.period)
@@ -67,16 +70,22 @@ export async function startDueReports(pool: Pool, providers: ReadonlyMap<string,
   for (const row of rows) {
     const { reports } = providers.get(row.extension_id)!;
     const target: ReportTarget = { scope: row.scope, clientId: row.client_id, extensionId: row.extension_id, period: row.period };
-    if (row.scope !== scope || !session.clients.some(client => client.id === row.client_id) ||
-        !reportMonths(reports, session.scope, row.client_id).includes(row.period.slice(0, 7))) continue;
+    const granted = () => reportMonths(reports, session.scope, row.client_id);
+    if (row.scope !== scope || !session.clients.some(client => client.id === row.client_id) || !granted().includes(row.period.slice(0, 7))) continue;
     try {
       await transaction(pool, async db => {
+        await lockOwner(db, session.scope);
         if (await lockSetting(db, target) !== row.version) return undefined;
         await lockPeriod(db, target);
-        const assignments = await readWorkspaceAssignments(db, session.scope);
-        const memberships = indexMemberships(await session.memberships(db));
-        const { used } = await routedMaterials(db, row.scope, row.client_id, row.period, timeZone, assignments, memberships);
-        if (!used.length && !(row.period.length === 7 && (await usableReports(db, target, row.period, assignments, memberships)).length)) return undefined;
+        // The owner can have turned it off while this waited.
+        const { rowCount: on } = await db.query(`SELECT 1 FROM public.client_extensions e CROSS JOIN (SELECT $4::timestamptz AS until) due ${switches}
+          WHERE e.scope=$1 AND e.client_id=$2 AND e.extension_id=$3 AND e.enabled AND ${switchedOn}`,
+        [row.scope, row.client_id, row.extension_id, periodRange(row.period, timeZone).until]);
+        const months = granted();
+        if (!on || !months.includes(row.period.slice(0, 7))) return undefined;
+        const routing = await readRouting(db, session.scope, new Set(session.projects.map(project => project.id)));
+        const { used } = await routedMaterials(db, row.scope, row.client_id, row.period, timeZone, routing);
+        if (!used.length && !(row.period.length === 7 && (await usableReports(db, target, row.period, routing, months)).length)) return undefined;
         // A device that was off all night is still sending. Wait until its materials have settled.
         const latest = Math.max(0, ...used.map(material => material.receivedAt.getTime()));
         const { rows: [{ settled }] } = await db.query<{ settled: boolean }>("SELECT $1::timestamptz <= clock_timestamp() - interval '10 minutes' AS settled", [new Date(latest)]);

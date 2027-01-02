@@ -78,6 +78,29 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) test(`a dev
   assert.deepEqual([await evidence.getByRole("listitem").count(), await evidence.locator("img").count()], [3, 0]);
   assert.ok(!(await page.getByRole("main").innerText()).includes("B社の帳票"));
   await shot("report-finished");
+  await page.evaluate(() => scrollTo(0, 0));
+  // The workspace turns out to belong to the other company. The draft stays, with a warning and a question before approval.
+  await f.assign("app-a", projectB);
+  await button("下書きの履歴を更新").press("Enter");
+  await page.getByText("作成後に割り当てが変わりました。内容を確認して作り直してください。").waitFor();
+  await button("元の素材を見る").press("Enter");
+  await evidence.getByText("3 件は、割り当てが変わったため表示しません。").waitFor();
+  assert.equal(await evidence.getByRole("listitem").count(), 0);
+  await body.waitFor();
+  await shot("report-moved");
+  await button("この版を承認").press("Enter");
+  const doubt = page.getByRole("dialog", { name: "割り当てが変わった下書きを承認しますか" });
+  await doubt.waitFor();
+  await shot("report-moved-delete");
+  await doubt.getByRole("button", { name: "やめる" }).press("Enter");
+  await page.getByText("本文 1 版　未承認", { exact: true }).waitFor();
+  await button("この版を承認").press("Enter");
+  await doubt.getByRole("button", { name: "確認したので承認" }).press("Enter");
+  await page.getByText("本文 1 版　承認済み", { exact: true }).waitFor();
+  await f.assign("app-a", projectA);
+  await button("下書きの履歴を更新").press("Enter");
+  await body.waitFor();
+  assert.equal(await page.getByText("作成後に割り当てが変わりました", { exact: false }).count(), 0);
   await body.fill("本人の修正");
 
   // Another attempt asks about the unsaved text first, then fails with a reason.

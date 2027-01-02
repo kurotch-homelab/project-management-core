@@ -1,4 +1,5 @@
 import type { ReportPromptContext } from "./prompts.ts";
+import { extractReport, plain } from "./redact.ts";
 
 export interface ReportSection { projectId: string; text: string }
 
@@ -8,6 +9,14 @@ export interface ReportSection { projectId: string; text: string }
  * empty where nothing was written, and `overview` is what came before the first project.
  */
 export type FinishReport = (context: Readonly<ReportPromptContext>, text: string, sections: readonly ReportSection[], overview: string) => string;
+
+/** The one report a device returned, or null if it is unclear where it begins or ends. Nothing may stand around it. */
+export function readReport(output: string, maximum: number) {
+  const text = plain(output).trim();
+  const marks = text.match(/<\s*\/?\s*REPORT\b[^>]*>/gi) ?? [];
+  return marks.length === 2 && marks[0] === "<REPORT>" && marks[1] === "</REPORT>" && text.startsWith("<REPORT>") && text.endsWith("</REPORT>")
+    ? extractReport(text, maximum) : null;
+}
 
 export const finishedMaximum = 100_000;
 

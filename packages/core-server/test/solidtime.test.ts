@@ -357,7 +357,7 @@ test("report material keeps only completed billable work with its own descriptio
   const read = await readSolidtimeMaterials(config);
   assert.deepEqual({ organizationId: read.organizationId, userId: read.userId, memberId: read.memberId },
     { organizationId, userId, memberId });
-  assert.deepEqual(read.materials, [{ projectId: uuid(21), start: at("09:00"), end: at("09:10"), text: "設計レビュー" }]);
+  assert.deepEqual(read.materials, [{ id: uuid(501), projectId: uuid(21), start: at("09:00"), end: at("09:10"), text: "設計レビュー" }]);
 
   for (const description of [42, token + " leaked"]) {
     const { config: invalid } = await mockApi(t, url => url.pathname === org + "time-entries"

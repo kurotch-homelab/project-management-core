@@ -51,6 +51,7 @@ const kinds = { request: "依頼", reply: "報告", commit: "コミット" };
 function Evidence({ url, headers }: { url: string; headers: Record<string, string> }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState<number | null>(null);
+  const [hidden, setHidden] = useState(0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
   const active = useRef<AbortController | null>(null);
@@ -64,9 +65,10 @@ function Evidence({ url, headers }: { url: string; headers: Record<string, strin
     try {
       const response = await fetch(`${url}?offset=${offset}`, { headers: request.current, cache: "no-store", signal: controller.signal });
       if (!response.ok) throw new Error();
-      const data: { total: number; materials: Row[] } = await response.json();
+      const data: { total: number; hidden: number; materials: Row[] } = await response.json();
       if (controller.signal.aborted) return;
       setTotal(data.total);
+      setHidden(data.hidden);
       setRows(rows => offset ? [...rows, ...data.materials] : data.materials);
     } catch {
       if (!controller.signal.aborted) setMessage("元の素材を取得できません。");
@@ -80,7 +82,8 @@ function Evidence({ url, headers }: { url: string; headers: Record<string, strin
   }, [url]);
   return <section aria-label="元の素材"><SpaceBetween size="s">
     {message && <Alert type="warning" action={<Button onClick={() => void load(rows.length)}>再試行</Button>}>{message}</Alert>}
-    {total === 0 && <p>この下書きに使った素材はありません。</p>}
+    {hidden > 0 && <p>{hidden} 件は、割り当てが変わったため表示しません。</p>}
+    {total === 0 && hidden === 0 && <p>この下書きに使った素材はありません。</p>}
     {/* The text comes from conversations. It is only ever shown as text. */}
     <ol className="report-evidence">{rows.map(row => <li key={row.id}>
       <Box color="text-body-secondary">{row.at ? new Date(row.at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", dateStyle: "short", timeStyle: "short" }) : row.day}

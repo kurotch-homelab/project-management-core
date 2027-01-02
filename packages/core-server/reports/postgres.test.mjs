@@ -1,6 +1,7 @@
 import "./review-http.test.mjs";
 import "./default-source.test.mjs";
 import "./generation.test.mjs";
+import "./standing.test.mjs";
 import "./automatic.test.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";

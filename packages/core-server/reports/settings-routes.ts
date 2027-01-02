@@ -8,6 +8,8 @@ import { record, workspaceName } from "../sync/batch.ts";
 import { deleteMaterials, listMaterialWorkspaces } from "./material-store.ts";
 import type { ReportProvider } from "./postgres.ts";
 import type { ReportSession } from "./routes.ts";
+import { lockOwner } from "./standing.ts";
+import { transaction } from "../sync/transaction.ts";
 
 export interface ReportSettings {
   automatic: { enabled: boolean; version: number };
@@ -62,12 +64,16 @@ export function reportSettingsRoutes(pool: Pool, extensionIds: ReadonlySet<strin
   app.put(`${path}/automatic` as const, limit, async c => {
     const { enabled, version } = await input(c, ["enabled", "version"]);
     if (typeof enabled !== "boolean" || !versionNumber(version)) return c.body(null, 400);
-    const { key, check } = await target(c);
-    check();
-    const { rowCount } = version === 0
-      ? await pool.query("INSERT INTO public.report_automation (scope,client_id,extension_id,enabled,version) VALUES ($1,$2,$3,$4,1) ON CONFLICT DO NOTHING", [...key, enabled])
-      : await pool.query("UPDATE public.report_automation SET enabled=$4,version=version+1,enabled_at=CASE WHEN $4 AND NOT enabled THEN clock_timestamp() ELSE enabled_at END WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND version=$5", [...key, enabled, version]);
-    return c.body(null, rowCount ? 204 : 409);
+    const { key, check, session } = await target(c);
+    const saved = await transaction(pool, async db => {
+      await lockOwner(db, session.scope);
+      check();
+      const { rowCount } = version === 0
+      ? await db.query("INSERT INTO public.report_automation (scope,client_id,extension_id,enabled,version) VALUES ($1,$2,$3,$4,1) ON CONFLICT DO NOTHING", [...key, enabled])
+      : await db.query("UPDATE public.report_automation SET enabled=$4,version=version+1,enabled_at=CASE WHEN $4 AND NOT enabled THEN clock_timestamp() ELSE enabled_at END WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND version=$5", [...key, enabled, version]);
+      return rowCount === 1;
+    });
+    return c.body(null, saved ? 204 : 409);
   });
   app.put("/report-provider", limit, async c => {
     const { preferred, version } = await input(c, ["preferred", "version"]);
@@ -89,9 +95,9 @@ export function reportSettingsRoutes(pool: Pool, extensionIds: ReadonlySet<strin
   app.post("/report-materials/delete", limit, async c => {
     const { workspace } = await input(c, ["workspace"]);
     if (!workspaceName(workspace)) return c.body(null, 400);
-    const { scope, check } = await open(c);
+    const { session, check } = await open(c);
     check();
-    return c.json({ deleted: await deleteMaterials(pool, scope, workspace) });
+    return c.json({ deleted: await deleteMaterials(pool, session.scope, workspace) });
   });
   return app;
 }

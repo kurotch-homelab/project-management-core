@@ -380,8 +380,8 @@ test("an extension finishes the text per project with the registered days", { ti
   // A failing extension is tried once more, then the job says so.
   fail = true;
   const failing = await f.draft(clientA, day);
-  for (let n = 0; n < 2; n++) assert.equal(await pc.result(await pc.claim(), { text }), 204);
-  const failed = await f.job(clientA, day, failing);
+  for (let n = 0; n < 2; n++) assert.equal(await pc.result(await f.until(() => pc.claim(), Boolean), { text }), 204);
+  const failed = await f.settled(clientA, day, failing);
   assert.deepEqual([failed.state, failed.generation.reason], ["failed", "finishFailed"]);
 
   // Bullets keep the format of `generate`, and a text handed out before `finish` existed is not saved without it.
@@ -397,7 +397,7 @@ test("an extension finishes the text per project with the registered days", { ti
   assert.ok(!plain.prompt.includes("[[P1]]"));
   f.offered.finish = finish;
   assert.equal(await pc.result(plain, { text: report("仕上げていない本文") }), 204);
-  assert.equal((await f.job(clientA, day, earlier)).generation.reason, "finishFailed");
+  await f.until(() => f.job(clientA, day, earlier), job => job.generation.reason === "finishFailed");
 });
 
 test("a workspace known only from materials can be assigned or excluded", { timeout }, async t => {

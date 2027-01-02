@@ -57,6 +57,10 @@
               },
               "generation": {
                 "$ref": "./report-generation.schema.json#/$defs/Generation"
+              },
+              "moved": {
+                "const": true,
+                "description": "作成後に、元の素材か案件が別の取引先へ移った"
               }
             }
           },

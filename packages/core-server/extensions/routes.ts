@@ -107,7 +107,7 @@ export function extensionRoutes(configuration: ExtensionConfiguration | undefine
     const input = await c.req.json().catch(() => null);
     if (!validUpdate(input)) return c.body(null, 400);
     const client = await target(c);
-    const updated = await client.store.update(client.key, input.enabled, input.version, client.check);
+    const updated = await client.store.update(client.key, input.enabled, input.version, client.check, client.identity);
     client.check();
     return c.body(null, updated ? 204 : 409);
   });

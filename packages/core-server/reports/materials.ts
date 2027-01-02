@@ -60,6 +60,8 @@ export function selectMaterials(scope: ExtensionScope, clientId: string, period:
   const until = limit.toZonedDateTime(timeZone).epochNanoseconds;
   const projects = indexMemberships(memberships);
   const materials: ReportInput["materials"] = [];
+  /** The ID of each material in its source, where it has one. An extension does not get it. */
+  const records: (string | null)[] = [];
   for (const row of rows) {
     if (!sourceRow(row, scope) || (row.clientId !== undefined && row.clientId !== clientId) ||
         typeof row.projectId !== "string" || typeof row.text !== "string" || !row.text.trim()) continue;
@@ -75,9 +77,10 @@ export function selectMaterials(scope: ExtensionScope, clientId: string, period:
     }
     if (Temporal.PlainDate.compare(day, lastDay) > 0) {
       materials.push({ projectId: row.projectId, start: start.toString(), end: end.toString(), text: row.text });
+      records.push(typeof row.id === "string" ? row.id : null);
     }
   }
-  return { input: { clientId, period, materials }, excluded: rows.length - materials.length };
+  return { input: { clientId, period, materials }, records, excluded: rows.length - materials.length };
 }
 
 export function localDraft({ period, materials }: ReportInput) {

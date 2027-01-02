@@ -18,18 +18,6 @@ export interface RoutedMaterial extends MaterialRow { projectId: string; day: st
 export type UnusedReason = "unassigned" | "excluded" | "unconfirmed";
 export interface Unused { workspace: string; reason: UnusedReason; count: number }
 
-/** What a text was made from. It can be checked again without the text. */
-export interface Basis {
-  /** ID, workspace, project and local day of each material. */
-  materials: [string, string, string, string][];
-  /** The same for materials that arrived through an earlier report. Their text may have been deleted since. */
-  inherited: [string, string, string, string][];
-  /** Project and local day of each time entry. */
-  entries: [string, string][];
-}
-
-export const emptyBasis = (): Basis => ({ materials: [], inherited: [], entries: [] });
-
 export function localDay(at: Date, timeZone: string) {
   return Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
 }
@@ -58,22 +46,6 @@ export function routeMaterials<T extends MaterialRow>(rows: readonly T[], client
     else if (client === clientId) used.push({ ...row, projectId: assignment.projectId, day });
   }
   return { used, unused: [...unused.values()].sort((a, b) => b.count - a.count || a.workspace.localeCompare(b.workspace)) };
-}
-
-/** Whether everything in the basis would still be routed to this client. */
-export function basisHolds(basis: Basis, clientId: string, assignments: Assignments, memberships: Memberships) {
-  const owned = new Map<string, boolean>();
-  function belongs(projectId: string, day: string) {
-    const key = projectId + "\n" + day;
-    let result = owned.get(key);
-    if (result === undefined) owned.set(key, result = clientOnDate(memberships.get(projectId), day) === clientId);
-    return result;
-  }
-  return basis.entries.every(([projectId, day]) => belongs(projectId, day)) &&
-    [...basis.materials, ...basis.inherited].every(([, workspace, projectId, day]) => {
-      const assignment = assignments.get(workspace);
-      return !!assignment && !assignment.excluded && assignment.projectId === projectId && belongs(projectId, day);
-    });
 }
 
 /** Seconds per project, and per local day within it, that belong to the client, from completed billable intervals. */

@@ -35,6 +35,7 @@ export type { SolidtimeCredential } from "../auth/connection.ts";
 export type { Device } from "../sync/devices.ts";
 export type { Workspace } from "../sync/workspaces.ts";
 export type { ExtensionDirectory } from "../extensions/routes.ts";
+import type { ReportConfiguration } from "../reports/materials.ts";
 export type { ReportConfiguration, ReportInput } from "../reports/materials.ts";
 export type { ReportChange, ReportReview } from "../reports/review.ts";
 export type { ReportGeneration, ReportJob, ReportMethod, ReportProvider } from "../reports/postgres.ts";
@@ -127,7 +128,7 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
   }
   const { issuer, subject } = owner.fixedOwner;
   if (!store && pool) store = createMonthlyContractStore(pool);
-  const historyStore = pool && createProjectHistoryStore(pool);
+  const historyStore = pool && createProjectHistoryStore(pool, owner.fixedOwner);
   function projectSession(catalog: ProjectSession["catalog"], reader?: PoolClient): ProjectSession {
     if (!historyStore) throw new Error("Project storage unavailable");
     const { connectionId, organizationId, userId, memberId } = catalog;
@@ -175,11 +176,6 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
     check();
     return { check, clients: clients.filter(client => !client.archived), projects: catalog.projects, timeZone: "Asia/Tokyo",
       scope: { connectionId, organizationId, userId, memberId, issuer, subject },
-      async memberships(reader?: PoolClient) {
-        const project = projectSession(catalog, reader);
-        const known = new Set(catalog.projects.map(p => p.id));
-        return (await readScopedMemberships(project, project)).filter(p => known.has(p.id));
-      },
     };
   }
   app.route("/v1/extensions", extensionRoutes(extensions, pool && extensionStore(pool), async c => {
@@ -203,7 +199,8 @@ export function createApp(env: NodeJS.ProcessEnv = {}, store?: ContractStore, ex
       userId: read.userId, memberId: read.memberId, ...row })) };
   }
   const installedReports = extensions?.installed.map(item => item.reports && !item.reports.read
-    ? { ...item, reports: { ...item.reports, read: async (scope: Readonly<ExtensionScope>) => (await solidtimeWork(scope)).rows } } : item);
+    // The rest stays with the extension, so its present grants apply everywhere at once.
+    ? { ...item, reports: Object.create(item.reports, { read: { value: async (scope: Readonly<ExtensionScope>) => (await solidtimeWork(scope)).rows } }) as ReportConfiguration } : item);
   if (installedReports?.some(item => item.reports) && pool) {
     app.route("/v1/reports", reportRoutes(installedReports, reportStore(pool), extensionSession, requestScope));
     const providers = new Map(extensions!.installed.flatMap(({ extension, reports }) => reports ? [[extension.id, {

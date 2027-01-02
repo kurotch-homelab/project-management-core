@@ -2,15 +2,16 @@ import { HTTPException } from "hono/http-exception";
 import type { PoolClient } from "pg";
 
 export interface ReportRevision { revision: number; body: string; approvedAt: string | null }
-export interface ReportReview { originalVersion: number; current: boolean; revisions: ReportRevision[] }
+export interface ReportReview { originalVersion: number; current: boolean; revisions: ReportRevision[];
+  /** Something behind the original belongs to another client by now. Approving it takes the owner's word. */ moved?: true }
 export type ReportChange =
   | { action: "save"; revision: number; approved: boolean; body: string }
-  | { action: "approve"; revision: number };
+  | { action: "approve"; revision: number; /** The owner was told that the sources have moved. */ moved?: true };
 
 export function validChange(value: unknown): value is ReportChange {
   if (!value || typeof value !== "object" || !("revision" in value) || !("action" in value) ||
       !Number.isInteger(value.revision) || Number(value.revision) < 1 || Number(value.revision) > 2147483647) return false;
-  if (value.action === "approve") return Object.keys(value).length === 2;
+  if (value.action === "approve") return Object.keys(value).length === 2 || Object.keys(value).length === 3 && "moved" in value && value.moved === true;
   return value.action === "save" && Object.keys(value).length === 4 && "approved" in value && typeof value.approved === "boolean" &&
     "body" in value && typeof value.body === "string" && !!value.body.trim() && !value.body.includes("\0") && !/[\uD800-\uDFFF]/u.test(value.body);
 }

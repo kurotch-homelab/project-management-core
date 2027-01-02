@@ -3,9 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
 import { extensionScopeKey, extensionView, type ExtensionScope, type InstalledExtension } from "../extensions/registry.ts";
 import { validChange, type ReportChange } from "./review.ts";
-import type { PoolClient } from "pg";
-import type { ProjectMembership } from "../projects/membership.ts";
-import { entryBasis } from "./plan.ts";
+import { bulletBasis } from "./plan.ts";
+import { readRouting, stillHolds } from "./standing.ts";
 import { localDraft, reportMonths, selectMaterials, validPeriod } from "./materials.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
 
@@ -14,7 +13,6 @@ export interface ReportSession {
   clients: readonly { id: string; name: string }[];
   projects: readonly { id: string; name: string }[];
   timeZone: string;
-  memberships(reader?: PoolClient): Promise<ProjectMembership[]>;
   check(): void;
 }
 
@@ -41,33 +39,47 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     scheduled.add(key);
     const reports = providers.get(target.extensionId)!;
     let session: ReportSession | undefined;
+    /** The months granted now, in the session that asked for the draft. */
     function authorize() {
       checkOwner();
       if (!session) throw new HTTPException(403);
       session.check();
+      const months = reportMonths(reports, session.scope, target.clientId);
       if (extensionScopeKey(session.scope) !== target.scope || !session.clients.some(c => c.id === target.clientId) ||
-        !reportMonths(reports, session.scope, target.clientId).includes(target.period.slice(0, 7))) throw new HTTPException(403);
+        !months.includes(target.period.slice(0, 7))) throw new HTTPException(403);
+      return months;
     }
-    worker = worker.then(() => store.execute(target, id, async () => {
-      checkOwner();
-      session = await resolve();
-      authorize();
-      if (!reports.read) throw new Error("Report source unavailable");
-      const rows = await reports.read(session.scope, target.period);
-      session.check();
-      session = await resolve();
-      authorize();
-      const memberships = await session.memberships();
-      const { input, excluded } = selectMaterials(session.scope, target.clientId, target.period, session.timeZone, memberships, rows);
-      authorize();
-      // A setting that was turned off while the source was read stops the text from being written at all.
-      await store.enabled(target);
-      const included = input.materials.length;
-      const basis = entryBasis(input.materials, session.timeZone);
-      const body = await (reports.generate ?? localDraft)(input);
-      if (typeof body !== "string" || body.includes("\0")) throw new Error("Invalid draft");
-      return { body, included, excluded, basis };
-    }, authorize)).catch(() => {
+    let rows: readonly unknown[] = [];
+    worker = worker.then(() => store.execute(target, id, {
+      async open() {
+        checkOwner();
+        session = await resolve();
+        authorize();
+        if (!reports.read) throw new Error("Report source unavailable");
+        rows = await reports.read(session.scope, target.period);
+        session.check();
+        session = await resolve();
+        authorize();
+        return session.scope;
+      },
+      async select(db, setting) {
+        const { scope, projects, timeZone } = session!;
+        const routing = await readRouting(db, scope, new Set(projects.map(project => project.id)));
+        const selected = selectMaterials(scope, target.clientId, target.period, timeZone, [...routing.memberships.values()].flat(), rows);
+        authorize();
+        return { input: selected.input, excluded: selected.excluded, basis: bulletBasis(scope, target.period, setting, timeZone, routing, selected) };
+      },
+      async write({ input, excluded, basis }) {
+        const included = input.materials.length;
+        const body = await (reports.generate ?? localDraft)(input);
+        if (typeof body !== "string" || body.includes("\0")) throw new Error("Invalid draft");
+        return { body, included, excluded, basis };
+      },
+      async holds(db, { basis }) {
+        const months = authorize();
+        return stillHolds(db, target, basis!, await readRouting(db, session!.scope), months);
+      },
+    })).catch(() => {
       // Nothing was saved. Another server, a re-read or a replay of the request resumes it once the lease ends.
     }).finally(() => { scheduled.delete(key); });
   }
@@ -90,7 +102,7 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
       if (!reportMonths(reports!, session.scope, clientId).includes(period.slice(0, 7))) throw new HTTPException(403);
     }
     authorize();
-    return { target: { scope, clientId, extensionId, period }, authorize, checkOwner: access.check };
+    return { target: { scope, clientId, extensionId, period }, authorize, checkOwner: access.check, owner: session.scope };
   }
   app.post(path, bodyLimit({ maxSize: 1024, onError: c => c.body(null, 413) }), async c => {
     if (c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return c.body(null, 415);
@@ -111,9 +123,9 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
   app.get(path, async c => {
     const ids = c.req.queries("id");
     if (ids && (ids.length !== 1 || !uuid.test(ids[0]))) return c.body(null, 400);
-    const { target, authorize, checkOwner } = await context(c);
+    const { target, authorize, checkOwner, owner } = await context(c);
     const version = c.req.header("Extension-Setting-Version");
-    const jobs = await store.list(target, ids?.[0], authorize, version === undefined ? undefined : settingVersion(version));
+    const jobs = await store.list(target, ids?.[0], authorize, owner, version === undefined ? undefined : settingVersion(version));
     authorize();
     for (const { row, method } of jobs) if (row.state === "pending" && method === "bullets") schedule(target, row.id, checkOwner);
     return c.json({ jobs: jobs.map(job => job.row) });
@@ -126,8 +138,9 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     const session = await context(c);
     const result = await store.review(session.target, id, version, async () => {
       session.authorize();
-      await context(c);
+      const { owner } = await context(c);
       session.authorize();
+      return owner;
     }, operation);
     session.authorize();
     return result;
@@ -148,8 +161,8 @@ export function reportRoutes(installed: readonly InstalledExtension[], store: Re
     const offset = c.req.query("offset") ?? "0";
     if (!uuid.test(c.req.param("id")!) || !/^(0|[1-9][0-9]{0,6})$/.test(offset)) return c.body(null, 400);
     const version = settingVersion(c.req.header("Extension-Setting-Version"));
-    const { target, authorize } = await context(c);
-    const evidence = await store.evidence(target, c.req.param("id")!, version, Number(offset), 50);
+    const { target, authorize, owner } = await context(c);
+    const evidence = await store.evidence(target, c.req.param("id")!, version, Number(offset), 50, owner);
     authorize();
     return c.json(evidence);
   });

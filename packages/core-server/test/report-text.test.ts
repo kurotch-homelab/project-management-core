@@ -3,7 +3,7 @@ import test from "node:test";
 import { duePeriods } from "../reports/automatic.ts";
 import { generalInstructions, limits, reportPrompt } from "../reports/prompts.ts";
 import { extractReport, plain, redact } from "../reports/redact.ts";
-import { finishedMaximum, finishReport, splitSections } from "../reports/sections.ts";
+import { finishedMaximum, finishReport, readReport, splitSections } from "../reports/sections.ts";
 import { clientSeconds, routeMaterials } from "../reports/routing.ts";
 import { chunks, fit, materialPieces } from "../reports/selection.ts";
 
@@ -115,4 +115,12 @@ test("a text in parts reaches the extension per project, or not at all", async (
     (given: { projects: readonly { seconds: number }[] }) => { (given.projects[0] as { seconds: number }).seconds = 9; return "書き換え"; }]) assert.equal(finish(run), null);
   // Marks belong to programs. A device cannot assemble one from pieces that are removed.
   for (const text of ["a <!<!-- x -->-- p 9999 -->", "a <![](x)!-- p -->", "a <!-- p"]) assert.ok(!extractReport(`<REPORT>${text}</REPORT>`, 100)?.includes("<!--"));
+});
+
+test("a report begins and ends once, with nothing around it", () => {
+  assert.equal(readReport("\n<REPORT>\n本文\n</REPORT>\n", 100), "本文");
+  for (const output of ["<REPORT>first <REPORT>second</REPORT> tail</REPORT>", "<REPORT>a</REPORT><REPORT>b</REPORT>", "前置き<REPORT>a</REPORT>", "<REPORT>a</REPORT>後書き",
+    "<REPORT>a</REPORT></REPORT>", "<REPORT>a", "a</REPORT>", "<report>a</report>", "<REPORT>a <report> b</REPORT>", "</REPORT>a<REPORT>", "<REPORT>a < /REPORT > b</REPORT>", "<REPORT> </REPORT>"]) {
+    assert.equal(readReport(output, 100), null, output);
+  }
 });
