@@ -5,8 +5,9 @@ import Box from "@cloudscape-design/components/box";
 import Modal from "@cloudscape-design/components/modal";
 import Button from "@cloudscape-design/components/button";
 import SpaceBetween from "@cloudscape-design/components/space-between";
-import type { DraftStanding, ReportChange, ReportReview, ReportTextChange } from "@project-management/core-server";
-import { firstError, firstMisfit, isUnclear, isWhole, partsOf, sameFrame, sameTexts, textsOf } from "./parts";
+import type { DraftStanding, ReportChange, ReportTextChange, ShownReview } from "@project-management/core-server";
+import { firstProblem, misfit } from "@project-management/core-server/reports/fields";
+import { isUnreadable, isWhole, partsOf, sameFrame, sameTexts, textsOf, type ShownRevision } from "./parts";
 import { ReportText, type PartProblem } from "./ReportText";
 
 interface Props {
@@ -28,8 +29,13 @@ function concerns(standing: DraftStanding | "unread" | null, moved: boolean) {
   return found;
 }
 
+/** A revision that is only shown. */
+function Saved({ row, label }: { row: ShownRevision; label: string }) {
+  return <>{isUnreadable(row) && <p>書式を読み取れません。提出に使う印も含めて、保存した形のまま表示しています。</p>}<ReportText parts={partsOf(row)} label={label} /></>;
+}
+
 export function ReportEditor({ url, stamp, version, client, period, originalVersion, invalidate, edits, extensionId, jobId }: Props) {
-  const [review, setReview] = useState<ReportReview | null>(null);
+  const [review, setReview] = useState<ShownReview | null>(null);
   const [standing, setStanding] = useState<DraftStanding | "unread" | null>(null);
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState<PartProblem | null>(null);
@@ -73,7 +79,7 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
     try {
       const response = await request(url, op.signal);
       if (!response.ok) throw new Error();
-      const data: ReportReview = await response.json();
+      const data: ShownReview = await response.json();
       const latest = data.revisions.at(-1);
       if (!latest || data.originalVersion !== originalVersion) throw new Error();
       if (op.signal.aborted) return;
@@ -83,10 +89,10 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
       const sameOriginal = draft && draft.stamp === stamp && draft.version === version && draft.period === period &&
         draft.jobId === jobId && draft.originalVersion === originalVersion;
       if (sameOriginal && data.current && draft.revision === latest.revision && draft.approvedAt === latest.approvedAt &&
-        !isUnclear(latest) && sameFrame(draft.parts, partsOf(latest))) {
+        sameFrame(draft.parts, partsOf(latest))) {
         setMessage("未保存の修正を復元しました。内容を確認して保存してください。");
       } else {
-        const saved = sameOriginal && latest.revision === draft.revision + 1 && !isUnclear(latest) &&
+        const saved = sameOriginal && latest.revision === draft.revision + 1 &&
           // A text in one piece can have been divided by the save.
           (isWhole(draft.parts) ? draft.parts[0].text === latest.body : sameFrame(draft.parts, partsOf(latest)) && sameTexts(draft.parts, partsOf(latest)));
         if (saved) edits.delete(extensionId); else edits.refuse(extensionId);
@@ -127,10 +133,12 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
 
   async function act(action: "save" | "approve" | "export", moved = false) {
     if (active.current || !review?.current || !latest || (action !== "save" && dirty)) return;
-    const unsuited = action === "save" ? firstMisfit(parts, partsOf(latest)) : action === "approve" ? firstError(parts) : null;
-    if (unsuited) {
+    const saved = partsOf(latest);
+    // What was saved before may stay while other texts are put right. An approval stands for all of them.
+    const wrong = action === "save" ? firstProblem(parts, (part, _, index) => part.text === saved[index].text ? null : misfit(part)) : action === "approve" ? firstProblem(parts) : null;
+    if (wrong !== null) {
       setMessage("");
-      tell(unsuited);
+      tell({ index: wrong.index, text: wrong.reason });
       return;
     }
     const op = new AbortController();
@@ -165,14 +173,19 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
           await load();
           return;
         }
-        if (response.status === 422) {
-          const { text, error }: { text: number | null; error?: string } = await response.json();
-          if (op.signal.aborted) return;
-          const index = text === null ? -1 : parts.findIndex((part, at) => part.kind === "text" && textsOf(parts.slice(0, at)).length === text);
-          const reason = error ?? "プログラムが付ける印や見出しと同じ形の行があり、保存していません。その行を書き換えてから、もう一度保存してください。書いた文は残っています。";
-          if (index < 0) setMessage(reason); else tell({ index, text: reason });
+      }
+      if (response.status === 422) {
+        const refusal: { code: "unreadable" } | { code: "looksFixed"; text: number | null } | { code: "invalidText"; text: number; error: string } = await response.json();
+        if (op.signal.aborted) return;
+        if (refusal.code === "unreadable") {
+          setReview(null);
+          setMessage("書式を読み取れないため、承認も出力もしていません。本文と履歴を再取得してください。");
           return;
         }
+        const { text } = refusal, index = text === null ? -1 : parts.findIndex((part, at) => part.kind === "text" && textsOf(parts.slice(0, at)).length === text);
+        const reason = refusal.code === "invalidText" ? refusal.error : "プログラムが付ける印や見出しと同じ形の行があり、保存していません。その行を書き換えてから、もう一度保存してください。書いた文は残っています。";
+        if (index < 0) setMessage(reason); else tell({ index, text: reason });
+        return;
       }
       throw new Error();
     } catch {
@@ -203,28 +216,29 @@ export function ReportEditor({ url, stamp, version, client, period, originalVers
           <ul>{warnings.map(text => <li key={text}>{text}</li>)}</ul>
           {standing !== "unread" && !!standing?.deleted && !latest.approvedAt && period.length === 10 && <p>この日報は、承認するまで月報の材料に使いません。</p>}
         </Alert></div>}
-        {isUnclear(latest) && <div style={{ marginBottom: 12 }}><Alert type="warning" header="この版は修正できません">
-          提出に使う印と本文を見分けられません。新しい版を作成するか、拡張機能の導入元に確認してください。
+        {isUnreadable(latest) && <div style={{ marginBottom: 12 }}><Alert type="warning" header="書式を読み取れません">
+          提出に使う印と本文を見分けられないため、保存した形の全文をそのまま表示しています。印を直して保存するか、新しい版を作成してください。直しても読み取れないときは、拡張機能の導入元に確認してください。
+          読み取れるまで、この版は承認も出力もできません。{period.length === 10 && "月報の材料にも使いません。"}
         </Alert></div>}
-        <ReportText parts={parts} editing={isUnclear(latest) ? undefined : { saved: partsOf(latest), edit, busy, problem,
+        <ReportText parts={parts} editing={{ saved: partsOf(latest), edit, busy, problem,
           isOpen: index => edits.isOpen(jobId, index), setOpen: (indexes, open) => edits.setOpen(jobId, indexes, open) }} label={`報告書本文（${latest.revision} 版）`} />
         {!isWhole(parts) && <p>見出しはプログラムが付けたもので、修正できません。出力するファイルには、画面に出していない提出用の印も入ります。</p>}
         <p role="status">{dirty ? "未保存の変更があります。修正を保存してから承認してください。"
           : `本文 ${latest.revision} 版　${latest.approvedAt ? "承認済み" : "未承認"}`}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <Button disabled={busy || !dirty || !parts.some(part => part.text.trim())} onClick={() => void act("save")}>修正を保存</Button>
-          <Button disabled={busy || dirty || !!latest.approvedAt || !standing} onClick={() => { if (warnings.length && !firstError(parts)) setAsked(true); else void act("approve"); }}>この版を承認</Button>
-          <Button disabled={busy || dirty || !latest.approvedAt} onClick={() => void act("export")}>Markdownを出力</Button>
+          <Button disabled={busy || dirty || !!latest.approvedAt || !standing || isUnreadable(latest)} onClick={() => { if (warnings.length && firstProblem(parts) === null) setAsked(true); else void act("approve"); }}>この版を承認</Button>
+          <Button disabled={busy || dirty || !latest.approvedAt || isUnreadable(latest)} onClick={() => void act("export")}>Markdownを出力</Button>
         </div>
       </> : <>
         <p>過去の原本です。最新の原本から修正・承認・出力できます。</p>
-        <ReportText parts={partsOf(latest)} label={`報告書本文（${latest.revision} 版）`} />
+        <Saved row={latest} label={`報告書本文（${latest.revision} 版）`} />
       </>}
       <details><summary>本文と承認の履歴</summary>
         <ol>{review.revisions.map(row => <li key={row.revision}>
           本文 {row.revision} 版（{row.revision === 1 ? "生成時の原本" : "保存済みの修正"}）　
           {row.approvedAt ? <>承認済み　<time dateTime={row.approvedAt}>{new Date(row.approvedAt).toLocaleString("ja-JP")}</time></> : "未承認"}
-          <ReportText parts={partsOf(row)} label={`本文 ${row.revision} 版`} />
+          <Saved row={row} label={`本文 ${row.revision} 版`} />
         </li>)}</ol>
       </details>
     </>}

@@ -114,6 +114,7 @@
     "registration/store",
     "reports/materials",
     "reports/parts",
+    "reports/fields",
     "reports/postgres",
     "reports/review",
     "reports/routes",

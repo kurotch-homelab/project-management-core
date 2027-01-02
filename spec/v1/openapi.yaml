@@ -761,13 +761,14 @@ paths:
         '404': { description: 対象の原本を参照できない }
         '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
         '422':
-          description: 保存も承認もしていない。text は本人の文の番号（0 から）。looksFixed は、プログラムが付ける部分と区別して本文に入れられない文で、1 つに決まらなければ null。invalidText は、変えた文（承認では保存済みの文）が正しくなく、error がその理由。
+          description: 保存も承認もしていない。text は本人の文の番号（0 から）。looksFixed は、プログラムが付ける部分と区別して本文に入れられない文で、1 つに決まらなければ null。invalidText は、変えた文（承認では保存済みの文）が欄の種類か拡張機能の決まりに合わず、error がその理由。unreadable は、書式を読み取れない版の承認。
           content:
             application/json:
               schema:
                 oneOf:
                   - { type: object, additionalProperties: false, required: [code, text], properties: { code: { const: looksFixed }, text: { type: [integer, 'null'], minimum: 0 } } }
                   - { type: object, additionalProperties: false, required: [code, text, error], properties: { code: { const: invalidText }, text: { type: integer, minimum: 0 }, error: { type: string } } }
+                  - { $ref: '#/components/schemas/ReportUnreadable' }
         '503': { description: 読取元または保存先を確認できない }
   /v1/reports/{clientId}/{extensionId}/{period}/{id}/{revision}/markdown:
     parameters:
@@ -795,6 +796,11 @@ paths:
         '403': { description: 利用不可、または操作元の権限がない }
         '404': { description: 対象の原本を参照できない }
         '409': { description: 表示範囲・設定・現在の版または承認状態が操作と一致しない }
+        '422':
+          description: 書式を読み取れず、本人の文と保存用の印を区別できない
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportUnreadable' }
         '503': { description: 読取元または保存先を確認できない }
   /v1/reports/{clientId}/{extensionId}/{period}/{id}/generation:
     parameters:
@@ -1023,6 +1029,7 @@ components:
     ReportReceipt: { $ref: './report-receipt.schema.json' }
     ReportChange: { $ref: './report-change.schema.json' }
     ReportReview: { $ref: './report-review.schema.json' }
+    ReportUnreadable: { type: object, additionalProperties: false, required: [code], properties: { code: { const: unreadable } } }
     ReportHistory: { $ref: './report-history.schema.json' }
     ExtensionDirectory: { $ref: './extension-directory.schema.json' }
     ExtensionUpdate: { $ref: './extension-update.schema.json' }

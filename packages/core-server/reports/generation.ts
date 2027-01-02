@@ -6,7 +6,7 @@ import { lockAuthorizedDevice, sha256, type AuthorizedDevice } from "../sync/aut
 import { transaction } from "../database/index.ts";
 import { deviceOwner } from "./material-store.ts";
 import { reportMonths } from "./materials.ts";
-import { planNext, reportVersions, timeNow, type KeptSources } from "./plan.ts";
+import { planNext, readableReports, reportVersions, timeNow, type KeptSources } from "./plan.ts";
 import { completeJob, jobKey, lockPeriod, lockSetting, targetParams, type ReportProvider, type ReportTarget } from "./postgres.ts";
 import { Away, connect, end, expire, ExtensionFailure, hold, lane, Later, Lost, mostRewrites, refused, release, renewRun, retryMs, rewrite, rewrites, settle, takeNext, targetOf, working,
   type Cause, type Ticket, type Versions } from "./queue.ts";
@@ -216,23 +216,25 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
   /** False once the run has ended, or its job, permission or device is gone. */
   const heartbeat = (device: AuthorizedDevice, id: string, secret: string) => renewRun(pool, id, device.deviceId, sha256(secret));
 
-  /** Lets the extension finish a text whose sources were checked in this transaction. Null if it cannot. */
-  async function finished(db: PoolClient, job: Job, body: string, context: FinishContext | null, basis: Basis, authorize: () => string[], projects: ReportPromptContext["projects"]) {
-    const finish = providers.get(job.extensionId)?.reports.finish;
+  /** Lets the extension finish a text whose sources were checked in this transaction. `outdated` if it was written from a report that cannot be read any more. */
+  async function finished(db: PoolClient, job: Job, body: string, context: FinishContext | null, basis: Basis, authorize: () => string[], projects: ReportPromptContext["projects"]): Promise<{ body: string } | "failed" | "outdated"> {
+    const adapter = providers.get(job.extensionId)?.reports, finish = adapter?.finish;
     // The server was replaced by one that finishes, or no longer finishes, texts written like this.
-    if (!finish !== !context) return null;
-    if (!finish || !context) return body;
+    if (!finish !== !context) return "failed";
+    if (!finish || !context) return { body };
     const parts = splitSections(body, context.order);
-    if (!parts) return null;
-    const bodies = new Map((await reportVersions(db, job, context.versions, providers.get(job.extensionId)?.reports.split)).map(row => [row.period, row.body]));
-    const reports = context.context.reports.map(report => ({ ...report, body: bodies.get(report.date)! }));
+    if (!parts) return "failed";
+    const bodies = new Map(readableReports(await reportVersions(db, job, context.versions), adapter?.split).map(row => [row.period, row.body]));
+    const reports = context.context.reports.flatMap(report => { const body = bodies.get(report.date); return body === undefined ? [] : [{ ...report, body }]; });
+    if (reports.length !== context.context.reports.length) return "outdated";
     // Nothing is awaited between this and the call.
     const granted = authorize();
-    if (!basis.months.every(month => granted.includes(month))) return null;
+    if (!basis.months.every(month => granted.includes(month))) return "failed";
     // Time registered since the prompt was written counts too. Its projects have no text yet.
     const written = new Set(parts.sections.map(section => section.projectId));
     const sections = [...parts.sections, ...projects.filter(project => !written.has(project.id)).map(project => ({ projectId: project.id, text: "" }))];
-    return finishReport(finish, { ...context, context: { ...context.context, reports, projects } }, { ...parts, sections });
+    const text = finishReport(finish, { ...context, context: { ...context.context, reports, projects } }, { ...parts, sections });
+    return text === null ? "failed" : { body: text };
   }
 
   /** Keeps what a device returned. Nobody sees a final text before its sources were checked again. */
@@ -323,11 +325,11 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       const routing = await readRouting(db, session.scope, new Set(names.keys()));
       if (!await stillHolds(db, { target: job, basis: run.basis, routing, months: authorize(), entries, device: { id: run.device_id, run: run.id } })) { await rewrite(db, job.ticket); return true; }
       const time = timeNow(job, run.basis, session.timeZone, routing, data, projectName);
-      const body = await finished(db, job, run.output, run.context, run.basis, authorize, time.projects);
+      const text = await finished(db, job, run.output, run.context, run.basis, authorize, time.projects);
       // Grants are code of the extension and have no lock. Ask once more after its other code has run.
       const granted = authorize();
-      if (!run.basis.months.every(month => granted.includes(month))) { await rewrite(db, job.ticket); return true; }
-      if (body === null) {
+      if (!run.basis.months.every(month => granted.includes(month)) || text === "outdated") { await rewrite(db, job.ticket); return true; }
+      if (text === "failed") {
         await db.query("UPDATE public.report_runs SET state='failed',error='finishFailed',output=NULL,context=NULL WHERE id=$1", [run.id]);
         await afterFailure(db, job, run.step, "finishFailed", "failed");
         return true;
@@ -335,7 +337,7 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       const { summary: sources, provider } = run;
       const basis = run.context ? withTime(run.basis, time, routing) : run.basis;
       await db.query("UPDATE public.report_runs SET state='completed',output=NULL,context=NULL WHERE id=$1", [run.id]);
-      await completeJob(db, job.ticket, { body, basis, provider, sources,
+      await completeJob(db, job.ticket, { body: text.body, basis, provider, sources,
         included: sources.materials - sources.omitted + sources.entries + sources.reports,
         excluded: sources.omitted + sources.unused.reduce((sum, row) => sum + row.count, 0) });
       return true;

@@ -48,7 +48,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) {
       const id = await f.draft(clientA, period);
       assert.equal(await pc.result(await pc.claim(), { text: report("二つの案件を進めた\n\n[[P1]]\n一つ目を直した\n\n[[P2]]\n二つ目を直した") }), 204);
       await f.settled(clientA, period, id);
-      const revisions = async () => (await (await f.act(clientA, period, id, "")).json()).revisions;
+      const revisions = async () => (await (await f.act(clientA, period, id, "")).json()).revisions.map(row => ({ ...row, parts: row.division.parts }));
       const textsOf = revision => revision.parts.filter(part => part.kind === "text").map(part => part.text);
       async function open() {
         await page.goto(f.origin + "/?view=report-drafts&client=" + clientA);
@@ -145,7 +145,7 @@ for (const [width, colorScheme] of [[375, "dark"], [1280, "light"]]) {
       const old = field(`${A} の 場所`), oldDate = field(`${A} の 期日`);
       assert.deepEqual([await old.inputValue(), await oldDate.inputValue()], ["自宅", "来週"]);
       assert.match(await description(old), /場所を選んでください。.*remote（リモート）、office（出社）/);
-      assert.match(await description(oldDate), /日付は 2026-01-31 の形で入力してください。.*作業日より後の日付を書きます。/);
+      assert.match(await description(oldDate), /日付は 2026-01-31 の形で、実在する日を入力してください。.*作業日より後の日付を書きます。/);
       await shot("report-fields-old-" + period.length);
       // Nothing that the owner writes is taken for a part of the program.
       const mark = body.match(/<!-- work .* -->/)[0], words = `# 直した概要\n### 場所\n${mark}\n\n  字下げ`;

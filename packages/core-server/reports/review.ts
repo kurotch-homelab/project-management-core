@@ -3,12 +3,13 @@ import type { PoolClient } from "pg";
 import { validDate } from "../projects/history.ts";
 import { record } from "../sync/batch.ts";
 import type { CheckedTime, RevisionTime } from "./standing.ts";
-import type { ReportPart } from "./parts.ts";
+import type { ReportDivision } from "./parts.ts";
 
-export interface ReportRevision { revision: number; body: string; approvedAt: string | null;
-  /** For the owner's screen, of an extension that tells the parts apart. Null if it cannot, and then nothing may be edited. */ parts?: ReportPart[] | null }
+export interface ReportRevision { revision: number; body: string; approvedAt: string | null }
 export interface ReportReview { originalVersion: number; current: boolean; revisions: ReportRevision[];
   /** Something behind the original belongs to another client by now. Approving it takes the owner's word. */ moved?: true }
+/** For the owner's screen. */
+export interface ShownReview extends Omit<ReportReview, "revisions"> { revisions: (ReportRevision & { division: ReportDivision })[] }
 export type ReportChange =
   | { action: "save"; revision: number; approved: boolean; body: string;
       /** The registered time this text was brought in line with. It is refused unless it is the time of now. */ time?: CheckedTime }

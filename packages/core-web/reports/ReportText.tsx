@@ -8,7 +8,9 @@ import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
 import type { ReportPart, ReportTextPart } from "@project-management/core-server";
-import { isoDate, isWhole, misfit, shownText } from "./parts";
+import { validDate } from "@project-management/core-server/projects/history";
+import { fieldProblem, misfit } from "@project-management/core-server/reports/fields";
+import { isWhole, shownText } from "./parts";
 
 export interface PartProblem { index: number; text: string }
 
@@ -40,19 +42,19 @@ function Field({ part, saved, index, label, visible, whole, editing: { edit, bus
   const { text, input, rule } = part;
   const own = problem?.index === index ? problem : null;
   // A saved text that does not suit the control stays as it is, in a field that can hold it.
-  const unsuited = misfit(saved);
+  const unsuited = misfit(saved) !== null;
   const change = ({ detail }: { detail: { value: string } }) => edit(index, detail.value);
   const common = { controlId: id, ariaLabel: visible ? undefined : label, readOnly: busy };
-  const control = input?.type === "date" && !(unsuited && !isoDate(saved.text))
+  const control = input?.type === "date" && (saved.text === "" || validDate(saved.text))
     ? <DatePicker {...common} value={text} format="iso" inputFormat="iso" placeholder="YYYY-MM-DD" onChange={change}
-        isDateEnabled={date => !misfit({ ...part, text: [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-") })} />
+        isDateEnabled={date => misfit({ input, text: [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-") }) === null} />
     : input?.type === "choice" && !unsuited
       ? <Select {...common} options={input.options.map(({ value, label }) => ({ value, label }))} placeholder="選んでください"
           selectedOption={input.options.find(option => option.value === text) ?? null}
           onChange={({ detail }) => edit(index, detail.selectedOption.value!)} />
       : <Textarea {...common} value={text} rows={whole ? 7 : Math.min(10, Math.max(2, text.split("\n").length))} onChange={change} />;
   return <FormField label={visible && label} controlId={id} stretch={!whole && !input}
-    errorText={own?.text ?? (text === saved.text && [saved.error, unsuited].filter(Boolean).join(" "))} constraintText={rule}>{control}</FormField>;
+    errorText={own?.text ?? (text === saved.text && fieldProblem(saved))} constraintText={rule}>{control}</FormField>;
 }
 
 /** What the program put into a report is a heading. What the owner writes is a field below it, or plain text. */
@@ -76,7 +78,7 @@ export function ReportText({ parts, editing, label }: Props) {
   };
   const folded = (index: number) => {
     const part = editing?.saved[index];
-    return part?.kind === "text" && !!part.collapsed && !part.error && !part.text.trim();
+    return part?.kind === "text" && part.collapsed === true && fieldProblem(part) === null && part.text.trim() === "";
   };
 
   function piece(part: ReportPart, index: number, Heading: "h4" | "h5") {

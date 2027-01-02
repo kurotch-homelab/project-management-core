@@ -6,10 +6,11 @@ import { extensionScopeKey, extensionView, type ExtensionScope } from "../extens
 import { currentEntries, readEntries, type Entries, type EntryData, type EntrySource } from "./entries.ts";
 import { localDraft, reportMonths, validPeriod, type ReportConfiguration } from "./materials.ts";
 import { bulletInput, timeNow } from "./plan.ts";
-import { firstError, partsOf, plainBody, replaceTexts, validTextChange } from "./parts.ts";
+import { firstProblem } from "./fields.ts";
+import { divide, plainBody, replaceTexts, validTextChange } from "./parts.ts";
 import type { reportStore, ReportTarget } from "./postgres.ts";
 import { Away, connect, ExtensionFailure, extensionCode, lane, Later, refused, retryMs, targetOf, type Cause, type Ticket, type Versions } from "./queue.ts";
-import { validChange, type ReportChange } from "./review.ts";
+import { validChange, type ReportChange, type ShownReview } from "./review.ts";
 import { checkedTime, readRouting, recorded, sameTime, stillHolds, type Basis, type Routing } from "./standing.ts";
 import { hoursOf } from "./time.ts";
 
@@ -239,7 +240,7 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
   };
   app.get(original, async c => {
     const result = await review(c), { split } = splitting(c);
-    return c.json(split ? { ...result, revisions: result.revisions.map(row => ({ ...row, parts: partsOf(split, row.body) })) } : result);
+    return c.json({ ...result, revisions: result.revisions.map(row => ({ ...row, division: divide(split, row.body) })) } satisfies ShownReview);
   });
   app.post(original, bodyLimit({ maxSize: 1024 * 1024, onError: c => c.body(null, 413) }), async c => {
     if (c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return c.body(null, 415);
@@ -258,11 +259,14 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
       return c.body(null, 204);
     }
     if (!validChange(change)) return c.body(null, 400);
-    const { split } = splitting(c);
-    if (change.action === "approve" && split) {
+    if (change.action === "approve") {
       const latest = (await review(c)).revisions.at(-1)!;
-      const wrong = latest.revision === change.revision ? firstError(partsOf(split, latest.body)) : null;
-      if (wrong) return c.json({ code: "invalidText", ...wrong }, 422);
+      if (latest.revision !== change.revision) return c.body(null, 409);
+      const division = divide(splitting(c).split, latest.body);
+      // Nobody can vouch for a text when it is unknown what is wrong with it.
+      if (division.kind === "unreadable") return c.json({ code: "unreadable" }, 422);
+      const wrong = division.kind === "parts" ? firstProblem(division.parts) : null;
+      if (wrong !== null) return c.json({ code: "invalidText", text: wrong.text, error: wrong.reason }, 422);
     }
     await review(c, change);
     return c.body(null, 204);
@@ -271,11 +275,13 @@ export function reportRoutes(providers: ReadonlyMap<string, ReportProviderEntry>
     const revision = c.req.param("revision")!;
     if (!/^[1-9][0-9]{0,9}$/.test(revision) || Number(revision) > 2147483647) return c.body(null, 400);
     const result = await review(c, { action: "export", revision: Number(revision) });
+    const { body } = result.revisions[0], division = divide(splitting(c).split, body);
+    if (division.kind === "unreadable") return c.json({ code: "unreadable" }, 422);
     const filename = `report-${c.req.param("period")}-${c.req.param("id")}-v${result.originalVersion}-r${revision}.md`;
     c.header("Content-Disposition", `attachment; filename="${filename}"`);
     c.header("Content-Type", "text/markdown; charset=utf-8");
     c.header("X-Content-Type-Options", "nosniff");
-    return c.body(plainBody(splitting(c).split, result.revisions[0].body));
+    return c.body(plainBody(body, division));
   });
   return { app, resume };
 }

@@ -41,7 +41,7 @@ test("reviewing, approving and exporting requires the current scope, original an
   const download = (revision, p = path, h = a) => get(p + "/" + revision + "/markdown", h);
   const save = { action: "save", revision: 1, approved: false, body: "# 調査結果\n\n- 修正済み\n" };
   const approve = revision => ({ action: "approve", revision });
-  const original = { revision: 1, body: "日報の作業", approvedAt: null };
+  const original = { revision: 1, body: "日報の作業", approvedAt: null, division: { kind: "whole" } };
   assert.deepEqual(await (await get()).json(), { current: true, originalVersion: 1, revisions: [original] });
   assert.equal((await download(1)).status, 409);
   assert.equal((await post({ ...approve(1), body: "未保存" })).status, 400);
