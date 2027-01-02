@@ -290,5 +290,89 @@
   [
     "password: str\" = 123",
     "password: str\" = 123"
+  ],
+  [
+    "<password> X7 </password>",
+    "<password> [伏せ字] </password>"
+  ],
+  [
+    "<password><b>X7</b></password>",
+    "<password><b>[伏せ字]</b></password>"
+  ],
+  [
+    "<password><![CDATA[X7]]></password>",
+    "<password><![CDATA[[伏せ字]]]></password>"
+  ],
+  [
+    "<password>**true</password>",
+    "<password>**true</password>"
+  ],
+  [
+    "password: Basic, next step",
+    "password: Basic, next step"
+  ],
+  [
+    "password: *Basic* X7",
+    "password: *Basic* [伏せ字]"
+  ],
+  [
+    "password: *str*=X7",
+    "password: *str*=[伏せ字]"
+  ],
+  [
+    "password=\"value = X7",
+    "password=\"value = [伏せ字]"
+  ],
+  [
+    "--api-key(\"str\"",
+    "--api-key(\"[伏せ字]\""
+  ],
+  [
+    "_tokens_ 1234",
+    "_tokens_ 1234"
+  ],
+  [
+    "tokenCount = 1200",
+    "tokenCount = 1200"
+  ],
+  [
+    "token_expires_in: 3600",
+    "token_expires_in: 3600"
+  ],
+  [
+    "トークン: 1200",
+    "トークン: 1200"
+  ],
+  [
+    "API キー: X",
+    "API キー: [伏せ字]"
+  ],
+  [
+    "Secret Access Key: X",
+    "Secret Access Key: [伏せ字]"
+  ],
+  [
+    "パスワード（管理者）: X",
+    "パスワード（管理者）: [伏せ字]"
+  ],
+  [
+    "パスワード（管理者） X",
+    "パスワード（管理者） X"
+  ],
+  [
+    "パスワード (default: Abc12345、変更可)",
+    "パスワード (default: [伏せ字]、変更可)"
+  ],
+  [
+    "パスワード（admin 用）: X7",
+    "パスワード（admin 用）: [伏せ字]"
+  ],
+  [
+    "パスワード（Abc12345 を仮設定）",
+    "パスワード（[伏せ字] を仮設定）"
+  ],
+  [
+    "*password*（管理者） X7",
+    "*password*（管理者） X7"
   ]
 ]

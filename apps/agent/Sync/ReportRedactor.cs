@@ -13,10 +13,12 @@ public static class ReportRedactor
     const string ProtectedUnicodeCategories = "Letter Number Mark";
     static readonly HashSet<UnicodeCategory> ProtectedCategories = Enum.GetValues<UnicodeCategory>()
         .Where(category => ProtectedUnicodeCategories.Split().Any(group => category.ToString().EndsWith(group,StringComparison.Ordinal))).ToHashSet();
-    const string JapaneseNames="_*APIキー|パスワード|暗証番号|秘密鍵|トークン|シークレット|アクセスキー|認証キー";
+    const string KeyName=@"(?i:(?:(?:api|access|secret|private|account|signing|encryption|client|master|auth|アクセス|秘密|認証|シークレット)[ _-]*)+(?:keys?|キー|鍵))";
+    static readonly Regex KeySuffix=Pattern(KeyName+@"[0-9_]*$");
+    const string JapaneseNames="パスワード|暗証番号|トークン|シークレット";
     static readonly Regex JapaneseName=Pattern("^(?:"+JapaneseNames+")$");
-    static readonly Regex Token = Pattern(@"(?:[a-zA-Z][a-zA-Z0-9+.-]*://|[a-zA-Z]:[/\\]|\\\\|~/)|"+JapaneseNames+@"|[a-zA-Z0-9_./+\-]+");
-    static readonly string[] Suffixes = "password passwd passphrase pwd secret token apikey accesskey secretkey privatekey accountkey signingkey subscriptionkey encryptionkey credential authorization cookie signature".Split();
+    static readonly Regex Token = Pattern(@"(?:[a-zA-Z][a-zA-Z0-9+.-]*://|[a-zA-Z]:[/\\]|\\\\|~/)|_*"+KeyName+@"[a-zA-Z0-9_./+\-]*|"+JapaneseNames+@"|[a-zA-Z0-9_./+\-]+");
+    static readonly string[] Suffixes = "password passwd passphrase pwd secret token subscriptionkey credential authorization cookie signature".Split();
     static readonly string[] Prefixes = "ghp_ gho_ ghs_ ghu_ ghr_ github_pat_ glpat- xoxb- xoxa- xoxp- xoxs- xapp- AKIA ASIA AIza ya29. sk- sk_live_ sk_test_ rk_live_ pk_live_ npm_ hf_ pypi- whsec_ SG. dop_v1_ doo_v1_ dor_v1_".Split();
     static readonly HashSet<string> Roots = new("Users home etc var tmp opt usr mnt srv root private Volumes Applications Library".Split());
     static readonly Regex Quantity = Pattern(@"^[0-9]+(,[0-9]{3})*(\.[0-9]+)?$");
@@ -26,8 +28,21 @@ public static class ReportRedactor
     static readonly Regex Base64Line = Pattern(@"^[A-Za-z0-9+/]+={0,2}$");
 
     static readonly Regex Words = Pattern(@"[A-Z][a-z]+|[a-z]+|[A-Z]+");
+    static bool HasTokenWord(string name) {
+        if(name.Contains("トークン",StringComparison.Ordinal)) return true;
+        bool BoundaryAt(int at) {
+            char prev=At(name,at-1), current=At(name,at);
+            return !char.IsAsciiLetter(prev) || !char.IsAsciiLetter(current) ||
+                char.IsAsciiLetterUpper(current) && (char.IsAsciiLetterLower(prev) || char.IsAsciiLetterLower(At(name,at+1)));
+        }
+        for(int at=0;(at=name.IndexOf("token",at,StringComparison.OrdinalIgnoreCase))>=0;at+=5) {
+            if(BoundaryAt(at) && (BoundaryAt(at+5) || (At(name,at+5) is 's' or 'S') && BoundaryAt(at+6))) return true;
+        }
+        return false;
+    }
     static bool Secret(string word)
     {
+        if (KeySuffix.IsMatch(word) || HasTokenWord(word)) return true;
         if (word.Any(c => c > 127)) return JapaneseName.IsMatch(word);
         var name = string.Concat(word.Where(char.IsAsciiLetter)).ToLowerInvariant();
         var singular=name.EndsWith('s') ? name[..^1] : name;
@@ -212,8 +227,7 @@ public static class ReportRedactor
         }
         bool Literal(string name,string value) =>
             value.ToLowerInvariant() is "true" or "false" or "none" or "null" ||
-            Quantity.IsMatch(value) && (value.Count(char.IsAsciiDigit)<=3 ||
-                name.TrimStart('-').Split('_','-').Last().ToLowerInvariant() is "token" or "tokens");
+            Quantity.IsMatch(value) && (value.Count(char.IsAsciiDigit)<=3 || HasTokenWord(name));
         int OperatorWidth(int i) {
             if(Starts(s,i,"!=") || Starts(s,i,"=>") || Starts(s,i,":=") || Starts(s,i,"==")) return 2;
             return At(s,i) is '=' or ':' or '：'?1:0;
@@ -263,34 +277,48 @@ public static class ReportRedactor
         }
         void NamedValue(string name,int at,bool body=false) {
             bool option=name.StartsWith("--",StringComparison.Ordinal);
-            bool assigned=body, separated=body;
+            bool assigned=body || option, separated=body || option;
             if(!body) {
                 int afterName=SkipNameClosings(at);
                 separated|=afterName>at;
                 at=afterName;
-                if(option && At(s,at)==' ') {
+                bool annotation=false;
+                int note=Space(s,at);
+                if(At(s,note) is ('(' or '（')) {
+                    int stop=Closing(s[note]=='('?')':'）',note+1);
+                    if(stop>note) {
+                        var inside=s.AsSpan(note+1,stop-note-1);
+                        if(JapaneseAt(inside)>=0 && inside.IndexOfAnyInRange('0','9')<0 && inside.IndexOfAny('=',':','：')<0) {
+                            at=stop+1;
+                            annotation=true;
+                            separated=false;
+                        }
+                    }
+                }
+                if(option && !annotation && At(s,at)==' ') {
                     at=Space(s,at);
                     if(At(s,at)=='-') return;
                     assigned=separated=true;
                 }
-                while(at<s.Length) {
-                    if(Boundary(s,at) || Starts(s,at,Mask) || Starts(s,at,"（コード・ログ ")) return;
-                    char c=Symbol(at); int first=at+Width(at);
-                    if(assigned && c is ('[' or '{') && !Starts(s,at,Mask)) { Sequence(name,at); return; }
-                    var opening=OpeningAt(at);
-                    if(opening==Opening.Empty) return;
-                    if(opening==Opening.Value) {separated=true;break;}
-                    int particle=Particle(s,at);
-                    if(particle>0) {separated=true;at+=particle;continue;}
-                    if(char.IsLetterOrDigit(c) || JapaneseHere(at)) break;
-                    if(c=='<' && (char.IsAsciiLetter(At(s,first)) || At(s,first)=='/')) {
-                        int stop=s.IndexOf('>',first);
-                        if(stop>=0) {separated=true;at=stop+1;continue;}
-                    }
-                    assigned|=c is '=' or ':' or '：';
-                    separated|=!char.IsWhiteSpace(c);
-                    at=first;
+            }
+            while(at<s.Length) {
+                if(Starts(s,at,"<![CDATA[")) {at+=9;separated=true;continue;}
+                if(Boundary(s,at) || Starts(s,at,Mask) || Starts(s,at,"（コード・ログ ")) return;
+                char c=Symbol(at); int first=at+Width(at);
+                if(assigned && c is ('[' or '{') && !Starts(s,at,Mask)) { Sequence(name,at); return; }
+                var opening=OpeningAt(at);
+                if(opening==Opening.Empty) return;
+                if(opening==Opening.Value) {separated=true;break;}
+                int particle=Particle(s,at);
+                if(particle>0) {separated=true;at+=particle;continue;}
+                if(char.IsLetterOrDigit(c) || JapaneseHere(at)) break;
+                if(c=='<' && (char.IsAsciiLetter(At(s,first)) || At(s,first)=='/')) {
+                    int stop=s.IndexOf('>',first);
+                    if(stop>=0) {separated=true;at=stop+1;continue;}
                 }
+                assigned|=c is '=' or ':' or '：';
+                separated|=!char.IsWhiteSpace(c);
+                at=first;
             }
             if(!separated || at>=s.Length || Starts(s,at,Mask)) return;
             Decide(name,at,assigned);
@@ -323,24 +351,26 @@ public static class ReportRedactor
                 enclosingEnd=-1;
                 bool scheme=value.Equals("Basic",StringComparison.OrdinalIgnoreCase) || value.Equals("Bearer",StringComparison.OrdinalIgnoreCase) || name.TrimStart('-').Equals("authorization",StringComparison.OrdinalIgnoreCase) && value.All(char.IsAsciiLetter);
                 if(!terminal && scheme) {
-                    if(At(s,v.Next)!=' ') return;
-                    at=Space(s,v.Next);
+                    int afterScheme=SkipNameClosings(v.End);
+                    if(At(s,afterScheme)!=' ') return;
+                    at=Space(s,afterScheme);
+                    if(OperatorWidth(at)>0 || !char.IsAsciiLetterOrDigit(Symbol(at)) && OpeningAt(at) is not (Opening.Value or Opening.Nested)) return;
                     assigned=true;
                     terminal=true;
                     continue;
                 }
-                if(!terminal && (v.Quoted ? value.All(char.IsAsciiLetter) : at==v.Start)) {
-                    int type=v.Quoted?v.Next:at;
+                if(!terminal && (!v.Quoted || value.All(char.IsAsciiLetter))) {
+                    int type=v.Quoted?v.Next:v.Start;
                     if(!v.Quoted) while(char.IsAsciiLetter(At(s,type))) type++;
                     int op=Space(s,SkipNameClosings(type)),width=OperatorWidth(op);
-                    if(type>at && width>0) {
+                    if(type>v.Start && width>0) {
                         int after=op+width, rhs=Space(s,after);
                         if(assignedTo==null && At(s,rhs) is ('[' or '{')) { Sequence(name,rhs); return; }
                         var second=ReadValue(rhs);
                         string inner=s[second.Start..second.End];
                         if(inner.Any(char.IsAsciiLetterOrDigit)) {
                             bool padding=!v.Quoted && op==type && rhs>after && s[op..after] is "=" or "==";
-                            if(padding) Replace(at,after);
+                            if(padding) Replace(v.Start,after);
                             at=rhs;
                             assigned=!padding;
                             terminal=true;

@@ -114,7 +114,7 @@
   },
   {
     "input": "tokenCount=1200",
-    "expected": "tokenCount=[伏せ字]"
+    "expected": "tokenCount=1200"
   },
   {
     "input": "basic end-to-end test",
