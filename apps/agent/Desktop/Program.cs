@@ -16,6 +16,11 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (OperatingSystem.IsWindows()) Velopack.VelopackApp.Build().Run();
+#if AGENT_FIXTURE
+        if(args is ["--fixture-v2",var folder,var port,var phase])
+            return PublishedFixture.Run(folder,int.Parse(port),phase).GetAwaiter().GetResult();
+#endif
         if (!(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())) return 1;
         if (args.Any(arg => arg is not ("--demo" or "--background"))) return 2;
         return AppBuilder.Configure<AgentApp>().UsePlatformDetect().StartWithClassicDesktopLifetime(args,
@@ -32,7 +37,8 @@ internal static class Program
     {
         AllowAutoRedirect = false,
         UseProxy = false
-    }) { BaseAddress = endpoint, Timeout = TimeSpan.FromSeconds(10) };
+    })
+    { BaseAddress = endpoint, Timeout = TimeSpan.FromSeconds(10) };
 
     internal static Task<Resident> OpenAsync(string folder, bool demo, HttpClient client) =>
         ConnectAsync(folder, demo, client, CredentialStore.Create(), FileIdentity.FromHandle,

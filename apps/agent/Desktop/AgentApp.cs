@@ -47,28 +47,31 @@ public sealed class AgentApp : Application
             var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ProjectManagement.Agent");
             try { lease = Program.AcquireLease(root); }
-            catch (IOException) {
+            catch (IOException)
+            {
                 using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", ActivationPipe, System.IO.Pipes.PipeDirection.Out,
                     System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
                 await pipe.ConnectAsync(2000);
-                await pipe.WriteAsync(new byte[]{1}); quitting = true; desktop.Shutdown(); return;
+                await pipe.WriteAsync(new byte[] { 1 }); quitting = true; desktop.Shutdown(); return;
             }
             _ = ListenAsync();
             var folder = Path.Combine(root, demo ? "demo" : "device");
-            if (!demo) {
+            if (!demo)
+            {
                 device = new DeviceWindow(folder);
                 var native = new NativeMenu();
                 var state = new NativeMenuItem { Header = device.Status, IsEnabled = false };
                 native.Add(state);
-                void Item(string label, Func<Task> action) {
+                void Item(string label, Func<Task> action)
+                {
                     var item = new NativeMenuItem { Header = label };
                     item.Click += async (_, _) => await action(); native.Add(item);
                 }
                 Item("設定を開く", () => { ShowSettings(); return Task.CompletedTask; });
-                Item("Web を開く",device.OpenWeb); Item("終了",QuitAsync);
+                Item("Web を開く", device.OpenWeb); Item("終了", QuitAsync);
                 using var image = AssetLoader.Open(new Uri("avares://Agent.Desktop/Assets/tray.png"));
                 tray = new TrayIcon { Icon = new WindowIcon(image), Menu = native, IsVisible = true };
-                tray.Clicked += (_, _) => ShowSettings(); TrayIcon.SetIcons(this,[tray]);
+                tray.Clicked += (_, _) => ShowSettings(); TrayIcon.SetIcons(this, [tray]);
                 device.Changed += () => { state.Header = tray.ToolTipText = device.Status; };
                 if (desktop.Args?.Contains("--background") != true) ShowSettings();
                 await device.Tick(); return;
@@ -92,8 +95,12 @@ public sealed class AgentApp : Application
         catch (Exception)
         {
             if (quitting) return;
-            var failed = new Window { Title = "同期設定", SizeToContent = SizeToContent.WidthAndHeight,
-                Content = new TextBlock { Margin = new Thickness(16), Text = "起動できません。起動中のアプリと保管先を確認してください。" } };
+            var failed = new Window
+            {
+                Title = "同期設定",
+                SizeToContent = SizeToContent.WidthAndHeight,
+                Content = new TextBlock { Margin = new Thickness(16), Text = "起動できません。起動中のアプリと保管先を確認してください。" }
+            };
             failed.Closed += async (_, _) => await QuitAsync();
             failed.Show();
         }
@@ -110,14 +117,18 @@ public sealed class AgentApp : Application
 
     private async Task ListenAsync()
     {
-        try {
-            while (!activation.IsCancellationRequested) {
-                using var pipe = new System.IO.Pipes.NamedPipeServerStream(ActivationPipe,System.IO.Pipes.PipeDirection.In,1,
-                    System.IO.Pipes.PipeTransmissionMode.Byte,System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+        try
+        {
+            while (!activation.IsCancellationRequested)
+            {
+                using var pipe = new System.IO.Pipes.NamedPipeServerStream(ActivationPipe, System.IO.Pipes.PipeDirection.In, 1,
+                    System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(activation.Token);
-                if (await pipe.ReadAsync(new byte[1],activation.Token) > 0) ShowSettings();
+                if (await pipe.ReadAsync(new byte[1], activation.Token) > 0) ShowSettings();
             }
-        } catch (OperationCanceledException) { } catch (IOException) { }
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
     }
 
     private void Refresh()

@@ -4,6 +4,8 @@
     <OutputType>WinExe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Assets/tray.ico</ApplicationIcon>
+    <DefineConstants Condition="'$(AgentFixtureMode)' == 'true'">$(DefineConstants);AGENT_FIXTURE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="AgentHubOrigin" Value="$(AgentHubOrigin)" />
@@ -14,6 +16,7 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
     <AvaloniaResource Include="Assets/tray.png" />
+    <Content Include="Assets/tray.icns" CopyToPublishDirectory="PreserveNewest" />
     <Compile Remove="tests/**/*.cs" />
     <InternalsVisibleTo Include="DesktopChecks" />
   </ItemGroup>

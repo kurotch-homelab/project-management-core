@@ -14,7 +14,7 @@ public sealed class TestApp : Application
 {
     public override void Initialize() => Styles.Add(new FluentTheme());
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<TestApp>()
-        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = true });
+        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
 
 internal static partial class Program
@@ -26,7 +26,53 @@ internal static partial class Program
 
     public static async Task Main(string[] args)
     {
-        if(args is ["--read-only-trial"]){ReadOnlyTrial();return;}
+        if (args is ["--wait-descendant", var channel])
+        {
+            using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", channel, System.IO.Pipes.PipeDirection.Out);
+            await pipe.ConnectAsync(5000); await pipe.WriteAsync(BitConverter.GetBytes(Environment.ProcessId));
+            await Task.Delay(Timeout.Infinite); return;
+        }
+        if (args is ["--writer-tree", var channelName])
+        {
+            if (!ProjectManagement.Agent.Sync.ReportProcessGroup.StartHost()) throw new IOException();
+            var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
+            if (Path.GetFileNameWithoutExtension(start.FileName) == "dotnet") start.ArgumentList.Add(typeof(Program).Assembly.Location);
+            start.ArgumentList.Add("--wait-descendant"); start.ArgumentList.Add(channelName);
+            using var child = System.Diagnostics.Process.Start(start)!; await child.WaitForExitAsync(); return;
+        }
+        if (args is ["--writer-fixture"])
+        {
+            if (!ProjectManagement.Agent.Sync.ReportProcessGroup.StartHost()) throw new IOException();
+            Console.InputEncoding = new System.Text.UTF8Encoding(false);
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            var text = await Console.In.ReadToEndAsync();
+            if (!text.Contains("架空の作業") || Directory.GetFileSystemEntries(Environment.CurrentDirectory).Length != 0)
+                throw new InvalidDataException();
+            Console.Write("検証用の下書き"); return;
+        }
+        if (args is ["--read-only-trial"]) { ReadOnlyTrial(); return; }
+        if (args is ["--published-v2", var exe]) { await PublishedCheck(exe); return; }
+        if (args is ["--settings-image", var image])
+        {
+            using var sessionImage = HeadlessUnitTestSession.StartNew(typeof(TestApp));
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await sessionImage.Dispatch(async () =>
+            {
+                var dir = Directory.CreateTempSubdirectory("agent-image-");
+                try
+                {
+                    File.WriteAllText(Path.Combine(dir.FullName, "origin"), "https://example.test");
+                    var window = new DeviceWindow(dir.FullName, new FakePlatform()) { Width = 510, Height = 900 };
+                    window.Show();
+                    using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException();
+                    frame.Save(image);
+                    await window.Finish();
+                }
+                finally { dir.Delete(true); }
+                return true;
+            }, limit.Token);
+            return;
+        }
         if (args is ["--hub"] or ["--hub", "--drop-after-two"])
         {
             await using var manual = new LocalHub(DesktopProgram.DemoHub.Port) { DropAfterTwo = args.Length == 2 };
@@ -36,6 +82,14 @@ internal static partial class Program
         if (args is ["--native-file-identity", var rid]) CheckNativeFileIdentity(rid);
         else if (args.Length != 0) throw new ArgumentException("Unknown DesktopChecks arguments.");
         await ActivityChecks();
+        await WorkspaceChecks();
+        await MaterialChecks();
+        var runtime = Environment.ProcessPath!;
+        string[] fixtureArgs = Path.GetFileNameWithoutExtension(runtime) == "dotnet" ?
+            [typeof(Program).Assembly.Location, "--writer-fixture"] : ["--writer-fixture"];
+        var writer = new ProjectManagement.Agent.Sync.StdinReportWriter("fixture", runtime, fixtureArgs);
+        await GenerationChecks(writer);
+        await StopWriterTree(runtime, fixtureArgs[..^1]);
 
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestApp));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -60,6 +114,16 @@ internal static partial class Program
                     hub.Bodies.Count == 0, "Normal profile requires a registration provider.");
             }
             await ReviewChecksAsync();
+            var settingsRoot = Directory.CreateTempSubdirectory("agent-settings-");
+            try {
+                var settings = new DeviceWindow(settingsRoot.FullName, new FakePlatform()) { Width = 340 };
+                settings.Show();
+                var fields = settings.GetVisualDescendants().OfType<TextBox>().ToArray();
+                fields[0].Focus(); Press(settings, PhysicalKey.Tab);
+                Check(fields[1].IsFocused && fields.All(f => f.Bounds.Width <= 340), "Narrow registration form and keyboard order");
+                Press(settings, PhysicalKey.Escape); Check(!settings.IsVisible, "Escape hides the v2 settings");
+                await settings.Finish();
+            } finally { settingsRoot.Delete(true); }
             await RegistrationsAndRetry(f, hub);
             await KeyboardAndExit(f, hub);
             return true;
