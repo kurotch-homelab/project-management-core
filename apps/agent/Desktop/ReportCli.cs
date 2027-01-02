@@ -10,7 +10,7 @@ internal static class ReportCli
     public static IReadOnlyList<IReportWriter> Writers(IEnumerable<CliState> states, string preferred, string model) =>
         states.Where(s => s.SignedIn && s.Limitation == "").OrderByDescending(s => s.Provider == preferred)
             .Select(s => (IReportWriter)new StdinReportWriter(s.Provider, Environment.ProcessPath!, Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet" ? [typeof(Program).Assembly.Location, "--report-host", s.Provider, model] : ["--report-host", s.Provider, model])).ToArray();
-    static IEnumerable<string> Directories()
+    internal static IEnumerable<string> Directories()
     {
         var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).ToList();

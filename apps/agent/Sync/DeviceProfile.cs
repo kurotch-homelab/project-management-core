@@ -9,6 +9,11 @@ using ProjectManagement.Agent.Contracts;
 
 namespace ProjectManagement.Agent.Sync;
 
+public sealed class ReceiptWait(DateTimeOffset after) : IOException("受領位置を再確認しました。再送を待っています。")
+{ public DateTimeOffset After { get; } = after; }
+public sealed class RetryLater(DateTimeOffset after) : HttpRequestException("Rate limited", null, HttpStatusCode.TooManyRequests)
+{ public DateTimeOffset After { get; } = after; }
+
 // One profile per HTTPS origin. Queue positions and approvals belong to the device on that origin.
 public sealed class DeviceProfile : IDisposable
 {
@@ -42,13 +47,32 @@ public sealed class DeviceProfile : IDisposable
             CREATE TABLE IF NOT EXISTS spans(source TEXT,place TEXT,s INTEGER,e INTEGER,PRIMARY KEY(source,place,s));
             CREATE TABLE IF NOT EXISTS pending(position INTEGER PRIMARY KEY,eventId TEXT,s INTEGER,e INTEGER,workspace TEXT,place TEXT,source TEXT);
             CREATE TABLE IF NOT EXISTS delivered(place TEXT,s INTEGER,e INTEGER,PRIMARY KEY(place,s));
+            CREATE TABLE IF NOT EXISTS uncertain(position INTEGER PRIMARY KEY,place TEXT,s INTEGER,e INTEGER);
             CREATE TABLE IF NOT EXISTS received(position INTEGER PRIMARY KEY,place TEXT,s INTEGER,e INTEGER);
             CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY,place TEXT,t INTEGER);
             CREATE TABLE IF NOT EXISTS tool_results(id TEXT PRIMARY KEY,t INTEGER);
             CREATE TABLE IF NOT EXISTS cursors(id TEXT PRIMARY KEY,n INTEGER,cwd TEXT,stamp TEXT);
             CREATE TABLE IF NOT EXISTS material_cursors(id TEXT PRIMARY KEY,n INTEGER,place TEXT,session TEXT,stamp TEXT);
+            CREATE TABLE IF NOT EXISTS resolved_ranges(file TEXT,start INTEGER,end INTEGER,place TEXT,session TEXT,stamp TEXT,PRIMARY KEY(file,start));
+            CREATE TABLE IF NOT EXISTS material_forms(session TEXT, kind TEXT, digest TEXT, form TEXT, id TEXT PRIMARY KEY, t INTEGER, paired INTEGER DEFAULT 0,turn TEXT,canonical TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS matching_forms ON material_forms(session,kind,digest,form,t);
+            CREATE TABLE IF NOT EXISTS material_rejected(id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS material_receipts(id TEXT PRIMARY KEY);
             """);
+        if (Get("readerRevision") != "2")
+        {
+            using var tx = Transaction();
+            Run("DELETE FROM cursors; DELETE FROM material_cursors");
+            if (Get("device") != "" && Rows("SELECT 1 FROM pending LIMIT 1").Count > 0) Set("reconcile", "1");
+            foreach (var row in Rows("SELECT k,label FROM places"))
+            {
+                var safe = ActivityCollector.SafeLabel(row[1]);
+                // Earlier versions could interpret a drive letter as an SSH hostname.
+                if (System.Text.RegularExpressions.Regex.IsMatch(row[1], @"^[A-Za-z]/")) safe = "作業場所";
+                if (safe != row[1]) { Run("UPDATE places SET label=$p0,enabled=0 WHERE k=$p1", safe, row[0]); Set("reconcile", "1"); }
+            }
+            Set("readerRevision", "2"); tx.Commit();
+        }
     }
     SqliteCommand Command(string sql, params object[] args)
     {
@@ -100,11 +124,21 @@ public sealed class DeviceProfile : IDisposable
         using var tx = Transaction();
         if (Get("device") != device)
         {
-            Run("DELETE FROM pending; DELETE FROM delivered; DELETE FROM received; UPDATE places SET enabled=0;");
+            Run("DELETE FROM pending; DELETE FROM delivered; DELETE FROM received; DELETE FROM uncertain; UPDATE places SET enabled=0;");
+            ResumeRecovery(); Set("reconcile", ""); Set("conflictReceipt", "");
             Set("highest", through.ToString());
             Set("attempted", through.ToString());
         }
-        else if (through < long.Parse(Get("confirmed")) || through > long.Parse(Get("highest"))) throw new InvalidDataException();
+        else
+        {
+            var highest = long.Parse(Get("highest"));
+            if (through < long.Parse(Get("confirmed")) || through > Math.Max(highest, long.Parse(Rows("SELECT COALESCE(MAX(position),0) FROM uncertain")[0][0]))) throw new InvalidDataException();
+            if (through > highest)
+            {
+                Run("INSERT OR IGNORE INTO received SELECT position,place,s,e FROM uncertain WHERE position<=$p0", through);
+                Set("highest", through.ToString()); Set("attempted", through.ToString()); Set("reconcile", "1");
+            }
+        }
         Acknowledge(through);
         Set("confirmed", through.ToString()); Set("device", device); Set("vault", account); Set("expiry", expiry.ToString("O")); Set("expired", "");
         tx.Commit();
@@ -115,11 +149,17 @@ public sealed class DeviceProfile : IDisposable
     {
         Run("INSERT OR IGNORE INTO received SELECT position,place,s,e FROM pending WHERE position<=$p0", through);
         Run("DELETE FROM pending WHERE position<=$p0", through);
+        Run("DELETE FROM uncertain WHERE position<=$p0", through);
+    }
+    public void ResumeRecovery()
+    {
+        Set("recoverPaused", ""); Set("recoverAfter", ""); Set("conflicts", "");
     }
     public void RebuildUnsent()
     {
         if (Get("device") == "") return;
         using var tx = Transaction();
+        ResumeRecovery(); Set("reconcile", "1");
         var attempted = Math.Max(long.Parse(Get("confirmed")), long.TryParse(Get("attempted"), out var n) ? n : 0);
         Run("DELETE FROM pending WHERE position>$p0", attempted);
         Run("DELETE FROM delivered");
@@ -135,11 +175,45 @@ public sealed class DeviceProfile : IDisposable
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         var response = await client.SendAsync(request, token);
         if (response.StatusCode == HttpStatusCode.Unauthorized) Set("expired", "1");
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            var delay = response.Headers.RetryAfter; var after = delay?.Date ?? DateTimeOffset.UtcNow.Add(delay?.Delta ?? TimeSpan.FromMinutes(1));
+            response.Dispose(); throw new RetryLater(after);
+        }
         return response;
     }
     static string Instant(long t) => DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+    readonly SemaphoreSlim sending = new(1, 1);
+    async Task Recover(CancellationToken token)
+    {
+        var through = await Status(typeof(DeviceProfile).Assembly.GetName().Version!.ToString(), token);
+        var latest = Math.Max(long.Parse(Get("highest")), long.Parse(Rows("SELECT COALESCE(MAX(position),0) FROM uncertain")[0][0]));
+        if (through < long.Parse(Get("confirmed")) || through > latest) throw new InvalidDataException("受領位置を確認できません。");
+        using (var tx = Transaction())
+        {
+            if (Get("conflictReceipt") == "1" || through > long.Parse(Get("highest")))
+                Run("INSERT OR IGNORE INTO received SELECT position,place,s,e FROM uncertain WHERE position<=$p0", through);
+            Acknowledge(through);
+            Run("INSERT OR IGNORE INTO uncertain SELECT position,place,s,e FROM pending WHERE position<=$p0", long.TryParse(Get("attempted"), out var attempted) ? attempted : 0);
+            Set("conflictReceipt", "");
+            Run("DELETE FROM pending; DELETE FROM delivered; INSERT INTO delivered SELECT place,s,MAX(e) FROM received GROUP BY place,s");
+            foreach (var key in new[] { "confirmed", "attempted", "highest" }) Set(key, through.ToString());
+            Set("requeue", "1"); Set("reconcile", ""); tx.Commit();
+        }
+        var from = DateOnly.TryParseExact(Get("since"), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var since)
+            ? new DateTimeOffset(since.ToDateTime(TimeOnly.MinValue)).ToUnixTimeSeconds() : 0;
+        ActivityCollector.QueuePending(this, from);
+    }
     public async Task Send(CancellationToken token)
     {
+        await sending.WaitAsync(token);
+        try { await SendLocked(token); } finally { sending.Release(); }
+    }
+    async Task SendLocked(CancellationToken token)
+    {
+        if (Get("recoverPaused") == "1") throw new ReceiptWait(DateTimeOffset.MaxValue);
+        if (long.TryParse(Get("recoverAfter"), out var after) && DateTimeOffset.UtcNow.ToUnixTimeSeconds() < after) throw new ReceiptWait(DateTimeOffset.FromUnixTimeSeconds(after));
+        if (Get("reconcile") == "1") await Recover(token);
         var deviceId = Get("device");
         var sources = new HashSet<string>(Rows("SELECT k FROM settings WHERE v='on'").Select(row => row[0]));
         var rows = Rows("SELECT position,eventId,s,e,workspace,enabled,source FROM pending JOIN places ON places.k=pending.place ORDER BY position LIMIT 500")
@@ -150,16 +224,35 @@ public sealed class DeviceProfile : IDisposable
         while (JsonSerializer.SerializeToUtf8Bytes(Body()).Length > 510 * 1024) events.RemoveRange(events.Count / 2, events.Count - events.Count / 2);
         Set("attempted", Math.Max(long.TryParse(Get("attempted"), out var n) ? n : 0, events[^1].position).ToString());
         using var response = await Post("v1/device-events", Body(), token);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            using var conflict = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token));
+            if (ActivityCollector.S(conflict.RootElement, "code") == "eventConflict")
+            {
+                Set("reconcile", "1"); Set("conflictReceipt", "1");
+                var tries = Math.Min(6, (int.TryParse(Get("conflicts"), out var count) ? count : 0) + 1);
+                Set("conflicts", tries.ToString());
+                var delay = DateTimeOffset.UtcNow.AddSeconds(Math.Min(900, 15 * (1 << tries)));
+                Set("recoverAfter", delay.ToUnixTimeSeconds().ToString());
+                if (tries == 6) Set("recoverPaused", "1");
+                await Recover(token); throw new ReceiptWait(tries == 6 ? DateTimeOffset.MaxValue : delay);
+            }
+        }
         response.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token));
         var r = doc.RootElement; var ack = r.GetProperty("receivedThrough").GetInt64();
         if (r.GetProperty("protocolVersion").GetInt32() != 2 || r.GetProperty("deviceId").GetString() != deviceId ||
             ack < events[0].position - 1 || ack > events[^1].position) throw new InvalidDataException();
-        using var tx = Transaction(); Acknowledge(ack); Set("confirmed", ack.ToString()); tx.Commit();
+        using var tx = Transaction(); Set("recoverAfter", ""); Set("conflicts", ""); Acknowledge(ack); Set("confirmed", ack.ToString()); tx.Commit();
     }
-    public async Task Status(string version, CancellationToken token)
+    public async Task<long> Status(string version, CancellationToken token)
     {
         using var response = await Post("v1/device-status", new { protocolVersion = 2, deviceId = Get("device"), appVersion = version, pending = long.Parse(Rows("SELECT COUNT(*) FROM pending")[0][0]) }, token);
         response.EnsureSuccessStatusCode();
+        if (response.StatusCode != HttpStatusCode.OK) throw new InvalidDataException();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token));
+        var root = json.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2 || !root.TryGetProperty("protocolVersion", out var versionField) || !versionField.TryGetInt32(out var versionNumber) || versionNumber != 2 || !root.TryGetProperty("receivedThrough", out var receipt) || !receipt.TryGetInt64(out var position) || position < 0) throw new InvalidDataException();
+        return position;
     }
 }

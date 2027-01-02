@@ -23,7 +23,7 @@ internal static class Program
         if(args is ["--draft-fixture"]){
             if(!ReportProcessGroup.StartHost())return 19;
             if(!Console.In.ReadToEnd().Contains("Example review finished"))return 19;
-            Console.Write("<REPORT>Example review finished.</REPORT>");return 0;
+            Console.Write("<REPORT>[[P1]]\nExample review finished.\n[[P2]]\nExample diagram completed.\n</REPORT>");return 0;
         }
         if(args is ["--provider-smoke","claude" or "codex"]){
             using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(2));

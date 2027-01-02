@@ -14,7 +14,7 @@ public sealed class ReportError(string code) : IOException("Report provider coul
 }
 
 // The device advertises providers in the owner's preference order.
-public sealed class ReportGeneration(DeviceProfile profile, IReadOnlyList<IReportWriter> writers)
+public sealed class ReportGeneration(DeviceProfile profile, IReadOnlyList<IReportWriter> writers, TimeProvider? clock = null, TimeSpan? heartbeatInterval = null)
 {
     public string? LastError { get; private set; }
     public async Task Poll(CancellationToken stop)
@@ -32,19 +32,31 @@ public sealed class ReportGeneration(DeviceProfile profile, IReadOnlyList<IRepor
             !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') || string.IsNullOrEmpty(lease) || prompt.Length > 400000 || max < 1) throw new InvalidDataException();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop); limit.CancelAfter(TimeSpan.FromMinutes(15));
         var prefix = "v1/device-generation/" + id + "/"; bool lost = false;
+        var time = clock ?? TimeProvider.System;
+        var leaseUntil = time.GetUtcNow().AddMinutes(3);
+        var interval = heartbeatInterval ?? TimeSpan.FromMinutes(1);
+        static bool Temporary(Exception e) => e is OperationCanceledException or HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout } || e is HttpRequestException { StatusCode: { } s } && (int)s >= 500;
+        TimeSpan Delay(Exception e) => e is RetryLater rate && rate.After > time.GetUtcNow() ? rate.After - time.GetUtcNow() : TimeSpan.FromSeconds(2);
         async Task Heartbeats()
         {
+            var wait = interval;
             try
             {
-                using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-                while (await timer.WaitForNextTickAsync(limit.Token))
+                while (true)
                 {
-                    using var r = await profile.Post(prefix + "heartbeat", new { protocolVersion = 2, deviceId, lease }, limit.Token);
-                    r.EnsureSuccessStatusCode();
+                    await Task.Delay(wait, time, limit.Token);
+                    try
+                    {
+                        using var r = await profile.Post(prefix + "heartbeat", new { protocolVersion = 2, deviceId, lease }, limit.Token);
+                        r.EnsureSuccessStatusCode();
+                        leaseUntil = time.GetUtcNow().AddMinutes(3); wait = interval;
+                    }
+                    catch (Exception e) when (Temporary(e) && !limit.IsCancellationRequested && time.GetUtcNow() + Delay(e) < leaseUntil)
+                    { wait = Delay(e); }
                 }
             }
             catch (OperationCanceledException) when (limit.IsCancellationRequested) { }
-            catch (HttpRequestException) { lost = true; await limit.CancelAsync(); }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { lost = true; await limit.CancelAsync(); }
         }
         var pulse = Heartbeats(); object result;
         try
@@ -55,10 +67,10 @@ public sealed class ReportGeneration(DeviceProfile profile, IReadOnlyList<IRepor
         }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested) { result = new { protocolVersion = 2, deviceId, lease, error = "timeout" }; }
         catch (ReportError e) { LastError = e.Code; result = new { protocolVersion = 2, deviceId, lease, error = e.Code }; }
-        catch (Exception e) when (e is not OperationCanceledException) { result = new { protocolVersion = 2, deviceId, lease, error = "failed" }; }
+        catch (Exception e) when (e is not OperationCanceledException) { LastError = "failed"; result = new { protocolVersion = 2, deviceId, lease, error = "failed" }; }
         finally { await limit.CancelAsync(); await pulse; }
         if (lost) return;
-        for (int attempt = 0; ; attempt++)
+        while (true)
         {
             try
             {
@@ -66,7 +78,7 @@ public sealed class ReportGeneration(DeviceProfile profile, IReadOnlyList<IRepor
                 if (r.StatusCode == HttpStatusCode.Conflict) return;
                 r.EnsureSuccessStatusCode(); return;
             }
-            catch (HttpRequestException) when (attempt < 2) { await Task.Delay(TimeSpan.FromSeconds(2 << attempt), stop); }
+            catch (Exception e) when (Temporary(e) && !stop.IsCancellationRequested && time.GetUtcNow() + Delay(e) < leaseUntil) { await Task.Delay(Delay(e), time, stop); }
         }
     }
 }

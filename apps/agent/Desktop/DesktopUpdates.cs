@@ -11,6 +11,13 @@ internal interface IDesktopUpdates
 }
 internal static class DesktopUpdates
 {
+    internal const string NoUpdateSelector = "updaterDidNotFindUpdate:error:";
+    internal static bool SparkleConfigured(string? feed, string? signingKey)
+    {
+        if (!Uri.TryCreate(feed, UriKind.Absolute, out var url) || url.Scheme != "https" || string.IsNullOrWhiteSpace(signingKey)) return false;
+        Span<byte> key = stackalloc byte[32];
+        return Convert.TryFromBase64String(signingKey, key, out int size) && size == key.Length;
+    }
     public static IDesktopUpdates? Create()
     {
         if (OperatingSystem.IsWindows() && Uri.TryCreate(DeviceWindow.Metadata("AgentUpdateFeed"), UriKind.Absolute, out var feed)
@@ -58,7 +65,9 @@ internal static class DesktopUpdates
             var key = Str(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), "SUFeedURL");
             var value = Arg(bundle, sel_registerName("objectForInfoDictionaryKey:"), key);
             var feed = Marshal.PtrToStringUTF8(Msg(value, sel_registerName("UTF8String")));
-            if (!Uri.TryCreate(feed, UriKind.Absolute, out var url) || url.Scheme != "https") return null;
+            var signingKey = Str(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), "SUPublicEDKey");
+            var signingValue = Arg(bundle, sel_registerName("objectForInfoDictionaryKey:"), signingKey);
+            if (!SparkleConfigured(feed, Marshal.PtrToStringUTF8(Msg(signingValue, sel_registerName("UTF8String"))))) return null;
             var frameworks = Msg(bundle, sel_registerName("privateFrameworksPath"));
             var path = Marshal.PtrToStringUTF8(Msg(frameworks, sel_registerName("UTF8String")));
             if (path == null || !NativeLibrary.TryLoad(Path.Combine(path, "Sparkle.framework", "Sparkle"), out _)) return null;
@@ -67,7 +76,7 @@ internal static class DesktopUpdates
                 var type = objc_allocateClassPair(objc_getClass("NSObject"), "ProjectManagementUpdateObserver", 0);
                 if (type == 0) return null;
                 class_addMethod(type, sel_registerName("updater:didFindValidUpdate:"), Marshal.GetFunctionPointerForDelegate(Found), "v@:@@");
-                class_addMethod(type, sel_registerName("updater:didNotFindUpdate:"), Marshal.GetFunctionPointerForDelegate(Missing), "v@:@@");
+                class_addMethod(type, sel_registerName(NoUpdateSelector), Marshal.GetFunctionPointerForDelegate(Missing), "v@:@@");
                 objc_registerClassPair(type);
                 observer = Msg(Msg(type, sel_registerName("alloc")), sel_registerName("init"));
             }

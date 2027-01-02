@@ -10,9 +10,11 @@ Claude Code と Codex のログは種類ごとに選ぶ。開始日の初期値�
 
 Windows は Velopack でインストールした配布物に HTTPS の `AgentUpdateFeed` が指定されたときに更新を確認する。macOS はアプリバンドルの `Contents/Frameworks/Sparkle.framework`、Info.plist の `SUFeedURL`、署名検証用の配布設定を用意する。どちらも配布設定が空のときは更新操作を表示しない。
 
+送信許可を変更すると進行中の同期を止め、サーバーの受領位置を確認してから許可された区間に番号を付け直す。時間と素材は独立して送る。素材の一部が拒否された場合は原因の項目を分け、その件数を表示する。再試行の日時を指定された場合はその日時まで待つ。
+
 ## 実サーバーとの結合試験
 
-リポジトリのルートで `npm run pretypecheck` と `npx tsc -b apps/server` を実行する。`dotnet publish apps/agent/Desktop -c Release -r win-x64 -p:AgentFixtureMode=true -o <試験版の出力先>` で試験版を作る。ループバックの一時 PostgreSQL にデータベースを作成できる接続 URL を用意し、`node apps/agent/Desktop/tests/server-integration.mjs <試験版の実行ファイル> <接続URL>` を実行する。登録から候補の確認、素材の再送、生成結果の下書き保存、取り消しまでを架空のデータで確認する。
+リポジトリのルートで `npm run pretypecheck` と `npx tsc -b apps/server` を実行する。`dotnet publish apps/agent/Desktop -c Release -r win-x64 -p:AgentFixtureMode=true -o <試験版の出力先>` で試験版を作る。ループバックの一時 PostgreSQL にデータベースを作成できる接続 URL を用意し、`node apps/agent/Desktop/tests/server-integration.mjs <試験版の実行ファイル> <接続URL>` を実行する。登録から候補の確認、素材の再送、生成結果の下書き保存、取り消しまでを架空のデータで確認する。既定は模擬 CLI を使う。実際の CLI で確認するときは最後の引数に `claude` または `codex` を指定する。架空の二案件についてサーバーが作った指示文を送り、案件ごとの下書きが保存されたことを照合する。
 
 ## v1 の模擬入力
 

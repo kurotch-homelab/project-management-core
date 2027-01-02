@@ -24,7 +24,11 @@ public sealed class AgentApp : Application
     private Task initialization = Task.CompletedTask;
     private bool quitting;
 
-    public override void Initialize() => Styles.Add(new FluentTheme());
+    public override void Initialize()
+    {
+        Name = "案件管理";
+        Styles.Add(new FluentTheme());
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -60,6 +64,7 @@ public sealed class AgentApp : Application
             {
                 device = new DeviceWindow(folder);
                 var native = new NativeMenu();
+                native.Add(new NativeMenuItem { Header = "案件管理", IsEnabled = false });
                 var state = new NativeMenuItem { Header = device.Status, IsEnabled = false };
                 native.Add(state);
                 void Item(string label, Func<Task> action)
@@ -70,9 +75,9 @@ public sealed class AgentApp : Application
                 Item("設定を開く", () => { ShowSettings(); return Task.CompletedTask; });
                 Item("Web を開く", device.OpenWeb); Item("終了", QuitAsync);
                 using var image = AssetLoader.Open(new Uri("avares://Agent.Desktop/Assets/tray.png"));
-                tray = new TrayIcon { Icon = new WindowIcon(image), Menu = native, IsVisible = true };
+                tray = new TrayIcon { Icon = new WindowIcon(image), Menu = native, ToolTipText = "案件管理", IsVisible = true };
                 tray.Clicked += (_, _) => ShowSettings(); TrayIcon.SetIcons(this, [tray]);
-                device.Changed += () => { state.Header = tray.ToolTipText = device.Status; };
+                device.Changed += () => { state.Header = device.Status; tray.ToolTipText = "案件管理　" + device.Status; };
                 if (desktop.Args?.Contains("--background") != true) ShowSettings();
                 await device.Tick(); return;
             }
@@ -97,7 +102,7 @@ public sealed class AgentApp : Application
             if (quitting) return;
             var failed = new Window
             {
-                Title = "同期設定",
+                Title = "案件管理",
                 SizeToContent = SizeToContent.WidthAndHeight,
                 Content = new TextBlock { Margin = new Thickness(16), Text = "起動できません。起動中のアプリと保管先を確認してください。" }
             };
@@ -133,7 +138,7 @@ public sealed class AgentApp : Application
 
     private void Refresh()
     {
-        tray!.ToolTipText = AgentMenu.StatusText(host!.Snapshot);
+        tray!.ToolTipText = "案件管理　" + AgentMenu.StatusText(host!.Snapshot);
         menu!.Refresh(host.Snapshot);
     }
 

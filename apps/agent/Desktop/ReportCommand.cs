@@ -17,6 +17,7 @@ internal static class ReportCommand
         var p = new ProcessStartInfo(path) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8 };
         p.Environment.Clear();
         foreach (var k in EnvironmentKeys) if (Environment.GetEnvironmentVariable(k) is { } v) p.Environment[k] = v;
+        p.Environment["PATH"] = string.Join(Path.PathSeparator, new[] { Path.GetDirectoryName(path)! }.Concat(ReportCli.Directories()).Distinct());
         if (path.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase))
         {
             static string Quote(string a)

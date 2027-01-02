@@ -28,7 +28,7 @@ internal static class PublishedFixture
             await p.Register(await Console.In.ReadToEndAsync(),"Example device",default);return 0;
         }
         if(phase is "server-send" or "server-lose"){
-            var collector=new ActivityCollector(p,FileIdentity.FromHandle,_=>"example-place");
+            var collector=new ActivityCollector(p,FileIdentity.FromHandle,cwd=>Path.GetFileName(cwd)=="second"?"example-second":"example-place");
             var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             p.Set("claude","on");collector.Collect("claude",Path.Combine(directory,"logs"),0,now,default);
             p.Run("UPDATE places SET enabled=2");collector.Queue(0);await p.Send(default);await p.Status("1.0",default);
@@ -36,6 +36,11 @@ internal static class PublishedFixture
             try{await materials.Scan("claude",Path.Combine(directory,"logs"),0,now,default);}
             catch(HttpRequestException e)when(phase=="server-lose"&&e.Message=="Synthetic lost receipt"){return 0;}
             return phase=="server-lose"?1:0;
+        }
+        if(phase is "server-claude" or "server-codex"){
+            var provider=phase["server-".Length..];
+            p.Set("generation","on");await new ReportGeneration(p,[new StdinReportWriter(provider,Environment.ProcessPath!,["--report-host",provider,""])]).Poll(default);
+            return 0;
         }
         if(phase=="server-generate"){
             p.Set("generation","on");await new ReportGeneration(p,[new StdinReportWriter("codex",Environment.ProcessPath!,["--draft-fixture"])]).Poll(default);

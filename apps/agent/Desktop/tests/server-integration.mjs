@@ -1,20 +1,25 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
-import { createServer, request as forward } from "node:http";
+import { request as forward } from "node:http";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Pool } from "pg";
-import { getRequestListener } from "@hono/node-server";
-import { createApp } from "@project-management/core-server";
 import { ownerFixture, organization, projectId, clientId } from "../../../../packages/core-server/test/owner-fixture.ts";
 import { ownerHttp } from "../../../../packages/core-server/test/owner-http.mjs";
 
+import {redact} from "../../../../packages/core-server/reports/redact.ts";
+test("server redaction matches the shared examples", async () => {
+  const examples=JSON.parse(await readFile(new URL("../../../../packages/protocol/examples/report-redaction.json",import.meta.url),"utf8"));
+  for(const {input,expected} of examples) assert.equal(redact(input,"作業場所"),expected);
+});
+
 // Supply the fixture apphost and an empty, disposable PostgreSQL database on loopback.
 test("published desktop exchanges time, materials and a draft with the server", {timeout:120000}, async t=>{
-  const [binary,adminUrl]=process.argv.slice(2);
+  const [binary,adminUrl,live]=process.argv.slice(2);
+  assert.ok(live===undefined || ["claude","codex"].includes(live));
   const url=new URL(adminUrl);
   assert.equal(url.hostname,"127.0.0.1");
   const admin=new Pool({connectionString:adminUrl});
@@ -23,15 +28,19 @@ test("published desktop exchanges time, materials and a draft with the server", 
   url.pathname="/"+dbName;const database=url.href;
   const pool=new Pool({connectionString:database});
   t.after(()=>pool.end());
-  process.once("beforeExit",async()=>{try{await admin.query('DROP DATABASE "'+dbName+'"')}finally{await admin.end()}});
-  const migrations=["extensions/001_client_extensions.sql","extensions/002_running_jobs.sql","projects/001_project_history.sql","contracts/001_monthly_contracts.sql","sync/001_device_events.sql","sync/002_candidate_scope.sql","sync/003_device_pairing.sql","reports/001_report_drafts.sql","reports/002_report_revisions.sql","reports/003_report_generation.sql","mail/001_owner_mail.sql"];
+  process.once("beforeExit",async()=>{try{await admin.query('DROP DATABASE "'+dbName+'" WITH (FORCE)')}finally{await admin.end()}});
+  const migrations=["extensions/001_client_extensions.sql","extensions/002_running_jobs.sql","projects/001_project_history.sql","contracts/001_monthly_contracts.sql","sync/001_device_events.sql","sync/002_candidate_scope.sql","sync/003_device_pairing.sql","reports/001_report_drafts.sql","reports/002_report_revisions.sql","reports/003_report_generation.sql","reports/004_report_finishing.sql","mail/001_owner_mail.sql"];
   for(const migration of migrations)await pool.query(await readFile(new URL("../../../../packages/core-server/"+migration,import.meta.url),"utf8"));
   const fixture=await ownerFixture(t);fixture.upstream.entries=[];
   const config={...fixture.env,CONTRACT_DATABASE_URL:database,PORT:"0"};
-  const backend=spawn(process.execPath,["apps/server/dist/main.js"],{windowsHide:true,env:{...process.env,...config,NODE_EXTRA_CA_CERTS:fixture.certFile},stdio:["ignore","pipe","inherit"]});
-  t.after(()=>backend.kill());
-  const [line]=await Promise.race([once(backend.stdout,"data"),once(backend,"exit").then(()=>{throw Error("apps/server exited during startup")})]);
-  const primary=new URL(line.toString().trim());let port=Number(primary.port);
+  async function startServer(args) {
+    const child=spawn(process.execPath,args,{windowsHide:true,env:{...process.env,...config,NODE_EXTRA_CA_CERTS:fixture.certFile},stdio:["ignore","pipe","inherit"]});
+    const exited=once(child,"exit");
+    t.after(async()=>{if(child.exitCode==null && child.signalCode==null)child.kill();await exited;});
+    const [line]=await Promise.race([once(child.stdout,"data"),exited.then(()=>{throw Error("Server exited during startup")})]);
+    return Number(new URL(line.toString().trim()).port);
+  }
+  let port=await startServer(["apps/server/dist/main.js"]);
   fixture.web.on("request",(req,res)=>{
     const upstream=forward({hostname:"127.0.0.1",port,path:req.url,method:req.method,headers:req.headers},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res)});
     upstream.on("error",()=>res.writeHead(502).end());req.pipe(upstream);
@@ -51,31 +60,36 @@ test("published desktop exchanges time, materials and a draft with the server", 
   await app("server-register",await pair());
   const time=new Date(Date.now()-3600000);
   const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tokyo"}).format(time);
-  const log=[0,45].map((delta,i)=>JSON.stringify({type:"user",uuid:"sample-"+i,sessionId:"sample",cwd:dir,timestamp:new Date(+time+delta*1000).toISOString(),
-    message:{role:"user",content:"Example review finished "+i}})).join("\n")+"\n";
+  const second=join(dir,"second");await mkdir(second);
+  const log=[0,45,100,150].map((delta,i)=>JSON.stringify({type:"assistant",uuid:"sample-"+i,sessionId:"sample",cwd:i<2?dir:second,timestamp:new Date(+time+delta*1000).toISOString(),
+    message:{role:"assistant",content:i<2?"Example review finished "+i:"Example diagram completed "+i}})).join("\n")+"\n";
   await writeFile(join(logs,"sample.jsonl"),log);
   await app("server-lose");await app("server-send");
-  assert.equal((await pool.query("SELECT count(*) AS n FROM report_materials")).rows[0].n,"2");
+  assert.equal((await pool.query("SELECT count(*) AS n FROM report_materials")).rows[0].n,"4");
   const candidates=await (await api("/v1/candidates")).json();
   assert.ok(JSON.stringify(candidates).includes("example-place"),"Candidate contains desktop workspace");
   const [device]=(await (await api("/v1/devices")).json()).devices;
   await app("server-register",await pair({deviceId:device.deviceId}));
   assert.equal((await (await api("/v1/devices")).json()).devices[0].number,device.number);
+  const secondProject="00000000-0000-4000-8000-000000000009";
+  fixture.upstream.extraProjects.push({id:secondProject,name:"Example diagram",is_archived:false,is_billable:true,client_id:null});
   const {scope}=await (await api("/v1/projects")).json();
   await api("/v1/projects","PUT",{scope,projectId,from:"2020-01-01",clientId,version:0},{},204);
   await api("/v1/workspaces","PUT",{workspace:"example-place",projectId,excluded:false,version:0});
+  await api("/v1/projects","PUT",{scope,projectId:secondProject,from:"2020-01-01",clientId,version:0},{},204);
+  await api("/v1/workspaces","PUT",{workspace:"example-second",projectId:secondProject,excluded:false,version:0});
   // Reports require an installed extension. Compose the same server with a synthetic report extension.
-  const id="example-report", stopped=new AbortController();t.after(()=>stopped.abort());
-  const configured=createApp(config,undefined,{installed:[{name:"Example",reports:{months:()=>[day.slice(0,7)]},grants:()=>[],extension:{id,apiVersion:1,handlers:{}}}],readMonth:()=>undefined},undefined,undefined,{tickMs:3600000,signal:stopped.signal});
-  const server=createServer(getRequestListener(req=>configured.fetch(req)));server.listen(0,"127.0.0.1");await once(server,"listening");
-  t.after(()=>server.close());port=server.address().port;await login();
+  const id="example-report";
+  port=await startServer(["apps/agent/Desktop/tests/report-server-fixture.mjs",id,day.slice(0,7)]);
+  await login();
   const view=()=>api("/v1/extensions?clientId="+clientId);
   let v=await view();await api("/v1/extensions/"+clientId+"/"+id,"PUT",{enabled:true,version:(await v.json()).extensions[0].version},{"Extension-View-Scope":v.headers.get("Extension-View-Scope")},204);
   v=await view();const headers={"Extension-View-Scope":v.headers.get("Extension-View-Scope")},version=(await v.json()).extensions[0].version;
   const path="/v1/reports/"+clientId+"/"+id+"/"+day;
   await api(path,"POST",{id:crypto.randomUUID(),settingVersion:version,method:"ai"},headers,202);
   let draft;
-  for(let n=0;n<20;n++){await app("server-generate");draft=(await (await api(path,"GET",undefined,headers)).json()).jobs[0];if(draft?.state==="completed")break;await new Promise(r=>setTimeout(r,150));}
-  assert.equal(draft?.original?.body,"Example review finished.");
+  for(let n=0;n<20;n++){await app(live?"server-"+live:"server-generate");draft=(await (await api(path,"GET",undefined,headers)).json()).jobs[0];if(draft?.state==="completed"||draft?.state==="failed")break;await new Promise(r=>setTimeout(r,150));}
+  assert.equal(draft?.state,"completed",draft?.generation?.reason);
+  assert.ok(draft.original.body.includes("## Example diagram") && draft.original.body.includes("## Example project"));
   await api("/v1/devices/"+device.deviceId+"/revoke","POST",{},{},204);await app("server-revoked");
 });

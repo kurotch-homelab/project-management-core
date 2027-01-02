@@ -61,7 +61,7 @@ internal static partial class Program
                 else
                 {
                     Check(ProjectManagement.Agent.Sync.DeviceProfile.Hash(bearer!) == digest, "Authentication");
-                    if (i == 1) { Check(request!.Contains("/v1/device-status"), "Startup status"); result = ""; status = 204; }
+                    if (i == 1) { Check(request!.Contains("/v1/device-status"), "Startup status"); result = JsonSerializer.Serialize(new { protocolVersion = 2, receivedThrough = 0 }); status = 200; }
                     else
                     {
                         Check(request!.Contains("/v1/device-events"), "Events");

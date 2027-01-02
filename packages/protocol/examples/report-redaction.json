@@ -1,0 +1,50 @@
+[
+  {
+    "input": "AWS_SECRET_ACCESS_KEY=example-value",
+    "expected": "AWS_SECRET_ACCESS_KEY=[伏せ字]"
+  },
+  {
+    "input": "SECRET_KEY=example-value",
+    "expected": "SECRET_KEY=[伏せ字]"
+  },
+  {
+    "input": "glpat-xxxxxxxxxxxxxxxxxx",
+    "expected": "[伏せ字]"
+  },
+  {
+    "input": "npm_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": "[伏せ字]"
+  },
+  {
+    "input": "sk_live_xxxxxxxxxxxx",
+    "expected": "[伏せ字]"
+  },
+  {
+    "input": "--password example-value",
+    "expected": "--password [伏せ字]"
+  },
+  {
+    "input": "Cookie: example-value",
+    "expected": "Cookie: [伏せ字]"
+  },
+  {
+    "input": "パスワードは example-value",
+    "expected": "パスワードは [伏せ字]"
+  },
+  {
+    "input": "ログは/Users/example/test です",
+    "expected": "ログは作業場所 です"
+  },
+  {
+    "input": "https://example.test/docs のとおりに直す",
+    "expected": "https://example.test/docs のとおりに直す"
+  },
+  {
+    "input": "画面の /settings を開く",
+    "expected": "画面の /settings を開く"
+  },
+  {
+    "input": "A / B の2案",
+    "expected": "A / B の2案"
+  }
+]

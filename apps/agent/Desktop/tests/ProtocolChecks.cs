@@ -48,6 +48,16 @@ internal static partial class Program
                     DateTimeOffset.Parse((string)row["start"]!).ToUnixTimeSeconds(), DateTimeOffset.Parse((string)row["end"]!).ToUnixTimeSeconds(), workspace);
             }
             hub.Steps.Enqueue((retry["request"]!, retry["response"]!)); await profile.Send(default);
+            var status = Example("status");
+            var statusRequest = status["request"]!.DeepClone(); statusRequest["deviceId"] = profile.Get("device"); statusRequest["pending"] = 0;
+            hub.Steps.Enqueue((statusRequest, status["response"]!));
+            Check(await profile.Status((string)statusRequest["appVersion"]!, default) == 3, "Shared receipt watermark");
+            foreach (var invalid in status["invalidResponses"]!.AsArray())
+            {
+                hub.Steps.Enqueue((statusRequest, invalid!));
+                try { await profile.Status((string)statusRequest["appVersion"]!, default); throw new Exception("Invalid status accepted"); }
+                catch (InvalidDataException) { }
+            }
             var material = Example("report-materials")["request"]!["items"]![0]!;
             var data = material.Deserialize<ReportMaterial>(JsonSerializerOptions.Web)!;
             Check(JsonNode.DeepEquals(JsonSerializer.SerializeToNode(data, JsonSerializerOptions.Web), material), "Report material example roundtrip");

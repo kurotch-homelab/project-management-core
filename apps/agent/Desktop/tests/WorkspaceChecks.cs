@@ -43,7 +43,12 @@ internal static partial class Program
                 using var p = Process.Start(start)!; p.WaitForExit(); Check(p.ExitCode == 0, "Synthetic repository setup");
             }
             Git("init", "-q"); Git("config", "user.name", "Example"); Git("config", "user.email", "example@example.test");
-            Git("remote", "add", "origin", "https://example-user:example-secret@EXAMPLE.test/Group/Project.git");
+            Check(ActivityCollector.WorkspaceName(cwd) == "repo", "Git repository with no remote uses folder name");
+            Git("remote", "add", "origin", "C:/Users/example/local.git");
+            Check(ActivityCollector.WorkspaceName(cwd) == "repo", "Local remote never exposes its path");
+            Git("remote", "set-url", "origin", "git@example.test:group/project.git");
+            Check(ActivityCollector.WorkspaceName(cwd) == "example.test/group/project", "SSH shorthand is recognized");
+            Git("remote", "set-url", "origin", "https://example-user:example-secret@EXAMPLE.test/Group/Project.git");
             Git("commit", "--allow-empty", "-qm", "Synthetic work"); var linked = Path.Combine(temp.FullName, "linked");
             Git("worktree", "add", "-q", "--detach", linked);
             Git("commit", "--allow-empty", "--author=Other <other@example.test>", "-qm", "Other work");

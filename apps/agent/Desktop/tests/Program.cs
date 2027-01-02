@@ -33,6 +33,12 @@ internal static partial class Program
             await pipe.ConnectAsync(5000); await pipe.WriteAsync(BitConverter.GetBytes(Environment.ProcessId));
             await Task.Delay(Timeout.Infinite); return;
         }
+        if (args is ["--writer-parent", var pipeName])
+        {
+            var parentExe = Environment.ProcessPath!; List<string> command = Path.GetFileNameWithoutExtension(parentExe) == "dotnet" ? [typeof(Program).Assembly.Location] : [];
+            command.AddRange(["--writer-tree", pipeName]);
+            await new ProjectManagement.Agent.Sync.StdinReportWriter("example", parentExe, command).Write("example", 100, default); return;
+        }
         if (args is ["--writer-tree", var channelName])
         {
             if (!ProjectManagement.Agent.Sync.ReportProcessGroup.StartHost()) throw new IOException();
@@ -57,6 +63,7 @@ internal static partial class Program
                 Console.WriteLine($"{provider.Provider}: installed={provider.Installed}, signedIn={provider.SignedIn}, check={provider.Limitation}");
             return;
         }
+        if (args is ["--count-codex-materials"]) { CountCodexMaterials(); return; }
         if (args is ["--read-only-trial"]) { ReadOnlyTrial(); return; }
         if (args is ["--published-v2", var exe]) { await PublishedCheck(exe); return; }
         if (args is ["--settings-image", var image])
@@ -92,13 +99,13 @@ internal static partial class Program
         await ProtocolExamples();
         OutputChecks();
         await WorkspaceChecks();
-        await MaterialChecks();
+        await MaterialChecks(); await ReviewInputs(); await ReviewReceipts(); await LeaseRecovery(); ReviewPolicies();
         var runtime = Environment.ProcessPath!;
         string[] fixtureArgs = Path.GetFileNameWithoutExtension(runtime) == "dotnet" ?
             [typeof(Program).Assembly.Location, "--writer-fixture"] : ["--writer-fixture"];
         var writer = new ProjectManagement.Agent.Sync.StdinReportWriter("fixture", runtime, fixtureArgs);
         await GenerationChecks(writer);
-        await StopWriterTree(runtime, fixtureArgs[..^1]);
+        await StopWriterTree(runtime, fixtureArgs[..^1]); await StopOrphan(runtime, fixtureArgs[..^1]);
 
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestApp));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -137,6 +144,7 @@ internal static partial class Program
             finally { settingsRoot.Delete(true); }
             await RegistrationsAndRetry(f, hub);
             await KeyboardAndExit(f, hub);
+            await ReviewSetup();
             return true;
         }, timeout.Token);
         Console.WriteLine("Desktop checks passed (headless UI, mock OS and loopback HTTP).");

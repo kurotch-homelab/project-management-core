@@ -12,33 +12,45 @@ public sealed record ReportMaterial(string MaterialId, string Workspace, string 
 public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector collector, Func<SafeFileHandle, string> identify)
 {
     readonly Dictionary<string, (long, long)> checkedFiles = [];
-    public void Reset() { checkedFiles.Clear(); profile.Run("DELETE FROM material_cursors"); }
+    public void Reset() { checkedFiles.Clear(); profile.Run("DELETE FROM material_cursors; DELETE FROM resolved_ranges WHERE file LIKE 'material-%'"); }
     static readonly TimeSpan MatchLimit = TimeSpan.FromMilliseconds(250);
-    static readonly Regex Secrets = new("""
-        -----BEGIN[^\r\n]*PRIVATE\sKEY-----[\s\S]*?(?:-----END[^\r\n]*PRIVATE\sKEY-----|\z)
-        |(?:https?|ssh|ftp)://[^\s/@]+(?::[^\s/@]*)?@
-        |(?:Bearer|Basic)\s+[^\s,;]+
-        |["']?[\w.-]*(?:api[_-]?key|token|secret|passw(?:or)?d|credential)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)
-        |(?:sk-[\w-]{12,}|gh[pousr]_[\w]+|github_pat_[\w]+|xox[baprs]-[\w-]+|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)
-        """, RegexOptions.IgnorePatternWhitespace | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchLimit);
-    static readonly Regex Paths = new("""(?:[A-Za-z]:[\\/]|\\\\|(?<![\w:/])/)[^\r\n"'<>|]*""", RegexOptions.CultureInvariant, MatchLimit);
+    static readonly (Regex Pattern, string? Replacement)[] Redactions =
+    [
+        (new("""-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript, MatchLimit), "[伏せ字]"),
+        (new("""(?:^[A-Za-z0-9+/=]{8,100}\n)*-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript | RegexOptions.Multiline, MatchLimit), "[伏せ字]"),
+        (new("""(:\/\/)[^\s/@]{1,500}@""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript, MatchLimit), "$1[伏せ字]@"),
+        (new("""\b((?:proxy-)?authorization|(?:set-)?cookie)(["']?\s{0,4}[:=])[^\n]+""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript | RegexOptions.IgnoreCase, MatchLimit), "$1$2 [伏せ字]"),
+        (new("""\b(bearer|basic)\s{1,4}(?=[A-Za-z]+-[A-Za-z]+|[A-Za-z0-9._~+/=-]{20}|[A-Za-z._~+/-]{0,20}[0-9=])[A-Za-z0-9._~+/=-]{8,}""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript | RegexOptions.IgnoreCase, MatchLimit), "$1 [伏せ字]"),
+        (new("""\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript, MatchLimit), "[伏せ字]"),
+        (new("""\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[a-z]-[\w-]{10,}|xapp-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{30,}|ya29\.[\w-]{20,}|sk-[\w-]{16,}|[srp]k_(?:live|test)_\w{10,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{20,}|pypi-[\w-]{20,}|whsec_[\w+/=]{16,}|SG\.[\w-]{16,}\.[\w-]{16,}|do[opr]_v1_[a-f0-9]{40,})""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript, MatchLimit), "[伏せ字]"),
+        (new("""(hooks\.slack\.com\/(?:services|workflows)\/)[^\s"'<>)]+""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript | RegexOptions.IgnoreCase, MatchLimit), "$1[伏せ字]"),
+        (new("""(--[a-z-]{0,30}(?:password|passwd|secret|token|api-?key)[ =])\S+""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript | RegexOptions.IgnoreCase, MatchLimit), "$1[伏せ字]"),
+        (new("""([\w.-]{0,60}(?:password|passwd|passphrase|pwd|secret|token|credential|(?:api|access|private|account|signing|encryption)[_-]?key)[\w-]{0,40}["']?[ \t]{0,8}(?:=>|=|:(?=[ \t]{0,8}["']?[!-~]{4}))[ \t]{0,8})(?!\[伏せ字\])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;"'）)]+)""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript | RegexOptions.IgnoreCase, MatchLimit), "$1[伏せ字]"),
+        (new("""((?:パスワード|暗証番号|秘密鍵|トークン|シークレット|APIキー)\s{0,4}(?:は|[:：=＝])\s{0,4})[!-~]{4,}""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript, MatchLimit), "$1[伏せ字]"),
+        (new("""\bfile:\/{2,3}[^\s"'<>]+""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript | RegexOptions.IgnoreCase, MatchLimit), null),
+        (new("""(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])(?:[^\\/\n"'<>|:*?]{1,100}[\\/]){0,40}[^\s\\/"'<>|:*?、。）)\]`]*""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript, MatchLimit), null),
+        (new("""\\\\[^\s\\"'<>|]{1,100}\\[^\s"'<>|、。）)\]`]+""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript, MatchLimit), null),
+        (new("""(?<![\w.\-/:~])(?:\/[a-z])?\/(?:Users|home|root|mnt|media|var|tmp|private|Volumes|opt|etc|usr|srv|workspaces?|(?:[A-Za-z0-9_.-]+\/){1,4}(?:private|secrets))\/[^\s"'<>|、。）)\]`]*""", RegexOptions.CultureInvariant | RegexOptions.ECMAScript, MatchLimit), null),
+    ];
     public static string Clean(string text, string workspace)
     {
         try
         {
-            var clean = Paths.Replace(Secrets.Replace(text, "[非表示]"), _ => workspace).Trim();
+            var clean = text;
+            foreach (var (pattern, replacement) in Redactions)
+                clean = replacement == null ? pattern.Replace(clean, _ => workspace) : pattern.Replace(clean, replacement);
+            clean = clean.Trim();
             return clean.EnumerateRunes().Count() <= 4000 ? clean :
                 string.Concat(clean.EnumerateRunes().Take(3000)) + "\n［省略］\n" + string.Concat(clean.EnumerateRunes().TakeLast(900));
         }
         catch (RegexMatchTimeoutException) { return ""; }
     }
-    static bool Synthetic(string text) => text.TrimStart().StartsWith('<') || text.StartsWith("# AGENTS.md", StringComparison.OrdinalIgnoreCase)
+    static bool Synthetic(string text) => new[] { "<environment_context", "<permissions instructions", "<skills_instructions", "<INSTRUCTIONS>", "<guardian_", "<turn_aborted", "<subagent_notification", "<local-command-", "<command-", "[Request interrupted by user", "──── From:", "[Agent mail." }.Any(s => text.TrimStart().StartsWith(s, StringComparison.OrdinalIgnoreCase)) || text.StartsWith("# AGENTS.md", StringComparison.OrdinalIgnoreCase)
         || (text.StartsWith("You are working inside ", StringComparison.OrdinalIgnoreCase) &&
             text.Contains("dispatched worker", StringComparison.OrdinalIgnoreCase))
         || text.Contains("[Agent mail.", StringComparison.OrdinalIgnoreCase)
         || text.StartsWith("This session is being continued", StringComparison.OrdinalIgnoreCase)
-        || text.Contains("<command-name>", StringComparison.OrdinalIgnoreCase)
-        || text.Contains("<system-reminder>", StringComparison.OrdinalIgnoreCase);
+        || text.TrimStart().StartsWith("<system-reminder>", StringComparison.OrdinalIgnoreCase);
     static bool Flag(JsonElement e, string key) => e.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
     public static (string Kind, string Id, string Text)? Extract(string source, JsonElement e)
     {
@@ -57,21 +69,50 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
             else if (c.ValueKind == JsonValueKind.Array)
             {
                 // Never interpret a tool result, image or attachment as human prose.
-                if (kind == "request" && c.EnumerateArray().Any(i => S(i, "type") != "text")) return null;
+                if (kind == "request" && c.EnumerateArray().Any(i => S(i, "type") is not ("text" or "image"))) return null;
                 if (kind == "reply" && (S(m, "stop_reason") == "tool_use" || c.EnumerateArray().Any(i => S(i, "type") == "tool_use"))) return null;
-                text = string.Join("\n", c.EnumerateArray().Where(i => S(i, "type") == "text").Select(i => S(i, "text")));
+                text = string.Join("\n", c.EnumerateArray().Where(i => S(i, "type") == "text").Select(i => S(i, "text")).Where(t => !Synthetic(t)));
             }
             else return null;
         }
         else
         {
             if (S(e, "type") != "event_msg" || !e.TryGetProperty("payload", out var p)) return null;
-            kind = S(p, "type") switch { "user_message" => "request", "agent_message" when S(p, "phase") == "final_answer" => "reply", _ => "" };
-            if (kind == "") return null;
-            text = S(p, "message"); id = S(p, "message_id");
+            if (S(p, "type") == "item_completed" && p.TryGetProperty("item", out var item))
+            {
+                kind = S(item, "type") switch { "UserMessage" => "request", "AgentMessage" when S(item, "phase") is "" or "final_answer" => "reply", _ => "" };
+                if (kind == "" || !item.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) return null;
+                var parts = content.EnumerateArray().Where(b => S(b, "type") is "text" or "Text").Select(b => S(b, "text")).ToList();
+                if (parts.Count > 1 && parts[0].StartsWith("The following is", StringComparison.Ordinal) &&
+                    new[] { "approval", "review", "agent" }.All(word => parts[0].Contains(word, StringComparison.OrdinalIgnoreCase))) return null;
+                text = string.Join("\n", parts.Where(t => !Synthetic(t)));
+                id = S(item, "id");
+            }
+            else
+            {
+                kind = S(p, "type") switch { "user_message" => "request", "agent_message" when S(p, "phase") == "final_answer" => "reply", _ => "" };
+                if (kind == "") return null;
+                text = S(p, "message"); id = S(p, "message_id");
+            }
             if (id == "") id = DeviceProfile.Hash(S(e, "timestamp") + "|" + text);
         }
         return string.IsNullOrWhiteSpace(text) || Synthetic(text) ? null : (kind, DeviceProfile.Hash(source + "|" + id + "|" + kind), text);
+    }
+    string Canonical(string session, JsonElement e, (string Kind, string Id, string Text) item, long at)
+    {
+        // Pair the two wire representations once. Identical requests on different turns remain separate.
+        var existing = profile.Rows("SELECT canonical FROM material_forms WHERE id=$p0", item.Id);
+        if (existing.Count != 0) return existing[0][0];
+        var form = S(e.GetProperty("payload"), "type") == "item_completed" ? "item" : "legacy";
+        var turn = S(e.GetProperty("payload"), "turn_id");
+        if (turn.Length > 0) turn = DeviceProfile.Hash(turn);
+        var digest = DeviceProfile.Hash(item.Text);
+        using var tx = profile.Transaction();
+        var other = profile.Rows("SELECT id FROM material_forms WHERE session=$p0 AND kind=$p1 AND digest=$p2 AND form!=$p3 AND paired=0 AND ((turn=$p7 AND $p7!='') OR ((turn='' OR $p7='') AND t BETWEEN $p4 AND $p5)) ORDER BY abs(t-$p6) LIMIT 1", session, item.Kind, digest, form, at - 2, at + 2, at, turn).FirstOrDefault();
+        var canonical = other?[0] ?? item.Id;
+        profile.Run("INSERT INTO material_forms VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,$p8)", session, item.Kind, digest, form, item.Id, at, other == null ? 0 : 1, turn, canonical);
+        if (other != null) profile.Run("UPDATE material_forms SET paired=1 WHERE id=$p0", other[0]);
+        tx.Commit(); return canonical;
     }
     async Task Deliver(List<ReportMaterial> items, CancellationToken token)
     {
@@ -81,7 +122,14 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
         {
             var middle = items.Count / 2; await Deliver(items[..middle], token); await Deliver(items[middle..], token); return;
         }
-        using var response = await profile.Post("v1/device-materials", body, token); response.EnsureSuccessStatusCode();
+        using var response = await profile.Post("v1/device-materials", body, token);
+        if ((int)response.StatusCode is 400 or 413 or 422)
+        {
+            if (items.Count == 1) profile.Run("INSERT OR IGNORE INTO material_rejected VALUES($p0)", items[0].MaterialId);
+            else { int half = items.Count / 2; await Deliver(items[..half], token); await Deliver(items[half..], token); }
+            return;
+        }
+        response.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token)); var r = doc.RootElement;
         var ids = r.GetProperty("accepted").EnumerateArray().Select(v => v.GetString()).ToHashSet();
         if (r.GetProperty("protocolVersion").GetInt32() != 2 || S(r, "deviceId") != deviceId || !ids.SetEquals(items.Select(i => i.MaterialId))) throw new InvalidDataException();
@@ -91,6 +139,7 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
     }
     public async Task Scan(string source, string root, long from, long now, CancellationToken token)
     {
+        collector.RetryWorkspaces();
         var labels = profile.Rows("SELECT k,label FROM places WHERE enabled=2").ToDictionary(a => a[0], a => a[1]);
         if (labels.Count == 0 || !Directory.Exists(root)) return;
         foreach (var path in Directory.EnumerateFiles(root, source == "claude" ? "*.jsonl" : "rollout-*.jsonl", Options))
@@ -104,16 +153,20 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
                 var file = DeviceProfile.Hash(source + identify(input.SafeFileHandle));
                 var old = profile.Rows("SELECT n,place,session,stamp FROM material_cursors WHERE id=$p0", file).FirstOrDefault();
                 long n = old == null ? 0 : long.Parse(old[0]); string place = old?[1] ?? "", session = old?[2] ?? "";
-                if (n > input.Length || old != null && Stamp(input, n) != old[3]) { n = 0; place = session = ""; }
+                if (n > input.Length || old != null && Stamp(input, n) != old[3]) { n = 0; place = session = ""; profile.Run("DELETE FROM resolved_ranges WHERE file=$p0", "material-" + file); }
                 if (input.Length == n) { checkedFiles[path] = mark; continue; }
                 input.Position = n;
+                long? deferred = null; string savedPlace = "", savedSession = "";
                 List<ReportMaterial> batch = [];
-                foreach (var line in Lines(input, token))
+                var ranges = new DeferredLines(profile, "material-" + file);
+                foreach (var line in ranges.Read(input, token))
                 {
-                    n = line.End;
+                    var before = n; var previousPlace = place; var previousSession = session; n = line.End;
                     try
                     {
+                        if (line.Skip is { } skip) { place = skip.Place; session = skip.Session; continue; }
                         using var doc = JsonDocument.Parse(line.Bytes); var e = doc.RootElement; if (e.ValueKind != JsonValueKind.Object) continue;
+                        if (DateTimeOffset.TryParse(S(e, "timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var clock) && clock.ToUnixTimeSeconds() > now) { n = before; break; }
                         var cwd = S(e, "cwd"); var sid = S(e, "sessionId");
                         if (source == "codex" && e.TryGetProperty("payload", out var p))
                         {
@@ -126,19 +179,26 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
                         }
                         if (sid != "") session = DeviceProfile.Hash(sid);
                         if (cwd != "") place = collector.Place(cwd);
-                        if (session is "" or "subagent" || !labels.TryGetValue(place, out var label) || !DateTimeOffset.TryParse(S(e, "timestamp"), out var at)
+                        if (session is "" or "subagent" || !labels.TryGetValue(place, out var label) || !DateTimeOffset.TryParse(S(e, "timestamp"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at)
                             || at.ToUnixTimeSeconds() < from || at.ToUnixTimeSeconds() > now) continue;
                         var item = Extract(source, e);
-                        if (item == null || profile.Rows("SELECT 1 FROM material_receipts WHERE id=$p0", item.Value.Id).Count > 0) continue;
+                        if (item == null) continue;
+                        var materialId = source == "codex" ? Canonical(session, e, item.Value, at.ToUnixTimeSeconds()) : item.Value.Id;
+                        if (profile.Rows("SELECT 1 FROM material_receipts WHERE id=$p0 UNION SELECT 1 FROM material_rejected WHERE id=$p0", materialId).Count > 0) continue;
                         var text = Clean(item.Value.Text, label); if (text == "") continue;
-                        batch.Add(new(item.Value.Id, label, at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ"), item.Value.Kind, session, text));
+                        batch.Add(new(materialId, label, at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture), item.Value.Kind, session, text));
                         if (batch.Count == 100) break;
                     }
+                    catch (WorkspaceUnavailable) { if (deferred == null) { deferred = before; savedPlace = previousPlace; savedSession = previousSession; } place = ""; }
                     catch (JsonException) { }
+                    finally { if (deferred != null && n == line.End && place.Length > 0) ranges.Complete(before, n, place, session); }
                 }
                 await Deliver(batch.DistinctBy(i => i.MaterialId).ToList(), token);
+                if (deferred is long pending) { n = pending; place = savedPlace; session = savedSession; }
+                using var checkpoint = profile.Transaction(); ranges.Save(input, n);
                 profile.Run("INSERT OR REPLACE INTO material_cursors VALUES($p0,$p1,$p2,$p3,$p4)", file, n, place, session, Stamp(input, n));
-                if (batch.Count < 100) checkedFiles[path] = mark;
+                checkpoint.Commit();
+                if (n == mark.Length) checkedFiles[path] = mark;
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -156,10 +216,13 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
             {
                 if (candidate == null || !Directory.Exists(candidate)) continue;
                 var current = ActivityCollector.WorkspaceName(candidate);
-                if (current == null || !current.Contains('/') || DeviceProfile.Hash("repo:" + current) != k) continue;
+                if (current == null) continue;
+                var key = current.Contains('/') ? DeviceProfile.Hash("repo:" + current) : DeviceProfile.Hash("folder:" + candidate);
+                if (key != k) continue;
                 repo = current; cwd = candidate; break;
             }
             if (repo == null || cwd == null) continue;
+            if (!IsGitFolder(cwd)) continue;
             if (saved != cwd) await profile.SaveFolder(k, cwd, token);
             var email = (await Git(cwd, ["config", "--get", "user.email"], token)).Trim();
             if (email.Length == 0) continue;
@@ -167,19 +230,24 @@ public sealed class ReportMaterials(DeviceProfile profile, ActivityCollector col
             var cursor = "commits-" + k;
             var revision = DeviceProfile.Hash(head + "|" + await Git(cwd, ["for-each-ref", "--format=%(objectname)", "refs/heads"], token) + "|" + from);
             if (head.Length == 0 || profile.Get(cursor) == revision) continue;
-            var since = DateTimeOffset.FromUnixTimeSeconds(from).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var since = DateTimeOffset.FromUnixTimeSeconds(from).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
             var fields = (await Git(cwd, ["log", "--branches", "HEAD", "--no-show-signature", "--since=" + since, "--format=%H%x00%ae%x00%at%x00%s%x00"], token)).Split('\0');
             List<ReportMaterial> batch = [];
             for (int i = 0; i + 3 < fields.Length; i += 4)
             {
                 if (!string.Equals(fields[i + 1], email, StringComparison.OrdinalIgnoreCase) || !long.TryParse(fields[i + 2], out var t) || t < from) continue;
-                var id = DeviceProfile.Hash(repo + "|" + fields[i].Trim()); if (profile.Rows("SELECT 1 FROM material_receipts WHERE id=$p0", id).Count > 0) continue;
+                var id = DeviceProfile.Hash(repo + "|" + fields[i].Trim()); if (profile.Rows("SELECT 1 FROM material_receipts WHERE id=$p0 UNION SELECT 1 FROM material_rejected WHERE id=$p0", id).Count > 0) continue;
                 var text = Clean(fields[i + 3], row[0]); if (text.Length == 0) continue;
-                batch.Add(new(id, row[0], DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ"), "commit", DeviceProfile.Hash(repo), text));
+                batch.Add(new(id, row[0], DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture), "commit", DeviceProfile.Hash(repo), text));
                 if (batch.Count == 100) { await Deliver(batch, token); batch.Clear(); }
             }
             await Deliver(batch, token); profile.Set(cursor, revision);
         }
+    }
+    static bool IsGitFolder(string cwd)
+    {
+        for (var dir = new DirectoryInfo(cwd); dir != null; dir = dir.Parent) if (Path.Exists(Path.Combine(dir.FullName, ".git"))) return true;
+        return false;
     }
     static async Task<string> Git(string cwd, string[] args, CancellationToken token)
     {

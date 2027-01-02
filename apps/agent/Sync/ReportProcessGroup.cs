@@ -43,10 +43,16 @@ public sealed class ReportProcessGroup : IDisposable
         }
         else if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
     }
+    [DllImport("libc")] static extern int getppid();
     // Called first in the dedicated host, before it creates a descendant.
     public static bool StartHost()
     {
-        if (OperatingSystem.IsMacOS() && setpgid(0, 0) != 0) return false;
+        if (OperatingSystem.IsMacOS())
+        {
+            int owner = getppid();
+            if (owner <= 1 || setpgid(0, 0) != 0) return false;
+            _ = Task.Run(async () => { while (getppid() == owner) await Task.Delay(100); kill(-Environment.ProcessId, 9); });
+        }
         return Console.OpenStandardInput(1).ReadByte() == 1;
     }
     public void Dispose()

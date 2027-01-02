@@ -58,27 +58,35 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
         var cursor = profile.Rows("SELECT n,cwd,stamp FROM cursors WHERE id=$p0", id).FirstOrDefault();
         long n = cursor == null ? 0 : long.Parse(cursor[0]);
         var place = cursor?[1] ?? "";
-        if (input.Length < n || cursor != null && Stamp(input, n) != cursor[2]) { n = 0; place = ""; }
+        if (input.Length < n || cursor != null && Stamp(input, n) != cursor[2]) { n = 0; place = ""; profile.Run("DELETE FROM resolved_ranges WHERE file=$p0", "time-" + id); }
         input.Position = n;
         using var tx = profile.Transaction();
-        long complete = n;
-        bool caughtUp = true;
-        foreach (var line in Lines(input, token))
+        long complete = n; string committedPlace = place; bool unresolved = false;
+        bool caughtUp = true; var deferred = new DeferredLines(profile, "time-" + id); long start = n;
+        foreach (var line in deferred.Read(input, token))
         {
             try
             {
-                using var doc = JsonDocument.Parse(line.Bytes);
-                if (DateTimeOffset.TryParse(S(doc.RootElement, "timestamp"), out var time) &&
-                    time.ToUnixTimeSeconds() >= now && time.ToUnixTimeSeconds() <= now + 60)
+                if (line.Skip is { } skip) place = skip.Place;
+                else
                 {
-                    caughtUp = false; break;
+                    using var doc = JsonDocument.Parse(line.Bytes);
+                    if (DateTimeOffset.TryParse(S(doc.RootElement, "timestamp"), out var time) &&
+                        time.ToUnixTimeSeconds() >= now && time.ToUnixTimeSeconds() <= now + 60)
+                    {
+                        caughtUp = false; break;
+                    }
+                    try { Parse(source, doc.RootElement, ref place, from, now); }
+                    catch (WorkspaceUnavailable) { unresolved = true; caughtUp = false; place = ""; }
                 }
-                Parse(source, doc.RootElement, ref place, from, now);
             }
             catch (JsonException) { }
-            complete = line.End;
+            if (!unresolved) { complete = line.End; committedPlace = place; }
+            else if (place.Length > 0) deferred.Complete(start, line.End, place, "");
+            start = line.End;
         }
-        profile.Run("INSERT OR REPLACE INTO cursors VALUES($p0,$p1,$p2,$p3)", id, complete, place, Stamp(input, complete));
+        deferred.Save(input, complete);
+        profile.Run("INSERT OR REPLACE INTO cursors VALUES($p0,$p1,$p2,$p3)", id, complete, committedPlace, Stamp(input, complete));
         tx.Commit();
         return caughtUp;
     }
@@ -106,13 +114,16 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
     }
     internal static string S(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
     public IReadOnlyDictionary<string, string?> Resolved => resolved;
+    internal void RetryWorkspaces() => checkedFolders.Clear();
+    internal sealed class WorkspaceUnavailable : IOException { }
     internal string Place(string cwd)
     {
         if (!Path.IsPathFullyQualified(cwd)) return "";
-        if (!checkedFolders.Add(cwd) && resolved.TryGetValue(cwd, out var hit)) return hit ?? "";
+        if (!checkedFolders.Add(cwd) && resolved.TryGetValue(cwd, out var hit)) return hit ?? throw new WorkspaceUnavailable();
         var lookup = "folder-" + DeviceProfile.Hash(cwd);
         var label = resolveForTest != null ? resolveForTest(cwd) : Directory.Exists(cwd) ? WorkspaceName(cwd) : null;
-        if (label == null) return resolved[cwd] = Directory.Exists(cwd) ? "" : profile.Get(lookup);
+        if (label == null) { if (!Directory.Exists(cwd)) return resolved[cwd] = profile.Get(lookup); resolved[cwd] = null; throw new WorkspaceUnavailable(); }
+        label = SafeLabel(label);
         var k = DeviceProfile.Hash(label.Contains('/') ? "repo:" + label : "folder:" + cwd);
         profile.Set(lookup, k);
         profile.Run("INSERT OR IGNORE INTO places(k,label) VALUES($p0,$p1)", k, label);
@@ -132,18 +143,25 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
                 var output = p.StandardOutput.ReadToEndAsync();
                 if (!p.WaitForExit(3000)) { p.Kill(true); return null; }
                 var remote = output.GetAwaiter().GetResult().Trim();
-                if (!remote.Contains("://") && remote.Contains(':')) remote = "ssh://" + remote.Replace(':', '/');
-                if (!Uri.TryCreate(remote, UriKind.Absolute, out var uri) || uri.IsFile || uri.Host.Length == 0) return null;
+                if (p.ExitCode == 1 && remote == "") return dir.Name;
+                if (p.ExitCode != 0) return null;
+                if (remote.StartsWith("git@", StringComparison.Ordinal) && !remote.Contains("://")) remote = "ssh://" + remote.Replace(':', '/');
+                if (!Uri.TryCreate(remote, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "ssh") || uri.Host.Length == 0) return dir.Name;
                 var parts = uri.AbsolutePath.Trim('/').Split('/');
-                if (parts.Length < 2) return null;
+                if (parts.Length < 2) return dir.Name;
                 var name = (uri.IdnHost + "/" + string.Join("/", parts)).ToLowerInvariant();
                 if (name.EndsWith(".git")) name = name[..^4];
-                return Valid(name) ? name : null;
+                return Valid(name) ? name : dir.Name;
             }
             catch (System.ComponentModel.Win32Exception) { return null; }
         }
         var label = new DirectoryInfo(cwd).Name;
         return Valid(label) ? label : null;
+    }
+    public static string SafeLabel(string label)
+    {
+        var clean = ReportMaterials.Clean(label, "作業場所");
+        return Valid(clean) && !System.Text.RegularExpressions.Regex.IsMatch(clean, @"(?:^|\s)(?:/[^\s]+|[A-Za-z]:[/\\]|\\\\)") ? clean : "作業場所";
     }
     public static bool Valid(string s) => s.Length is > 0 and <= 200 && s.Trim() == s && !s.Any(char.IsControl)
         && !s.StartsWith('/') && !s.Contains('\\') && !s.Contains("://") && !(s.Length >= 2 && s[1] == ':');
@@ -199,11 +217,15 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
         profile.Run("INSERT INTO spans VALUES($p0,$p1,$p2,$p3)", src, p, s, e);
         changed = true;
     }
-    public void Reset() { unchanged.Clear(); profile.Run("DELETE FROM cursors"); }
+    public void Reset() { unchanged.Clear(); profile.Run("DELETE FROM cursors; DELETE FROM resolved_ranges WHERE file LIKE 'time-%'"); }
     public void Queue(long from)
     {
         if (profile.Get("device") == "") return;
         if (!changed && profile.Get("requeue") != "1") return;
+        QueuePending(profile, from); changed = false;
+    }
+    internal static void QueuePending(DeviceProfile profile, long from)
+    {
         using var tx = profile.Transaction(); var highest = long.Parse(profile.Get("highest"));
         var rows = profile.Rows("SELECT place,label,s,e,source FROM spans JOIN places ON place=k WHERE enabled>0 AND e>$p0 AND source IN (SELECT k FROM settings WHERE v='on') ORDER BY place,s", from);
         foreach (var a in MergeSources(rows))
@@ -225,7 +247,7 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
             profile.Run("DELETE FROM delivered WHERE place=$p0 AND s<=$p1 AND e>=$p2", p, end, start);
             profile.Run("INSERT INTO delivered VALUES($p0,$p1,$p2)", p, saved.Count == 0 ? start : Math.Min(start, long.Parse(saved[0][0])), Math.Max(end, cursor));
         }
-        profile.Set("highest", highest.ToString()); profile.Set("requeue", ""); tx.Commit(); changed = false;
+        profile.Set("highest", highest.ToString()); profile.Set("requeue", ""); tx.Commit();
     }
     static IEnumerable<string[]> MergeSources(List<string[]> rows)
     {
