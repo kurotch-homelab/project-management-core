@@ -43,14 +43,24 @@ for(let cp=33;cp<0x10000;cp++) if(/[\p{S}\p{P}]/u.test(String.fromCodePoint(cp))
 for(let i=0;i<4096;i++){
   const [open,close]=pairs[i%pairs.length], name=["APIキー","暗証番号","SECRET_KEY_BASE","dbPassword2"][i%4];
   const sep=symbols[random(symbols.length)], decoration=["**","_","\x60","|"][random(4)];
-  const prefix="説明 "+decoration+name+decoration+sep+open, value="example09"+word(letters,8)+" extra";
-  example(prefix+value+close+" 結論",prefix+mark+close+" 結論");
+  const prefix="説明 "+decoration+name+decoration+sep+open, value="d9"+word(letters,8)+" extra";
+  example(prefix+value+close+" 結論",("。．、，・".includes(sep)?prefix+value:prefix+mark)+close+" 結論");
 }
 example("注記 > -----BEGIN PRIVATE KEY-----\n> YWFhYQ==\n> -----END PRIVATE KEY-----\n完了","注記 > "+mark+"\n完了");
 example("Bearer EXAMPLE0123","Bearer "+mark);
-example("https://example:abc|def#/part@host.test/help?q=one","https://host.test/help");
-example("https://user:x#/y@example.test/path?part=one#two","https://example.test/path");
+example("postgres://example:abc#/part@host.test/help?q=one","postgres://host.test/help");
+example("https://example.test:8080/@scope/path?part=one#two","https://example.test:8080/@scope/path");
 example("https://example.test/reset/a1b2c3d4e5f6a7b8c9d0#fragment","https://example.test/reset/"+mark);
+for (const name of ["password","トークン","APIキー"]) {
+  for (const punctuation of ["、","。","・",", ","; "]) example(name+punctuation+"GitHub");
+  for (const before of ["結果: https://example.test/a、", "[手順](https://example.test/a)を開き、"]) {
+    example(before+name+"</b>: demo-739", before+name+"</b>: "+mark);
+    example(before+name+" が Done",before+name+" が Done");
+  }
+  example(name+": string = 'demo-739'",name+": string = '"+mark+"'");
+}
+example("12: -----BEGIN PRIVATE KEY-----\n| sample | 0123456789 |\n+ -----END PRIVATE KEY-----\n結論","12: "+mark+"\n結論");
+example("秘密鍵 -----BEGIN PRIVATE KEY----- の行を API で検査","秘密鍵 "+mark+" の行を API で検査");
 const actual=device("--redact-fixtures",inputs);
 for(const [i,result] of actual.entries()) assert.equal(result,expected[i],inputs[i]);
 const historic=device("--redact-fixtures",reviewed.map(r=>r[1]));
@@ -67,7 +77,7 @@ const materials=[
   ["+++ a\n--- b\n@@ c\n- 表示を直しました",omitted(3)+"\n- 表示を直しました"],
   ["+++ a\n--- b\n# 結論","+++ a\n--- b\n# 結論"],
   ["{ で始まる行を直しました。\n- **結論**: 合格です。","{ で始まる行を直しました。\n- **結論**: 合格です。"],
-  ["-----BEGIN PRIVATE KEY-----\nYWFhYQ==\n結論",mark+"\n結論"]
+  ["-----BEGIN PRIVATE KEY-----\nYWFhYQ==\n結論",mark+"\nYWFhYQ==\n結論"]
 ];
 const samples=[...materials.map(([input])=>input),...inputs];
 const filtered=device("--material-fixtures",samples);

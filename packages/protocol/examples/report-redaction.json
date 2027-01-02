@@ -134,13 +134,13 @@
   },
   {
     "input": "curl -u example:sample",
-    "expected": "curl -u example:sample",
-    "reason": "短い引数と資格情報の形に合わない値は残す。"
+    "expected": "curl -u [伏せ字]",
+    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
   },
   {
     "input": "mysql -pexample",
-    "expected": "mysql -pexample",
-    "reason": "短い引数と資格情報の形に合わない値は残す。"
+    "expected": "mysql -p[伏せ字]",
+    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
   },
   {
     "input": "Ocp-Apim-Subscription-Key: example",
@@ -158,8 +158,8 @@
   },
   {
     "input": "パスワード「example」",
-    "expected": "パスワード「[伏せ字]」",
-    "reason": "URL の付加情報を除き、囲みの後ろの ASCII 値を伏せる。"
+    "expected": "パスワード「example」",
+    "reason": "代入を伴わない英字だけの語を保つ。"
   },
   {
     "input": "パスワードを example に変更",
@@ -276,13 +276,13 @@
   },
   {
     "input": "mysql -u example -psample1",
-    "expected": "mysql -u example -psample1",
-    "reason": "短い引数と資格情報の形に合わない値は残す。"
+    "expected": "mysql -u example -p[伏せ字]",
+    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
   },
   {
     "input": "curl -s -u sample1",
-    "expected": "curl -s -u sample1",
-    "reason": "短い引数と資格情報の形に合わない値は残す。"
+    "expected": "curl -s -u [伏せ字]",
+    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
   },
   {
     "input": "curl --user sample1",
@@ -291,8 +291,8 @@
   },
   {
     "input": "sshpass -p sample1",
-    "expected": "sshpass -p sample1",
-    "reason": "短い引数と資格情報の形に合わない値は残す。"
+    "expected": "sshpass -p [伏せ字]",
+    "reason": "利用者が指定したコマンドと引数の組で資格情報を伏せる。"
   },
   {
     "input": "GET /deep/example/route",
@@ -350,8 +350,8 @@
   },
   {
     "input": "const password: string = \"example\"",
-    "expected": "const password: [伏せ字] = \"example\"",
-    "reason": "型注釈を解釈せず、直後の塊だけを伏せる。"
+    "expected": "const password: string = \"[伏せ字]\"",
+    "reason": "型名を残し、代入された値を伏せる。"
   },
   {
     "input": "if password == \"example\"",
@@ -369,8 +369,8 @@
   },
   {
     "input": "<password>example value</password>",
-    "expected": "<password>[伏せ字] value</password>",
-    "reason": "URL の付加情報を除き、囲みの後ろの ASCII 値を伏せる。"
+    "expected": "<password>example value</password>",
+    "reason": "代入を伴わない英字だけの語を保つ。"
   },
   {
     "input": "tokens=4096",

@@ -26,14 +26,14 @@
   [
     "shape",
     "mysql -u root -pSYNTHETIC1 app",
-    "短い引数は名前として扱わない。",
-    "mysql -u root -pSYNTHETIC1 app"
+    "利用者が指定したコマンドと引数の組で資格情報を伏せる。",
+    "mysql -u root -p[伏せ字] app"
   ],
   [
     "shape",
     "curl -s -u user:SYNTHETIC1 https://x.test",
-    "短い引数は名前として扱わない。",
-    "curl -s -u user:SYNTHETIC1 https://x.test"
+    "利用者が指定したコマンドと引数の組で資格情報を伏せる。",
+    "curl -s -u [伏せ字] https://x.test"
   ],
   [
     "shape",
@@ -96,8 +96,8 @@
   [
     "shape",
     "sshpass -p SYNTHETIC1 ssh x",
-    "短い引数は名前として扱わない。",
-    "sshpass -p SYNTHETIC1 ssh x"
+    "利用者が指定したコマンドと引数の組で資格情報を伏せる。",
+    "sshpass -p [伏せ字] ssh x"
   ],
   [
     "hide",
@@ -396,8 +396,8 @@
   [
     "shape",
     "http://example.test:3000、/home/example/x",
-    "URL は空白・引用までをまとめて扱う。",
-    "http://example.test:3000、/home/example/x"
+    "URL に続く日本語の後で、絶対パスの検査を再開する。",
+    "http://example.test:3000、作業場所"
   ],
   [
     "hide",
@@ -598,8 +598,10 @@
     "\"private_key\": \"-----BEGIN PRIVATE KEY-----\\nSYNTHETIC1\\n-----END PRIVATE KEY-----\\n\""
   ],
   [
-    "hide",
-    "-----BEGIN EC PRIVATE KEY-----\nSYNTHETIC1\nSYNTHETIC2"
+    "shape",
+    "-----BEGIN EC PRIVATE KEY-----\nSYNTHETIC1\nSYNTHETIC2",
+    "終端のない鍵は40文字以上の base64 行だけを続きとみなす。",
+    "[伏せ字]\nSYNTHETIC1\nSYNTHETIC2"
   ],
   [
     "hide",
@@ -624,8 +626,8 @@
   [
     "shape",
     "const password: string = \"SYNTHETIC1\"",
-    "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "const password: [伏せ字] = \"SYNTHETIC1\""
+    "型名を残し、代入された値を伏せる。",
+    "const password: string = \"[伏せ字]\""
   ],
   [
     "hide",
@@ -656,8 +658,8 @@
   [
     "shape",
     "docker login -u a -p SYNTHETIC1",
-    "短い引数は名前として扱わない。",
-    "docker login -u a -p SYNTHETIC1"
+    "利用者が指定したコマンドと引数の組で資格情報を伏せる。",
+    "docker login -u a -p [伏せ字]"
   ],
   [
     "shape",
@@ -818,14 +820,14 @@
   [
     "shape",
     "let password: String = \"SYNTHETIC1\"",
-    "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "let password: [伏せ字] = \"SYNTHETIC1\""
+    "型名を残し、代入された値を伏せる。",
+    "let password: String = \"[伏せ字]\""
   ],
   [
     "shape",
     "password: str = \"SYNTHETIC1\"",
-    "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "password: [伏せ字] = \"SYNTHETIC1\""
+    "型名を残し、代入された値を伏せる。",
+    "password: str = \"[伏せ字]\""
   ],
   [
     "shape",
@@ -842,14 +844,14 @@
   [
     "shape",
     "password?: string = \"SYNTHETIC1\"",
-    "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "password?: [伏せ字] = \"SYNTHETIC1\""
+    "型名を残し、代入された値を伏せる。",
+    "password?: string = \"[伏せ字]\""
   ],
   [
     "shape",
     "private password: string = 'SYNTHETIC1';",
-    "式の評価をせず、同じ行の次の塊だけを伏せる。",
-    "private password: [伏せ字] = 'SYNTHETIC1';"
+    "型名を残し、代入された値を伏せる。",
+    "private password: string = '[伏せ字]';"
   ],
   [
     "hide",

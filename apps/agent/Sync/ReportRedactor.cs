@@ -17,14 +17,15 @@ public static class ReportRedactor
     static readonly Regex Machine = Pattern(@"^(diff --git |@@ |[+]{3} |--- |[+-]\S|at \S+\(|File ""|[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:|\[[0-9]{2}:[0-9]{2})");
     static readonly Regex Bullet = Pattern(@"^(#{1,6}\s|[-+*]\s|[0-9]+[.)]\s)");
     static readonly Regex Pem = Pattern(@"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY( BLOCK)?)-----");
-    static readonly Regex Base64Line = Pattern(@"^[A-Za-z0-9+/]+=*$");
+    static readonly Regex Base64Line = Pattern(@"^[A-Za-z0-9+/]+={0,2}$");
 
     static readonly Regex Words = Pattern(@"[A-Z][a-z]+|[a-z]+|[A-Z]+");
     static bool Secret(string word)
     {
         if (word.Any(c => c > 127)) return true; // Token only matches the listed Japanese names.
         var name = string.Concat(word.Where(char.IsAsciiLetter)).ToLowerInvariant();
-        return Words.Matches(word).Any(p=>p.Value.ToLowerInvariant() is "secret" or "password" or "token" or "credential") || name == "pass" || word.TrimEnd("0123456789".ToCharArray()).EndsWith("_pass", StringComparison.OrdinalIgnoreCase)
+        return (name.Contains("secret") || name.Contains("password") || name.Contains("token") || name.Contains("credential")) &&
+            Words.Matches(word).Any(p=>p.Value.ToLowerInvariant() is "secret" or "password" or "token" or "credential") || name == "pass" || word.TrimEnd("0123456789".ToCharArray()).EndsWith("_pass", StringComparison.OrdinalIgnoreCase)
             || Suffixes.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal));
     }
 
@@ -83,7 +84,9 @@ public static class ReportRedactor
     static string Url(string value)
     {
         int begin=value.IndexOf("://",StringComparison.Ordinal)+3;
-        var rest=value[begin..]; int at=rest.LastIndexOf('@');
+        var rest=value[begin..]; int authority=rest.IndexOfAny(['/','?','#']);
+        bool web=value.StartsWith("https://",StringComparison.OrdinalIgnoreCase)||value.StartsWith("http://",StringComparison.OrdinalIgnoreCase);
+        int at=(web && authority>=0 ? rest.AsSpan(0,authority) : rest.AsSpan()).LastIndexOf('@');
         string surrounding="";
         if(at>=0 && (rest.AsSpan(0,at).Contains(':') || rest.AsSpan(0,at).IndexOfAny('/','?','#')<0)) { surrounding=KeepMarkers(rest[..at],p=>Hidden(p,"")); rest=rest[(at+1)..]; }
         int suffix=rest.IndexOfAny(['?','#']); string prose=suffix<0 ? "" : KeepMarkers(rest[suffix..],p=>Hidden(p,""));
@@ -102,10 +105,37 @@ public static class ReportRedactor
         foreach(Match m in Markers.Matches(text)) {output.Append(transform(text[pos..m.Index])).Append(m.Value); pos=m.Index+m.Length;}
         return output.Append(transform(text[pos..])).ToString();
     }
+    static readonly Dictionary<string,(string Option,string Subcommand)> Commands = new() {
+        ["mysql"]=("-p",""), ["curl"]=("-u",""), ["redis-cli"]=("-a",""), ["sshpass"]=("-p",""), ["docker"]=("-p","login")
+    };
+    static readonly Regex Tag = new(@"\G</?([a-zA-Z][a-zA-Z0-9:-]*)(?:\s+[^<>]*)?/?>",RegexOptions.CultureInvariant);
+    static readonly Regex EndKey = Pattern(@"-----END ([A-Z0-9 ]*PRIVATE KEY( BLOCK)?)-----");
+    static readonly Regex Chunks = Pattern(@"[^\s|>`\x22']+");
+    static bool KeyBody(string line) {
+        if(line.Length<40) return false;
+        string longest="";
+        foreach(Match part in Chunks.Matches(line)) {
+            var word=part.Value.TrimStart('-');
+            if(word.Length>longest.Length) longest=word;
+        }
+        return longest.Length>=40 && Base64Line.IsMatch(longest);
+    }
+    static bool Assignment(char c) => c is '=' or ':' or '＝' or '：';
+    static bool Boundary(string s,int i) => "。．、，・".Contains(s[i]) || (s[i] is '.' or ',' or ';') && char.IsWhiteSpace(At(s,i+1));
+    static int UrlEnd(string s,int i) {
+        int parens=0, brackets=0;
+        for(; i<s.Length; i++) {
+            char c=s[i];
+            if (!char.IsAsciiLetterOrDigit(c) && !"-._~:/?#[]@!$&()*+,;=%".Contains(c)) break;
+            if(c=='(') parens++; else if(c==')' && --parens<0) break;
+            if(c=='[') brackets++; else if(c==']' && --brackets<0) break;
+        }
+        return i;
+    }
     static string Line(string s,string place)
     {
         var output=new StringBuilder(); int copy=0,pos=0;
-        Dictionary<char,int>? lastClose=null;
+        Dictionary<char,int>? lastClose=null; string option=""; int previous=0;
         void Replace(int start,int end,string value) {output.Append(s.AsSpan(copy,start-copy)).Append(value); copy=pos=end;}
         int Closing(char c,int i)
         {
@@ -119,32 +149,48 @@ public static class ReportRedactor
         {
             int i=match.Index,end=i+match.Length; string word=match.Value; pos=end;
             if(At(s,i-1)=='<' && word.StartsWith('/')) continue;
+            if(s.AsSpan(previous,i-previous).IndexOfAny(';','|','&')>=0) option="";
+            previous=end;
+            if(Commands.TryGetValue(word,out var command)) {
+                int arg=Space(s,end);
+                option=command.Subcommand=="" || Starts(s,arg,command.Subcommand+" ") ? command.Option : "";
+            }
+            if(option!="" && word.StartsWith(option,StringComparison.Ordinal) && char.IsWhiteSpace(At(s,i-1)) && !word.StartsWith("--",StringComparison.Ordinal)) {
+                int value=Space(s,i+option.Length); char q=At(s,value);
+                int stop=Quote(q) ? Closing(q,++value) : ChunkEnd(s,value);
+                if(stop<0) stop=s.Length;
+                if(stop>value) Replace(value,stop,Mask);
+                option=""; continue;
+            }
             bool url=word.EndsWith("://",StringComparison.Ordinal);
             bool local=word.StartsWith('/') && Roots.Contains(word.Split('/',3).ElementAtOrDefault(1)??"")
                 || word=="\\\\" || word=="~/" || word.Length==3 && word[1]==':' || word.Equals("file://",StringComparison.OrdinalIgnoreCase);
             if(url || local)
             {
-                int stop=end;
-                while(stop<s.Length && (url && !local ? !char.IsWhiteSpace(s[stop]) && !Quote(s[stop]) && !"「」『』“”‘’".Contains(s[stop]) : !Starts(s,stop,Mask) && Ascii(s[stop]) && !"<>\"'\x60|".Contains(s[stop]))) stop++;
-                while(stop>end && ".,)]}".Contains(s[stop-1]) && !s.AsSpan(i,stop-i).EndsWith(Mask,StringComparison.Ordinal)) stop--;
+                int stop=url && !local ? UrlEnd(s,end) : end;
+                if(local) while(stop<s.Length && !Starts(s,stop,Mask) && Ascii(s[stop]) && !"<>\"'\x60|".Contains(s[stop])) stop++;
+                while(stop>end && (local ? ".,)]}" : ".,").Contains(s[stop-1])) stop--;
                 if(local && Quote(At(s,i-1)) && Closing(s[i-1],i) is var close && close>=0) stop=close;
                 Replace(i,stop,local?KeepMarkers(s[i..stop],part=>Hidden(part,place)):Url(s[i..stop])); continue;
             }
             bool auth=word.Equals("basic",StringComparison.OrdinalIgnoreCase)||word.Equals("bearer",StringComparison.OrdinalIgnoreCase);
             if(auth || Secret(word))
             {
-                bool separated=word.StartsWith("--",StringComparison.Ordinal), grammatical=false;
+                bool separated=word.StartsWith("--",StringComparison.Ordinal), assignment=separated;
                 int j=end; char closing='\0'; List<(char Close,int Start)>? pairs=null;
                 while(j<s.Length)
                 {
                     if(Starts(s,j,Mask) || Starts(s,j,"（コード・ログ ")) break;
                     char c=s[j]; int particle=Particle(s,j);
-                    if(particle>0) {grammatical=true; separated=true;j+=particle;continue;}
+                    if(Boundary(s,j)) break;
+                    if(c=='<' && Tag.Match(s,j) is {Success:true} tag && (At(s,j+1)=='/' || !tag.Groups[1].Value.Any(char.IsAsciiDigit) || tag.Groups[1].Length<=2)) { separated=true; j+=tag.Length; continue; }
+                    assignment |= Assignment(c);
+                    if(particle>0) { separated=true;j+=particle;continue;}
                     if(char.IsWhiteSpace(c)) {j++;continue;}
                     if(char.IsLetterOrDigit(c) || char.IsHighSurrogate(c) && Rune.TryGetRuneAt(s,j,out var rune) && Rune.IsLetterOrDigit(rune)) break;
                     separated=true;int pair=Open.IndexOf(c);if(pair<0) {closing='\0';pairs?.Clear();} else {closing=Close[pair]; pairs??=[]; if(!pairs.Any(p=>p.Close==closing)) pairs.Add((closing,j+1));} j++;
                 }
-                if(j>=2 && s.AsSpan(end,j-end).Contains("</",StringComparison.Ordinal)) {pos=j;continue;}
+                if(j<s.Length && Boundary(s,j)) {pos=j+1;continue;}
                 if(Starts(s,j,Mask)) {pos=j+Mask.Length;continue;}
                 if(!separated && !auth || j>=s.Length || !Ascii(s[j])) {if(Opaque(word)) Replace(i,end,Mask); pos=j;continue;}
                 if(Starts(s,j,"value=")&&Quote(At(s,i-1))) {j+=6;pairs?.Clear();closing=Quote(At(s,j))?s[j++]:'\0';}
@@ -155,8 +201,17 @@ public static class ReportRedactor
                 if(stop<=j) {pos=j;continue;}
                 if(close>=0 && At(s,stop-1)=='\\') stop--;
                 string value=s[j..stop];
+                if(assignment && value.All(char.IsAsciiLetter)) {
+                    int next=Space(s,stop);
+                    if(Assignment(At(s,next))) {
+                        do next++; while(Assignment(At(s,next)));
+                        next=Space(s,next); char q=At(s,next);
+                        int tail=Quote(q)?Closing(q,++next):ChunkEnd(s,next);
+                        if(tail>next) {Replace(next,tail,Mask);continue;}
+                    }
+                }
                 bool keep=Quantity.IsMatch(value)||value.ToLowerInvariant() is "true" or "false" or "none" or "null"
-                    || grammatical && value.All(char.IsAsciiLetterLower)
+                    || !assignment && !auth && value.All(char.IsAsciiLetter)
                     || auth && (value.Length<8 || !(Opaque(value)||Base64Line.IsMatch(value) && (value.Any(char.IsAsciiDigit) || value.AsSpan().IndexOfAny('+','/','=')>=0 || value.Skip(1).Any(char.IsAsciiLetterUpper) && value.Any(char.IsAsciiLetterLower))));
                 if(keep) pos=stop; else Replace(j,stop,KeepMarkers(value,part=>Hidden(part,Mask)));
                 continue;
@@ -170,7 +225,11 @@ public static class ReportRedactor
     {
         var lines=Controls.Replace(input.ReplaceLineEndings("\n"),"").Split('\n');
         var omitted=new bool[lines.Length]; var next=new Dictionary<string,int>();
+        var footers=new Dictionary<string,Queue<int>>();
         var closes=new int[lines.Length]; Array.Fill(closes,-1);
+        for(int i=0;i<lines.Length;i++) foreach(Match end in EndKey.Matches(lines[i])) {
+            string key=end.Groups[1].Value; if(!footers.TryGetValue(key,out var queue)) footers[key]=queue=new(); queue.Enqueue(i);
+        }
         for(int i=lines.Length-1;i>=0;i--)
         {
             var trimmed=lines[i].Trim();
@@ -195,10 +254,18 @@ public static class ReportRedactor
             {
                 var line=lines[i++]; var marker=Pem.Match(line);
                 var tail=line[(marker.Index+marker.Length)..];
-                output.Add(Line(line[..marker.Index],place)+Mask+KeepMarkers(tail, part=>Hidden(part,"")));
-                while(i<lines.Length && Base64Line.IsMatch(lines[i].Trim(' ','\t','>','"', '\''))) i++;
-                string footer="-----END "+header.Groups[1].Value+"-----";
-                if(i<lines.Length && lines[i].IndexOf(footer,StringComparison.Ordinal) is var at && at>=0) { var rest=KeepMarkers(lines[i][..at],part=>Hidden(part,""))+lines[i][(at+footer.Length)..]; if(rest.Length>0) output.Add(Line(rest,place)); i++; }
+                string prefix=Line(line[..marker.Index],place)+Mask;
+                string key=header.Groups[1].Value;
+                if(footers.TryGetValue(key,out var queue)) {
+                    while(queue.Count>0 && queue.Peek()<i-1) queue.Dequeue();
+                    if(queue.Count>0) {int last=queue.Dequeue(); string footer="-----END "+key+"-----";
+                        var after=lines[last][(lines[last].IndexOf(footer,StringComparison.Ordinal)+footer.Length)..];
+                        if(last==i-1) output.Add(prefix+Line(after,place));
+                        else {output.Add(prefix); if(after.Length>0) output.Add(Line(after,place));}
+                        i=last+1;continue;}
+                }
+                output.Add(prefix+(KeyBody(tail) ? "" : Line(tail,place)));
+                while(i<lines.Length && KeyBody(lines[i])) i++;
                 continue;
             }
             output.Add(Line(lines[i++],place));

@@ -12,9 +12,9 @@ import { chunks, fit, materialPieces } from "../reports/selection.ts";
 test("only the marked report is taken from the output, without anything that loads or runs", () => {
   assert.equal(extractReport("考え中 <REPORT>古い</REPORT>\n<REPORT>\n# 題\r\n- a\u0007\u202e\n</REPORT> 以上", 100), "# 題\n- a");
   for (const output of ["", "本文", "<REPORT>開いたまま", "</REPORT><REPORT>", "<REPORT> \n </REPORT>", `<REPORT>${"a".repeat(101)}</REPORT>`]) assert.equal(extractReport(output, 100), null);
-  assert.equal(extractReport("<REPORT>入力 pass<!-- removed -->word=sample-value を変更</REPORT>", 100), "入力 password=sample-value を変更");
+  assert.equal(extractReport("<REPORT>入力 pass<!-- removed -->word=sample-value を変更</REPORT>", 100), "入力 pass&lt;!-- removed -->word=sample-value を変更");
   const body = extractReport("<REPORT>![画像](https://example.test/?q=1) ![x][y] <img src=x> <IFRAME> [a](javascript:alert) [b](https://example.test) <!-- 隠し --> Map<String> /home/example/a</REPORT>", 1000);
-  assert.equal(body, "画像 !\\[x]\\[y] &lt;img src=x> &lt;IFRAME> a [b](https://example.test)  Map&lt;String> /home/example/a");
+  assert.equal(body, "[画像](https://example.test/?q=1) ![x][y] &lt;img src=x> &lt;IFRAME> [a] [b](https://example.test) &lt;!-- 隠し --> Map&lt;String> /home/example/a");
   assert.equal(plain("a\u0000b\tc\ud800d\r\ne"), "ab\tcd\ne");
 });
 
@@ -92,8 +92,9 @@ test("a text in parts reaches the extension per project, or not at all", async (
     JSON.stringify([["q", "p"], "## 同じ名前\n- A\n\n## 同じ名前\n- B", ["p", "q"], ""]));
   for (const run of [() => { throw new Error("架空の失敗"); }, () => " \n", () => "a".repeat(finishedMaximum + 1), () => "a\0", () => Promise.reject(new Error("非同期")) as never,
     (given: { projects: readonly { seconds: number }[] }) => { (given.projects[0] as { seconds: number }).seconds = 9; return "書き換え"; }]) assert.equal(finish(run), null);
-  // Marks belong to programs. A device cannot assemble one from pieces that are removed.
-  for (const text of ["a <!<!-- x -->-- p 9999 -->", "a <![](x)!-- p -->", "a <!-- p"]) assert.ok(!extractReport(`<REPORT>${text}</REPORT>`, 100)?.includes("<!--"));
+  const label = "<!-- project-id 2026-01-01=120 -->";
+  assert.equal(extractReport("<REPORT>前 " + label + " 後</REPORT>", 100), "前 &lt;!-- project-id 2026-01-01=120 --> 後");
+  assert.equal(extractReport("<REPORT>\x60" + label + "\x60</REPORT>", 100), "\x60" + label + "\x60");
 });
 
 test("a report begins and ends once, with nothing around it", () => {
@@ -121,4 +122,16 @@ test("saved Markdown allows only report links and plain text for embedded media"
   }
   check(tree);
   assert.match(saved,/mailto:demo@example.test/);
+});
+
+test("safe source spelling is preserved around report markup", () => {
+  let seed = 431;
+  const samples = ["| 結果 | a_b |", "- [ ] 確認", "~~保留~~", "4) 完了", "`x < y`", "_read_file", "見出し  "];
+  for (let i = 0; i < 500; i++) {
+    const pick = () => samples[(seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % samples.length];
+    const a = pick(), b = pick();
+    const plain = a + "\n\n" + b;
+    assert.equal(extractReport("<REPORT>" + plain + "</REPORT>", 500), plain);
+    assert.equal(extractReport("<REPORT>" + a + "\n\n<!-- example -->\n\n" + b + "</REPORT>", 500), a + "\n\n&lt;!-- example -->\n\n" + b);
+  }
 });
