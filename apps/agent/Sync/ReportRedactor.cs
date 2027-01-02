@@ -345,29 +345,53 @@ public static class ReportRedactor
             int colon=text.IndexOf(':');
             return !(colon>0 && colon<text.Length-1 && text[..colon].All(char.IsAsciiDigit) && text[(colon+1)..].All(char.IsAsciiDigit));
         }
-        // Later names in the same run share its first non-type character.
-        int typeRunStart=-1,typeRunEnd=-1;
-        int QuotedTypeAssignment(int start) {
-            if(start<typeRunStart || start>typeRunEnd) {
-                typeRunStart=start;
-                int i=start;
-                for(;i<s.Length;i+=Width(i)) {
-                    char c=Symbol(i);
-                    if(c=='.' && At(s,i+1)==' ' || c=='!' && At(s,i+1)=='=') break;
-                    if(!char.IsAsciiLetterOrDigit(c) && !"_.,<>[]()|?!&* ".Contains(c) &&
-                        !Quote(c) && !"」』”’»›".Contains(c)) break;
+        int QuotedTypeAssignment(int at) {
+            static bool NameStart(char c) => char.IsAsciiLetter(c) || c=='_';
+            var closes=new Stack<char>();
+            while(NameStart(At(s,at))) {
+                do {
+                    at++;
+                    while(NameStart(At(s,at)) || char.IsAsciiDigit(At(s,at))) at++;
+                    if(At(s,at)!='.' || !NameStart(At(s,at+1))) break;
+                    at++;
+                }while(true);
+                bool next=false;
+                while(!next) {
+                    char c=At(s,at);
+                    if(c is '[' or '<' or '(') {
+                        char close=c=='['?']':c=='<'?'>':')';
+                        at=Space(s,at+1);
+                        if(At(s,at)==close && close==']') {at++;continue;}
+                        closes.Push(close);next=true;continue;
+                    }
+                    while(At(s,at) is '?' or '!' or '*') at++;
+                    int stop=at;
+                    at=Space(s,at);
+                    if(At(s,at) is '|' or '&') {
+                        int operand=Space(s,at+1);
+                        if(NameStart(At(s,operand))) {at=operand;next=true;continue;}
+                        if(s[at]=='&' && at==stop) {at++;continue;}
+                        return -1;
+                    }
+                    if(closes.Count==0) {
+                        at=Space(s,SkipNameClosings(at));
+                        if(At(s,at)!='=' || At(s,at+1) is '=' or '>') return -1;
+                        int rhs=Space(s,at+1);
+                        return (Quote(Symbol(rhs)) || "「『“‘«‹".Contains(Symbol(rhs))) && OpeningAt(rhs)==Opening.Value ? at : -1;
+                    }
+                    if(At(s,at)==',') {at=Space(s,at+1);next=true;continue;}
+                    if(At(s,at)!=closes.Pop()) return -1;
+                    at++;
                 }
-                typeRunEnd=i;
             }
-            int op=typeRunEnd;
-            if(op<=start || At(s,op)!='=' || At(s,op+1) is '=' or '>') return -1;
-            int rhs=Space(s,op+1);
-            return (Quote(Symbol(rhs)) || "「『“‘«‹".Contains(Symbol(rhs))) && OpeningAt(rhs)==Opening.Value ? op : -1;
+            return -1;
         }
         void Decide(string name,int at,bool assigned,ValueSource source=ValueSource.Named,string user="",int enclosingEnd=-1,bool separated=true) {
             if(source==ValueSource.AttachedPassword && (at>=s.Length || char.IsWhiteSpace(s[at]) || Symbol(at) is '/' or '\\')) return;
             if(source==ValueSource.StandaloneScheme && OperatorWidth(at)>0) return;
             if(source!=ValueSource.Named && OpeningAt(at)==Opening.Separator) return;
+            int colon=Space(s,at);
+            int typeStart=At(s,colon) is ':' or '：'?Space(s,colon+1):-1;
             bool terminal=false, readScheme=false;
             if(!NextValue(ref at,ref assigned,separated,out bool sequence,out var v,enclosingEnd)) {
                 if(sequence) {
@@ -411,7 +435,7 @@ public static class ReportRedactor
                         if(sequence) { Sequence(name,rhs); return; }
                     }
                 }
-                if(!terminal && assigned && QuotedTypeAssignment(v.Start) is var equals && equals>=0) {
+                if(!terminal && !readScheme && assigned && typeStart>=0 && QuotedTypeAssignment(typeStart) is var equals && equals>=0) {
                     int rhs=Space(s,equals+1);
                     if(NextValue(ref rhs,ref assigned,true,out sequence,out var right)) {
                         int firstEnd=Math.Min(v.End,equals);

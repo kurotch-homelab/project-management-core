@@ -147,15 +147,46 @@ function decision(line, nameEnd, element=false, select=()=>true) {
       }
     }
   }
-  if(assigned) {
-    const rest=line.slice(candidate.start);
-    const typed=rest.match(/^((?:[a-zA-Z0-9_,<>()[\]|?&* "'\x60」』”’»›]|\.(?! )|!(?!=))+)=(?![=>]) */u);
-    if(typed) {
-      const rhs=candidate.start+typed[0].length, close=enclosure(line,rhs);
+  const colon=line.slice(afterNameClosings(line,nameEnd),candidate.start).trim();
+  if(assigned && /^[：:]$/.test(colon)) {
+    const type=/[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*/iy;
+    let index=candidate.start;
+    const spaces=()=>{while(line[index]===" ")index++;};
+    function expression(){
+      type.lastIndex=index;
+      if(!type.exec(line))return false;
+      index=type.lastIndex;
+      while("[<(".includes(line[index]??" ")) {
+        const close=({"[":"]","<":">","(":")"})[line[index++]];
+        spaces();
+        if(close!=="]" || line[index]!==close) {
+          if(!expression())return false;
+          spaces();
+          while(line[index]===","){index++;spaces();if(!expression())return false;spaces();}
+        }
+        if(line[index++]!==close)return false;
+      }
+      while(/[?!*]/.test(line[index]??" "))index++;
+      const end=index;spaces();
+      if(line[index]==="|" || line[index]==="&") {
+        const suffix=line[index]==="&" && end===index;
+        index++;const after=index;spaces();
+        if(/[a-z_]/i.test(line[index]??" "))return expression();
+        if(!suffix)return false;
+        index=after;
+      }
+      return true;
+    }
+    if(expression()) {
+      index=afterNameClosings(line,index);spaces();
+      const equals=index;
+      const single=line[index++]==="=" && !/[=>]/.test(line[index]??" ");
+      spaces();
+      const rhs=index, close=single && enclosure(line,rhs);
       if(close && /["'\x60「『“‘«‹]/u.test(line[rhs])) {
         const right=value(line,rhs+1,close);
         if(right) {
-          const firstEnd=Math.min(candidate.end,candidate.start+typed[1].length);
+          const firstEnd=Math.min(candidate.end,equals);
           const first=line.slice(candidate.start,firstEnd);
           return {rule:"complex-type",span:/[0-9 ]/u.test(first) && !isLiteral(first)?{start:candidate.start,end:firstEnd}:undefined,
             extra:isLiteral(right.text)?undefined:right};

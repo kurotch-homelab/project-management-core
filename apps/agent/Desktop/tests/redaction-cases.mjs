@@ -157,8 +157,21 @@ export function* complexTypeCases() {
       for(const space of [""," "]) for(const quote of ['"', "'", "\x60"])
         for(const text of ["Example42","another phrase"]) {
           const input=name+": "+type+space+"="+space+quote+text+quote;
-          const expected=name+": "+expectedType+space+"="+space+quote+"[伏せ字]"+quote;
+          const expected=name+": "+expectedType+space+"="+space+quote+(type.startsWith("Demo42")?text:"[伏せ字]")+quote;
           assert.equal(referenceExample(input,name.length).expected,expected,input);
           yield {family:"complex type",rule:"complex-type",input,expected};
         }
+}
+
+export function* adjacentFieldCases(){
+  for(const name of ["DB_PASSWORD","password","API_KEY"])
+    for(const gap of ["=",": ","： "])
+      for(const secret of ["hunterpass","Example42","Example#pass"])
+        for(const between of [" DB_HOST",", host"," (retry)","; next"])
+          for(const quote of ['"',"'"]) {
+            const input=name+gap+secret+between+"="+quote+"db1"+quote;
+            const expected=input.replace(secret,"[伏せ字]");
+            assert.equal(referenceExample(input,name.length).expected,expected,input);
+            yield {family:"adjacent field",input,expected,secret};
+          }
 }

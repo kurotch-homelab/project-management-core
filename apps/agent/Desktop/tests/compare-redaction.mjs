@@ -1,11 +1,11 @@
 import {spawnSync} from "node:child_process";
 import assert from "node:assert/strict";
-import {handChecked,checkedCase,referenceCases,nestedCases,sequenceCases,reviewCases,entryCases,typedMarkupCases,complexTypeCases,quoteCases} from "./redaction-cases.mjs";
+import {handChecked,checkedCase,referenceCases,nestedCases,sequenceCases,reviewCases,entryCases,typedMarkupCases,complexTypeCases,adjacentFieldCases,quoteCases} from "./redaction-cases.mjs";
 
 // Pass a previous fixture executable with --compare to print every difference group.
 const [mode,command,...args]=process.argv.slice(2);
 assert.ok(["--check","--compare"].includes(mode) && command);
-const rows=[...handChecked.map(checkedCase),...referenceCases(),...nestedCases(),...sequenceCases(),...reviewCases(),...entryCases(),...typedMarkupCases(),...complexTypeCases(),...(mode==="--compare"?quoteCases():[])];
+const rows=[...handChecked.map(checkedCase),...referenceCases(),...nestedCases(),...sequenceCases(),...reviewCases(),...entryCases(),...typedMarkupCases(),...complexTypeCases(),...adjacentFieldCases(),...(mode==="--compare"?quoteCases():[])];
 const groups=new Map();
 let differences=0;
 for(let offset=0;offset<rows.length;offset+=8192) {
