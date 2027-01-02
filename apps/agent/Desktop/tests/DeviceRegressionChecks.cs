@@ -226,6 +226,10 @@ internal static partial class Program
     sealed class SetupTransport : HttpMessageHandler
     {
         public bool Block, Cancelled, BlockMaterials, MaterialsCancelled; public int MaterialRequests;
+        public long ReportedPending = -1;
+        long receivedThrough;
+        int call;
+        public int LastEvent, LastMaterials, LastStatus;
         public int StatusRequests, EventRequests, Claims, Registrations;
         public bool Revoked, Offline;
         public JsonElement? Refusal;
@@ -234,24 +238,27 @@ internal static partial class Program
         {
             if (req.RequestUri!.Host == "other.example.test") return new(HttpStatusCode.Gone);
             if(req.RequestUri.AbsolutePath.EndsWith("registrations")) {
-                Revoked=false;Registrations++;
+                Revoked=false;receivedThrough=0;Registrations++;
                 return Reply(new {protocolVersion=2,deviceId="example-"+Registrations,receivedThrough=0,expiresAt="2035-01-01T00:00:00Z"});
             }
             if (req.RequestUri.AbsolutePath.EndsWith("claim")) { Claims++; return new(HttpStatusCode.NoContent); }
-            if (req.RequestUri.AbsolutePath.EndsWith("status")) { StatusRequests++;AppVersion=(await req.Content!.ReadFromJsonAsync<JsonElement>(token)).GetProperty("appVersion").GetString();
+            if (req.RequestUri.AbsolutePath.EndsWith("status")) { LastStatus=Interlocked.Increment(ref call);StatusRequests++;var status=await req.Content!.ReadFromJsonAsync<JsonElement>(token);
+                ReportedPending=status.GetProperty("pending").GetInt64();AppVersion=status.GetProperty("appVersion").GetString();
                 if(Offline)throw new HttpRequestException();
                 if(Refusal is { } refusal)return new(HttpStatusCode.Unauthorized){Content=JsonContent.Create(refusal)};
                 if(Revoked)return new(HttpStatusCode.Unauthorized){Content=JsonContent.Create(new {protocolVersion=2,code="credentialExpired",reason="revoked"})};
-                return Reply(new { protocolVersion = 2, receivedThrough = 0 }); }
+                return Reply(new { protocolVersion = 2, receivedThrough }); }
             if (req.RequestUri.AbsolutePath.EndsWith("materials"))
             {
-                MaterialRequests++;
+                LastMaterials=Interlocked.Increment(ref call);MaterialRequests++;
                 if (BlockMaterials) { try { await Task.Delay(Timeout.Infinite, token); } finally { MaterialsCancelled = true; } }
-                return new(HttpStatusCode.BadRequest);
+                var batch=await req.Content!.ReadFromJsonAsync<JsonElement>(token);
+                return Reply(new {protocolVersion=2,deviceId=batch.GetProperty("deviceId").GetString(),accepted=batch.GetProperty("items").EnumerateArray().Select(item=>item.GetProperty("materialId").GetString()).ToArray()});
             }
-            EventRequests++;
+            LastEvent=Interlocked.Increment(ref call);EventRequests++;
             if (Block) { try { await Task.Delay(Timeout.Infinite, token); } finally { Cancelled = true; } }
-            return Reply(new { protocolVersion = 2, deviceId = Registrations>0?"example-"+Registrations:"demo", receivedThrough = (await req.Content!.ReadFromJsonAsync<JsonElement>(token)).GetProperty("events").EnumerateArray().Last().GetProperty("position").GetInt64() });
+            receivedThrough=(await req.Content!.ReadFromJsonAsync<JsonElement>(token)).GetProperty("events").EnumerateArray().Last().GetProperty("position").GetInt64();
+            return Reply(new { protocolVersion = 2, deviceId = Registrations>0?"example-"+Registrations:"demo", receivedThrough });
         }
     }
     static async Task RefusalGuidance()
@@ -289,7 +296,7 @@ internal static partial class Program
         var logs=dir.CreateSubdirectory("logs");
         var work=dir.CreateSubdirectory("example-work");
         File.WriteAllText(Path.Combine(logs.FullName,"example.jsonl"),JsonSerializer.Serialize(new {type="user",cwd=work.FullName,
-            timestamp=clock.Now.AddMinutes(-1),uuid="example",message=new {role="user",content="Example request"}})+"\n");
+            timestamp=clock.Now.AddMinutes(-1),sessionId="example-session",uuid="example",message=new {role="user",content="Example request"}})+"\n");
         var window=new DeviceWindow(dir.FullName,platform,_=>Task.FromResult(Array.Empty<CliState>()),handler,platform,clock,_=>logs.FullName);
         try {
             window.Show();
@@ -306,8 +313,17 @@ internal static partial class Program
             Views<CheckBox>().Single(c=>Equals(c.Content,"Claude Code")).IsChecked=true;
             Views<TextBox>().Single(t=>t.Watermark=="YYYY-MM-DD").Text="2020-01-01";
             Click("収集設定を保存");await Until(()=>Views<TextBox>().Any(t=>t.Text=="example-work"));
-            Views<ComboBox>().Single().SelectedIndex=1;Click("選択を保存して完了");await Until(()=>Views<Button>().Any(b=>Equals(b.Content,"今すぐ同期")));
+            var scope=Views<ComboBox>().Single();
+            Check(scope.Items.Cast<string>().SequenceEqual(new[]{"送らない","時間だけ","時間と報告書の素材"}),"All scope choices explain their content");
+            var search=Views<TextBox>().Single(t=>t.Watermark=="作業場所を検索");
+            Views<TextBox>().Single(t=>t.Text=="example-work").Text="C:/example/path";
+            search.Text="missing";await Until(()=>!Views<TextBox>().Any(t=>t.Text=="C:/example/path"));
+            Click("選択を保存して完了");await Until(()=>search.Text=="" && Message("作業場所名はパス"));
+            await Task.Yield();Check(Message("作業場所名はパス"),"Validation survives search redraw");
+            Views<TextBox>().Single(t=>t.Text=="C:/example/path").Text="example-work";
+            Views<ComboBox>().Single().SelectedIndex=2;Click("選択を保存して完了");await Until(()=>Views<Button>().Any(b=>Equals(b.Content,"今すぐ同期")));
             Click("今すぐ同期");await Until(()=>handler.EventRequests>0 && window.Status.Contains("接続済み"));
+            Check(handler.LastEvent>0 && handler.LastMaterials>handler.LastEvent && handler.LastStatus>handler.LastMaterials && handler.ReportedPending==0, "Manual sync sends events, materials, then the post-send queue size");
             var status=handler.StatusRequests;
             clock.Now=clock.Now.AddSeconds(1);handler.Offline=true;Click("今すぐ同期");await Until(()=>handler.StatusRequests>status && Message("接続できません"));
             handler.Offline=false;handler.Revoked=true;Click("今すぐ同期");await Until(()=>Message("Web で取り消されました"));
@@ -363,15 +379,18 @@ internal static partial class Program
                 File.WriteAllText(Path.Combine(logs, "sample.jsonl"), JsonSerializer.Serialize(new { type = "user", cwd = workspace, uuid = "sample", sessionId = "sample", timestamp = instant, message = new { role = "user", content = "sample note" } }) + "\n");
                 var workspaceId = DeviceProfile.Hash("folder:" + workspace);
                 p.Run("INSERT INTO places VALUES($p0,'sample',2)", workspaceId); p.Set("claude", "on");
-                clock.Now = clock.Now.AddMinutes(7); http.BlockMaterials = true;
-                await window.Tick(); await Until(() => http.MaterialRequests > 0);
-                int delivered = http.StatusRequests;
-                clock.Now = clock.Now.AddMinutes(7); await window.Tick();
-                Check(http.StatusRequests > delivered, "Time heartbeat proceeds during an outstanding material upload");
                 p.Run("INSERT INTO pending VALUES(20,'event',10,11,'Example','known','fixture')"); p.Set("highest", "20");
-                p.Set("placesReviewed", ""); http.Block = true; var sentBefore = http.EventRequests; var active = window.Tick(); await Until(() => http.EventRequests > sentBefore);
-                Click(Action("選択を保存して完了")); await active; await Until(() => http.Cancelled && http.MaterialsCancelled && p.Get("placesReviewed") == "1");
-                Check(http.Cancelled, "Saving permissions interrupts in-flight send");
+                clock.Now = clock.Now.AddMinutes(7); http.BlockMaterials = true;
+                var delivered = http.StatusRequests;
+                var sentBefore = http.EventRequests;
+                var active = window.Tick(); await Until(() => http.MaterialRequests > 0);
+                Check(http.EventRequests > sentBefore && http.StatusRequests == delivered, "Automatic sync sends events before materials and waits to report status");
+                p.Set("placesReviewed", ""); Click(Action("選択を保存して完了")); await active; await Until(() => http.MaterialsCancelled && p.Get("placesReviewed") == "1");
+                http.BlockMaterials = false; await window.Tick();
+                Check(http.StatusRequests > delivered && http.ReportedPending == 0, "Automatic status reports the post-send queue");
+                p.Run("INSERT INTO pending VALUES(21,'event2',11,12,'Example','known','fixture')"); p.Set("highest", "21");
+                p.Set("placesReviewed", ""); http.Block = true; sentBefore = http.EventRequests; active = window.Tick(); await Until(() => http.EventRequests > sentBefore);
+                Click(Action("選択を保存して完了")); await active; await Until(() => http.Cancelled && p.Get("placesReviewed") == "1");
             }
             finally { await window.Finish(); }
         }

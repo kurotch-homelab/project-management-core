@@ -1,0 +1,18 @@
+{
+  "materials": "時間と報告書の素材",
+  "time": "時間だけ",
+  "off": "送らない",
+  "reconnect": "再接続",
+  "add": "端末を追加",
+  "removeMaterials": "素材を消す",
+  "workspaces": "作業場所",
+  "code": "登録コード",
+  "origin": "接続先",
+  "pending": "未送信",
+  "lastContact": "最終通信",
+  "expired": "期限切れ",
+  "version": "アプリの版",
+  "preferred": "先に使うツール",
+  "claude": "Claude Code",
+  "codex": "Codex"
+}

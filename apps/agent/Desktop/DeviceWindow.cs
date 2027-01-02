@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using System.Reflection;
+using static ProjectManagement.Agent.Contracts.DeviceLabels;
 using ProjectManagement.Agent.Platform;
 using ProjectManagement.Agent.Sync;
 
@@ -13,19 +14,19 @@ internal sealed class DeviceWindow : Window
     readonly string folder;
     readonly HttpClient http;
     readonly ProjectManagement.Agent.Contracts.IDeviceCredentialStore vault;
-    readonly TextBox origin = new() { Watermark = "https://…" }, code = new() { Watermark = "登録コード" }, name = new() { Text = "作業端末" };
+    readonly TextBox origin = new() { Watermark = "https://…" }, code = new() { Watermark = Label("code") }, name = new() { Text = "作業端末" };
     readonly TextBox since = new() { Watermark = "YYYY-MM-DD" };
     static TextBlock Feedback() => new() { IsVisible=false, TextWrapping=Avalonia.Media.TextWrapping.Wrap };
     static void Explain(TextBlock field,string message) { field.Text=message; field.IsVisible=message.Length>0; }
     readonly TextBlock originError=Feedback(), nameError=Feedback(), codeError=Feedback(), dateError=Feedback(), sourceError=Feedback(), selectionNotice=Feedback(), noPlaces=Feedback(), updateResult=Feedback();
     readonly Dictionary<string,TextBlock> labelErrors=[];
     static string CredentialMessage(string? reason) => reason switch {
-        "expired"=>"期限が切れました。Web の「端末」でこの端末の「再接続」を選び、新しいコードを入れてください。",
-        "revoked"=>"この端末は Web で取り消されました。使うときは、Web の「端末を追加」で登録し直し、送る場所を選び直してください。",
-        _=>"この端末を確かめられませんでした。接続先を確かめ、Web の「端末」に一覧があれば「再接続」、なければ「端末を追加」を選んでください。"
+        "expired"=>"期限が切れました。Web の「端末」でこの端末の「" + Label("reconnect") + "」を選び、新しいコードを入れてください。",
+        "revoked"=>"この端末は Web で取り消されました。使うときは、Web の「" + Label("add") + "」で登録し直し、送る場所を選び直してください。",
+        _=>"この端末を確かめられませんでした。接続先を確かめ、Web の「端末」に一覧があれば「" + Label("reconnect") + "」、なければ「" + Label("add") + "」を選んでください。"
     };
     readonly StackPanel places = new() { Spacing = 6 };
-    readonly CheckBox claude = new() { Content = "Claude Code" }, codex = new() { Content = "Codex" };
+    readonly CheckBox claude = new() { Content = Label("claude") }, codex = new() { Content = Label("codex") };
     readonly ILoginModeStartup startup;
     readonly SemaphoreSlim gate = new(1, 1);
     readonly CancellationTokenSource stop = new();
@@ -56,7 +57,7 @@ internal sealed class DeviceWindow : Window
     public string Status => currentStatus;
     public event Action? Changed;
     bool closing; int permissionChanges;
-    string displayedPlaces = "";
+    string displayedPlaces = "", appliedSearch = "";
     readonly Dictionary<string, (string Label, int Mode)> edits = [];
     readonly Dictionary<string, TextBlock> counts = [];
     readonly StackPanel[] sections = Enumerable.Range(0, 4).Select(_ => new StackPanel { Spacing = 8 }).ToArray();
@@ -64,7 +65,7 @@ internal sealed class DeviceWindow : Window
     readonly Func<CancellationToken, Task<CliState[]>> probe;
     readonly TextBlock topStatus = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     readonly TextBox search = new() { Watermark = "作業場所を検索" }, model = new() { Watermark = "選んだツールの既定" };
-    readonly ComboBox preference = new() { ItemsSource = new[] { "Claude Code", "Codex" }, SelectedIndex = 0 };
+    readonly ComboBox preference = new() { ItemsSource = new[] { Label("claude"), Label("codex") }, SelectedIndex = 0 };
     IReadOnlyList<CliState> providers = [];
     int stage, page;
     bool ready;
@@ -82,9 +83,9 @@ internal sealed class DeviceWindow : Window
     {
         stage = active; if (!ready) return;
         bool registered = profile?.Get("device") is { Length: > 0 };
-        string[] titles = ["端末を登録", "読むログ", "作業場所", "文章生成・同期"];
+        string[] titles = ["端末を登録", "読むログ", Label("workspaces"), "文章生成・同期"];
         string[] done = ["登録済み・"+(profile?.Get("name") is {Length:>0} n?n:"作業端末"),
-            string.Join("・",new[]{("Claude Code",claude.IsChecked),("Codex",codex.IsChecked)}.Where(x=>x.Item2==true).Select(x=>x.Item1)),
+            string.Join("・",new[]{(Label("claude"),claude.IsChecked),(Label("codex"),codex.IsChecked)}.Where(x=>x.Item2==true).Select(x=>x.Item1)),
             undecided == 0 ? "送信範囲を設定済み" : $"まだ選んでいない場所 {undecided} 件",""];
         int reached = registered ? (profile!.Get("since") == "" ? 1 : profile.Get("placesReviewed") == "" ? 2 : 3) : 0;
         for (int i = 0; i < 4; i++)
@@ -131,8 +132,8 @@ internal sealed class DeviceWindow : Window
             heading.Children.Add(titlesView[step]);
             outer.Children.Add(new Separator()); outer.Children.Add(heading); content = sections[step]; outer.Children.Add(content);
         }
-        Heading("1　端末を登録"); content.Children.Add(new TextBlock { Text = "接続先" }); content.Children.Add(origin); content.Children.Add(originError);
-        content.Children.Add(new TextBlock { Text = "端末名" }); content.Children.Add(name); content.Children.Add(nameError); content.Children.Add(new TextBlock { Text = "登録コード" }); content.Children.Add(code); content.Children.Add(codeError);
+        Heading("1　端末を登録"); content.Children.Add(new TextBlock { Text = Label("origin") }); content.Children.Add(origin); content.Children.Add(originError);
+        content.Children.Add(new TextBlock { Text = "端末名" }); content.Children.Add(name); content.Children.Add(nameError); content.Children.Add(new TextBlock { Text = Label("code") }); content.Children.Add(code); content.Children.Add(codeError);
         content.Children.Add(Button("登録・再接続", async () =>
         {
             Explain(originError,"");Explain(codeError,"");Explain(nameError,"");
@@ -154,7 +155,7 @@ internal sealed class DeviceWindow : Window
                 Explain(e.ParamName=="code"?codeError:nameError,e.ParamName=="code"?"Web で発行した20文字の登録コードを入力してください。":"端末名を1〜60文字で入力してください。");return;
             }
             catch(HttpRequestException e) when(e.StatusCode==System.Net.HttpStatusCode.Gone) {
-                Explain(codeError,"登録コードが無効または期限切れです。Web で新しいコードを発行してください。");return;
+                Explain(codeError,"登録コードが無効または" + Label("expired") + "です。Web で新しいコードを発行してください。");return;
             }
             catch(Exception e) when(e is HttpRequestException or OperationCanceledException) {
                 Explain(originError,"登録できませんでした。接続先と通信状態を確認し、もう一度「登録・再接続」を押してください。");return;
@@ -182,19 +183,28 @@ internal sealed class DeviceWindow : Window
             await Cycle();
         }));
         Heading("3　送信する作業場所を選択");
-        content.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = "作業場所名は接続先に送られます。ホスト名を含む場合は保存前に変更できます。「送る」を選ぶと、依頼・報告の文章と自分のコミット件名を接続先に送ります。" + "\n\n" + RedactionGuide("## 送信前の伏せ字") });
+        content.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = "作業場所名は接続先に送られます。ホスト名を含む場合は保存前に変更できます。「" + Label("materials") + "」を選ぶと、依頼・報告の文章と自分のコミット件名を接続先に送ります。" + "\n\n" + RedactionGuide("## 送信前の伏せ字") });
         content.Children.Add(new Expander { Header = "伏せ字の対象と限界", HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             Content = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = RedactionGuide("### 自動処理の限界") } });
         content.Children.Add(search);
-        search.TextChanged += async (_, _) => await Act(() => { page = 0; displayedPlaces = ""; Refresh(); return Task.CompletedTask; });
+        search.TextChanged += async (_, _) => await Act(() =>
+        {
+            var query = search.Text ?? "";
+            if (query != appliedSearch) { appliedSearch = query; page = 0; Refresh(); }
+            return Task.CompletedTask;
+        });
         content.Children.Add(selectionNotice);
         content.Children.Add(Button("選択を保存して完了", async () =>
         {
             await StopMaterials();
             if (profile == null) return;
             foreach(var (key, edit) in edits) if(!ActivityCollector.Valid(edit.Label.Trim())) {
-                search.Text=""; page=profile.Rows("SELECT k FROM places ORDER BY EXISTS(SELECT 1 FROM previous_permission WHERE place=k) DESC,label,k").FindIndex(r=>r[0]==key)/8;
-                displayedPlaces=""; Refresh(); Explain(labelErrors[key],"作業場所名はパスや制御文字を含まない1〜200文字で入力してください。");return;
+                search.Text = appliedSearch = "";
+                Refresh(key);
+                var error = labelErrors[key];
+                Explain(error, "作業場所名はパスや制御文字を含まない1〜200文字で入力してください。");
+                Dispatcher.UIThread.Post(() => error.BringIntoView(), DispatcherPriority.Loaded);
+                return;
             }
             retry = materialsDue = default;
             var forget = new List<string>();
@@ -221,7 +231,7 @@ internal sealed class DeviceWindow : Window
         {
             profile?.Set("generation", generation.IsChecked == true ? "on" : "off"); if (generation.IsChecked != true) await StopGeneration(); await ShowProviders();
         });
-        content.Children.Add(generationStatus); content.Children.Add(cliState); content.Children.Add(new TextBlock { Text = "優先する生成ツール" }); content.Children.Add(preference);
+        content.Children.Add(generationStatus); content.Children.Add(cliState); content.Children.Add(new TextBlock { Text = Label("preferred") }); content.Children.Add(preference);
         content.Children.Add(new TextBlock { Text = "モデル（任意）" }); content.Children.Add(model);
         preference.SelectionChanged += async (_, _) => { if (ready) await Act(() => { profile?.Set("provider", Preferred); return Task.CompletedTask; }); };
         model.LostFocus += async (_, _) => await Act(() => { profile?.Set("model", model.Text?.Trim() ?? ""); return Task.CompletedTask; });
@@ -235,7 +245,7 @@ internal sealed class DeviceWindow : Window
         }));
         var login = new CheckBox { Content = "ログイン時に起動", IsChecked = startup.IsEnabledAsync(default).AsTask().GetAwaiter().GetResult() };
         login.IsCheckedChanged += async (_, _) => await Act(async () => await startup.SetEnabledAsync(login.IsChecked == true, stop.Token));
-        content.Children.Add(login); content.Children.Add(new TextBlock { Text = "バージョン " + Version });
+        content.Children.Add(login); content.Children.Add(new TextBlock { Text = Label("version") + " " + Version });
         if (updates != null) {content.Children.Add(Button("更新を確認・適用", async () => {await updates.Apply(stop.Token);Explain(updateResult,updates.Label); }));content.Children.Add(updateResult);}
         ready = true; LayoutSteps(profile?.Get("device") is not { Length: > 0 } ? 0 : profile.Get("since") == "" ? 1 : profile.Get("placesReviewed") == "" ? 2 : 3);
         Content = new ScrollViewer { Content = outer };
@@ -243,7 +253,7 @@ internal sealed class DeviceWindow : Window
         Closing += (_, e) => { if (!closing) { e.Cancel = true; Hide(); } };
         KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Escape) { e.Handled = true; Hide(); } };
         timer.Tick += async (_, _) => await Tick(); timer.Start();
-        materialTimer.Tick += (_, _) => StartMaterials(); materialTimer.Start();
+        materialTimer.Tick += async (_, _) => { if (time.GetUtcNow() >= materialsDue && time.GetUtcNow() >= materialsNotBefore) await Tick(); }; materialTimer.Start();
         generationTimer.Tick += async (_, _) => await GenerationTick();
         generationTimer.Start();
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += NetworkChanged;
@@ -281,7 +291,7 @@ internal sealed class DeviceWindow : Window
     {
         nextProbe = time.GetUtcNow().AddMinutes(2);
         providers = await probe(stop.Token);
-        cliState.Text = string.Join("\n", providers.Select(s => (s.Provider == "claude" ? "Claude Code" : "Codex") + "　" + (!s.Installed ? "入っていません" : !s.SignedIn ? "ログインしてください" : s.Limitation == "" ? "使えます" : s.Limitation)));
+        cliState.Text = string.Join("\n", providers.Select(s => (s.Provider == "claude" ? Label("claude") : Label("codex")) + "　" + (!s.Installed ? "入っていません" : !s.SignedIn ? "ログインしてください" : s.Limitation == "" ? "使えます" : s.Limitation)));
     }
     void NetworkChanged(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e)
     { if (e.IsAvailable) Dispatcher.UIThread.Post(async () => { retry = default; await Tick(); }); }
@@ -312,7 +322,7 @@ internal sealed class DeviceWindow : Window
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             SetStatus(e is ReportError re ? (re.Code == "notSignedIn" ? "Claude Code または Codex にログインしてください。" : re.Code == "limitReached" ? "生成ツールの利用上限に達しました。" : "生成ツールの起動オプションまたは出力を確認してください。") : e is FormatException or ArgumentException ? "入力内容を確認してください。" :
-                e is HttpRequestException h && h.StatusCode == System.Net.HttpStatusCode.Gone ? "登録コードが無効または期限切れです。" :
+                e is HttpRequestException h && h.StatusCode == System.Net.HttpStatusCode.Gone ? "登録コードが無効または" + Label("expired") + "です。" :
                 e is HttpRequestException or OperationCanceledException ? Problem(e,profile?.Get("credentialReason")) :
                 "処理できません。接続先・登録状態・保存先を確認してください。");
         }
@@ -321,7 +331,7 @@ internal sealed class DeviceWindow : Window
     public Task Tick() => permissionChanges == 0 ? Act(()=>Cycle(), background: true) : Task.CompletedTask;
     void SetStatus(string text)
     {
-        currentStatus = updates?.Label == "更新があります" ? text + "　更新があります" : text; topStatus.Text = currentStatus + (lastSuccess.Length > 0 ? "\n最終同期　" + lastSuccess : "");
+        currentStatus = updates?.Label == "更新があります" ? text + "　更新があります" : text; topStatus.Text = currentStatus + (lastSuccess.Length > 0 ? "\n" + Label("lastContact") + "　" + lastSuccess : "");
         topStatus.IsVisible = text != "未登録"; Changed?.Invoke();
     }
     async Task Cycle(bool manual=false)
@@ -355,27 +365,37 @@ internal sealed class DeviceWindow : Window
         if(invalid && !manual) {SetStatus(CredentialMessage(profile.Get("expired")=="1"?profile.Get("credentialReason"):"expired"));return;}
         long requests=profile.SuccessfulRequests;
         string summary = timeState;
-        if (manual || now >= retry && now >= timeNotBefore) try
+        bool canSendTime = manual || now >= retry && now >= timeNotBefore;
+        void RecordFailure(Exception error)
+        {
+            retry = RetryTime(error, now, ref failures);
+            if (error is RetryLater) timeNotBefore = retry;
+            summary = (profile.Get("reconcile") == "1" ? "受領位置の確認待ち。時間の送信を停止しています。 " : "") + Problem(error,profile.Get("credentialReason"));
+            canSendTime = false;
+        }
+        if (canSendTime && !invalid && now >= timeNotBefore)
+        {
+            try { await profile.Send(token); }
+            catch (Exception e) when (RetryableCycle(e, token)) { RecordFailure(e); }
+        }
+        if (!invalid) { StartMaterials(); await materialTask; }
+        token.ThrowIfCancellationRequested();
+        if (canSendTime && (manual || now >= heartbeat || profile.SuccessfulRequests != requests))
+        {
+            try
             {
-                if(manual) {await profile.Status(Version,token);heartbeat=now.AddMinutes(5);}
-                if(!invalid && now>=timeNotBefore) await profile.Send(token);
-                if (!manual && now >= heartbeat) { await profile.Status(Version, token); heartbeat = now.AddMinutes(5); }
-                if(profile.SuccessfulRequests!=requests) {
-                    summary = "接続済み　未送信 " + profile.Rows("SELECT COUNT(*) FROM pending")[0][0] + " 件"; failures = 0;
-                }
+                await profile.Status(Version, token);
+                heartbeat = now.AddMinutes(5);
+                summary = "接続済み　" + Label("pending") + " " + profile.Rows("SELECT COUNT(*) FROM pending")[0][0] + " 件";
+                failures = 0;
             }
-            catch (Exception e) when (RetryableCycle(e, token))
-            {
-                retry = RetryTime(e, now, ref failures);
-                if (e is RetryLater) timeNotBefore = retry;
-                summary = (profile.Get("reconcile") == "1" ? "受領位置の確認待ち。時間の送信を停止しています。 " : "") + Problem(e,profile.Get("credentialReason"));
-            }
+            catch (Exception e) when (RetryableCycle(e, token)) { RecordFailure(e); }
+        }
         if(requests!=profile.SuccessfulRequests) {
             lastSuccess=time.GetLocalNow().ToString("yyyy-MM-dd HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture);
             profile.Set("lastSync",lastSuccess);
         }
         timeState = summary;profile.Set("timeState",summary);
-        StartMaterials();
         var skipped = profile.Rows("SELECT COUNT(*) FROM material_rejected")[0][0];
         SetStatus(summary + (collector!.DeferredMessage.Length == 0 ? "" : "\n" + collector.DeferredMessage) + (materialState.Length == 0 || materialState == collector.DeferredMessage ? "" : "\n" + materialState) + (skipped == "0" ? "" : $"　送信できない素材 {skipped} 件"));
     }
@@ -423,7 +443,7 @@ internal sealed class DeviceWindow : Window
         InvalidDataException or System.Text.Json.JsonException => "サーバーの受領応答を確認してください。",
         _ => "接続できません。自動で再送します。"
     };
-    void Refresh()
+    void Refresh(string? revealKey = null)
     {
         if (profile == null) { SetStatus("未登録"); return; }
 
@@ -432,8 +452,10 @@ internal sealed class DeviceWindow : Window
         PreviewSelection();
         Explain(noPlaces,all.Any(r=>r[2]!="0")?"":"送る場所がないため、時間と報告書の素材は送信されません。");
         undecided = all.Count(r => r[5] == "0" && r[2] == "0"); LayoutSteps(stage);
-        var filtered = all.Where(r => r[1].Contains(search.Text ?? "", StringComparison.CurrentCultureIgnoreCase)).ToList();
-        const int perPage = 8; page = Math.Clamp(page, 0, Math.Max(0, (filtered.Count - 1) / perPage));
+        var filtered = all.Where(r => r[1].Contains(appliedSearch, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        const int perPage = 8;
+        if (revealKey != null) page = filtered.FindIndex(row => row[0] == revealKey) / perPage;
+        page = Math.Clamp(page, 0, Math.Max(0, (filtered.Count - 1) / perPage));
         var rows = filtered.Skip(page * perPage).Take(perPage).ToList();
         var signature = System.Text.Json.JsonSerializer.Serialize(new { rows = rows.Select(r => new[] { r[0], r[1], r[2], r[5], r[6] }), page, total = filtered.Count, undecided });
         string Details(string[] r) => r[3] + " 件　最近の記録：" + (r[4] == "0" ? "なし" : DateTimeOffset.FromUnixTimeSeconds(long.Parse(r[4])).LocalDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
@@ -451,7 +473,7 @@ internal sealed class DeviceWindow : Window
             var label = new TextBox { Text = edited ? draft.Label : row[1], MinWidth = 90 };
             var allowed = new ComboBox
             {
-                ItemsSource = new[] { "送らない", "時間だけ", "送る" },
+                ItemsSource = new[] { Label("off"), Label("time"), Label("materials") },
                 SelectedIndex = edited ? draft.Mode : row[2] == "0" && row[5] == "0" ? -1 : int.Parse(row[2]),
                 PlaceholderText = "選んでください"
             };

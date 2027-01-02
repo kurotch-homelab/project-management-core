@@ -57,7 +57,7 @@ internal static partial class Program
                             var limits=w.GetVisualDescendants().OfType<Expander>().Single(e=>e.Header?.ToString()=="伏せ字の対象と限界");
                             var toggle=limits.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First();
                             toggle.Focus(); Press(w,Avalonia.Input.PhysicalKey.Space);
-                            Check(limits.IsExpanded && limits.Content is TextBlock { Text: { } guide } && guide.Contains("Token: Done") && guide.Contains("時間だけ") && guide.Contains("Web"), "Workspace shows the shared redaction limits from the keyboard");
+                            Check(limits.IsExpanded && limits.Content is TextBlock { Text: { } guide } && guide.Contains("Token: Done") && guide.Contains(ProjectManagement.Agent.Contracts.DeviceLabels.Label("time")) && guide.Contains(ProjectManagement.Agent.Contracts.DeviceLabels.Label("removeMaterials")), "Workspace shows the shared redaction limits from the keyboard");
                             Press(w,Avalonia.Input.PhysicalKey.Space);
                             var search = all.Single(b => b.Watermark == "作業場所を検索"); search.Text = "100";
                             await Until(() => w.GetVisualDescendants().OfType<TextBox>().Any(x => x.Text == "作業場所 100"));

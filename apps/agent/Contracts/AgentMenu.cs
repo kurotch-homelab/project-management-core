@@ -45,7 +45,7 @@ public static class AgentMenu
         };
         var last = state.LastSuccessfulSync?.UtcDateTime.ToString(
             "yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "未実施";
-        return $"{phase} / 未送信 {state.PendingCount} 件 / 最終同期 {last}";
+        return $"{phase} / {DeviceLabels.Label("pending")} {state.PendingCount} 件 / {DeviceLabels.Label("lastContact")} {last}";
     }
 
     public static IReadOnlyList<MenuAction> Actions(SyncSnapshot state) =>

@@ -113,7 +113,7 @@ example('<ns:Password type="text">Example7</ns:Password>','<ns:Password type="te
 const guide=readFileSync(new URL("../../../../packages/protocol/REPORT-TEXT.md",import.meta.url),"utf8");
 const guideRows=[...guide.matchAll(/^\| \x60([^\x60]+)\x60 \| \x60([^\x60]+)\x60 \|\r?$/gm)];
 assert.ok(guideRows.length>0);
-for(const [,input,output] of guideRows) example(input,output);
+for(const [,input,output] of guideRows) example(input.replaceAll("\\|","|"),output.replaceAll("\\|","|"));
 for(const [input,output=input] of [
   ["other -pAb42","other -p"+mark], ["other -pabcd!7","other -p"+mark],
   ["other -pabc"], ["other -p2222:3456"], ["other -psrc/App2"], ["other -pC:\\demo2"],

@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../../packages/protocol/device-labels.json" LogicalName="DeviceLabels" />
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 </Project>
