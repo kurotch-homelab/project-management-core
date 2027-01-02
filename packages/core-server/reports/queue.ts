@@ -75,15 +75,20 @@ const samePlace = (a: string, b: string) => key.map(column => `${a}.${column}=${
  * time. Whether the job is free is read from its own row, which is locked then, so two servers never take the same one.
  * `ready` also asks for its turn, for an extension that can do it, and for a connection that is not known to be away.
  */
-export async function takeNext(db: Db, versions: Versions, condition: string, values: readonly unknown[], { ready = true, free = true } = {}): Promise<Ticket | undefined> {
-  const { rows } = await db.query<Ticket>(`WITH at AS MATERIALIZED (SELECT ${clock} AS now), turn AS MATERIALIZED (
+export async function takeNext(pool: Pool, versions: Versions, condition: string, values: readonly unknown[], { ready = true, free = true } = {}): Promise<Ticket | undefined> {
+  const ticket = randomUUID();
+  const { rows } = await pool.query<Ticket>(`WITH at AS MATERIALIZED (SELECT ${clock} AS now), turn AS MATERIALIZED (
       SELECT ${key.map(column => "j." + column).join(",")},${mark} AS mark FROM public.report_jobs j, at
       WHERE j.state IN ('planned','pending') AND $2::jsonb IS NOT NULL ${free ? `AND NOT (${live("at.now")})` : ""} AND (${condition})
       ${ready ? `AND j.next_attempt_at <= at.now AND $2::jsonb ? j.extension_id AND NOT ${haltedNow}
         AND NOT EXISTS (SELECT 1 FROM public.report_outages o WHERE o.scope=j.scope AND (o.next_attempt_at > at.now OR o.worker_until > at.now))` : ""}
       ORDER BY j.next_attempt_at,j.created_at,length(j.period) DESC,j.period,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
     UPDATE public.report_jobs j SET worker=$1,worker_until=at.now+${serverLease} FROM turn, at WHERE ${samePlace("j", "turn")}
-    RETURNING ${columns.map(column => "j." + column).join(",")},turn.mark`, [randomUUID(), markValue(versions), ...values]);
+    RETURNING ${columns.map(column => "j." + column).join(",")},turn.mark`, [ticket, markValue(versions), ...values]).catch(error => {
+    // If only the answer was lost, the job has been taken all the same, and nobody but this server knows the ticket.
+    void giveBack(() => pool.query("UPDATE public.report_jobs j SET worker=NULL,worker_until=NULL WHERE j.worker=$1", [ticket])).catch(() => {});
+    throw error;
+  });
   return rows[0];
 }
 
@@ -203,11 +208,9 @@ export async function expire(pool: Pool, versions: Versions) {
   for (;;) {
     const ticket = await takeNext(pool, versions, `j.state='pending' AND j.stage<>'write' AND (j.method='ai' OR j.attempts>0) AND j.waiting_since <= at.now-${longestWait}`, [], { ready: false });
     if (!ticket) return;
-    await transaction(pool, db => end(db, ticket, { to: "failed", reason: "expired" })).catch(unlessLost);
+    await working(pool, ticket, () => transaction(pool, db => end(db, ticket, { to: "failed", reason: "expired" })));
   }
 }
-
-export const unlessLost = (error: unknown) => { if (!(error instanceof Lost)) throw error; };
 
 /** The session that asks for bullets works on them at once. Their turn in the queue is for the case that it does not. */
 const ownTurn = "interval '2 minutes'";
@@ -243,7 +246,7 @@ export function lane(next: () => Promise<boolean>) {
  * Gives a job back. If the database is away just then, this goes on in the background, so that the job does not stay with
  * this server after the database has come back. After two minutes the ticket has ended by itself.
  */
-async function giveBack(write: () => Promise<unknown>, firstMs: number) {
+async function giveBack(write: () => Promise<unknown>, firstMs = 1000) {
   try { await write(); } catch (error) {
     if (error instanceof Lost) return;
     void (async () => {
@@ -253,6 +256,15 @@ async function giveBack(write: () => Promise<unknown>, firstMs: number) {
         try { await write(); return; } catch (error) { if (error instanceof Lost) return; }
       }
     })();
+    throw error;
+  }
+}
+
+/** Work that says itself what becomes of the job. If it stops early, the job keeps its turn and is free again at once. */
+export async function working<T>(pool: Pool, ticket: Ticket, work: () => Promise<T>): Promise<T | undefined> {
+  try { return await work(); } catch (error) {
+    if (error instanceof Lost) return undefined;
+    await giveBack(() => settle(pool, ticket, { to: "return" })).catch(() => {});
     throw error;
   }
 }
@@ -310,7 +322,10 @@ export async function connect<S>(pool: Pool, scope: string, resolve: () => Promi
   const { rows: [known] } = await pool.query<{ reason: string; mine: boolean }>(`WITH at AS MATERIALIZED (SELECT ${clock} AS now), probe AS (
       UPDATE public.report_outages o SET worker=$2,worker_until=at.now+${serverLease} FROM at
       WHERE o.scope=$1 AND o.next_attempt_at <= at.now AND (o.worker IS NULL OR o.worker_until <= at.now) RETURNING o.scope)
-    SELECT reason,EXISTS (SELECT 1 FROM probe) AS mine FROM public.report_outages WHERE scope=$1`, [scope, pass]);
+    SELECT reason,EXISTS (SELECT 1 FROM probe) AS mine FROM public.report_outages WHERE scope=$1`, [scope, pass]).catch(error => {
+    void giveBack(() => pool.query("UPDATE public.report_outages SET worker=NULL,worker_until=NULL WHERE worker=$1", [pass])).catch(() => {});
+    throw error;
+  });
   if (known && !known.mine) throw new Away(known.reason);
   let session: S;
   try {
@@ -318,13 +333,13 @@ export async function connect<S>(pool: Pool, scope: string, resolve: () => Promi
     if (scopeOf(session) !== scope) throw new Later("connectionChanged");
   } catch (error) {
     const reason = error instanceof Later && error.reason ? error.reason : refused(error) ? "connectionChanged" : "sourceUnavailable";
-    if (known) await pool.query(`UPDATE public.report_outages SET reason=$3,worker=NULL,worker_until=NULL,attempts=attempts+1,
-      next_attempt_at=${clock}+least(interval '1 hour',$4*power(2,least(attempts,16))*interval '1 millisecond') WHERE scope=$1 AND worker=$2`, [scope, pass, reason, Math.round(firstMs)]);
+    if (known) await giveBack(() => pool.query(`UPDATE public.report_outages SET reason=$3,worker=NULL,worker_until=NULL,attempts=attempts+1,
+      next_attempt_at=${clock}+least(interval '1 hour',$4*power(2,least(attempts,16))*interval '1 millisecond') WHERE scope=$1 AND worker=$2`, [scope, pass, reason, Math.round(firstMs)]));
     else await pool.query(`INSERT INTO public.report_outages (scope,reason,attempts,next_attempt_at) VALUES ($1,$2,1,${clock}+$3*interval '1 millisecond')
       ON CONFLICT DO NOTHING`, [scope, reason, Math.round(firstMs)]);
     throw new Away(reason);
   }
-  if (known) await pool.query("DELETE FROM public.report_outages WHERE scope=$1 AND worker=$2", [scope, pass]);
+  if (known) await giveBack(() => pool.query("DELETE FROM public.report_outages WHERE scope=$1 AND worker=$2", [scope, pass]));
   return session;
 }
 

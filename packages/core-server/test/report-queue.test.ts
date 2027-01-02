@@ -12,8 +12,8 @@ test("only the queue writes jobs, and each of its changes asks for the ticket", 
   for (const { name, text } of files) if (name !== "queue.ts") assert.ok(!writes.test(text), `${name} changes jobs through queue.ts`);
   const { text } = files.find(file => file.name === "queue.ts")!;
   const updates = text.split(/(?=UPDATE public\.report_jobs)/).slice(1).map(part => part.slice(0, part.indexOf("`")));
-  assert.equal(updates.length, 5);
-  for (const update of updates) assert.match(update, /\$\{held\}|samePlace\("j", "(?:turn|chosen)"\)|j\.worker=r\.id/, update);
+  assert.equal(updates.length, 6);
+  for (const update of updates) assert.match(update, /\$\{held\}|samePlace\("j", "(?:turn|chosen)"\)|j\.worker=(?:r\.id|\$1)\b/, update);
 });
 
 test("reports ask one clock", async () => {

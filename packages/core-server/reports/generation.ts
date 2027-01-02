@@ -8,7 +8,7 @@ import { deviceOwner } from "./material-store.ts";
 import { reportMonths } from "./materials.ts";
 import { planNext, reportVersions, timeNow, type KeptSources } from "./plan.ts";
 import { completeJob, jobKey, lockPeriod, lockSetting, targetParams, type ReportProvider, type ReportTarget } from "./postgres.ts";
-import { Away, connect, end, expire, ExtensionFailure, hold, lane, Later, Lost, mostRewrites, refused, release, renewRun, retryMs, rewrite, rewrites, settle, takeNext, targetOf, unlessLost,
+import { Away, connect, end, expire, ExtensionFailure, hold, lane, Later, Lost, mostRewrites, refused, release, renewRun, retryMs, rewrite, rewrites, settle, takeNext, targetOf, working,
   type Cause, type Ticket, type Versions } from "./queue.ts";
 import { unknownProject, type ReportProviderEntry, type ReportSession } from "./routes.ts";
 import { finishReport, readReport, splitSections, type FinishContext, type ReportVersion } from "./sections.ts";
@@ -104,19 +104,21 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
       const ticket = await takeNext(pool, versions, `j.stage='write' AND ${condition}`, [], { ready: false, free: false });
       if (!ticket) break;
       const job = jobOf(ticket);
-      const { rows: [run] } = await pool.query<{ id: string; step: string; basis: Basis; withdrawn: boolean }>(`SELECT r.id,r.step,r.basis,d.revoked_at IS NOT NULL AS withdrawn
-        FROM public.report_runs r LEFT JOIN public.sync_devices d USING (device_id) WHERE r.scope=$1 AND r.client_id=$2 AND r.extension_id=$3 AND r.job_id=$4 AND r.state='running'`,
-      [job.scope, job.clientId, job.extensionId, job.id]);
-      const now = run && !run.withdrawn ? await present(job) : null;
-      await transaction(pool, async db => {
-        if (run) await lockOwner(db, run.basis.owner);
-        if (!await hold(db, ticket)) throw new Lost();
-        // Neither a withdrawn device nor an outdated attempt is a failure of the job.
-        if (!run || run.withdrawn || await outdated(db, job, run.basis, now)) { await rewrite(db, ticket); return true; }
-        await db.query("UPDATE public.report_runs SET state='lapsed',error='interrupted',context=NULL WHERE id=$1", [run.id]);
-        await afterFailure(db, job, run.step, "interrupted", "lapsed");
-        return true;
-      }).catch(unlessLost);
+      await working(pool, ticket, async () => {
+        const { rows: [run] } = await pool.query<{ id: string; step: string; basis: Basis; withdrawn: boolean }>(`SELECT r.id,r.step,r.basis,d.revoked_at IS NOT NULL AS withdrawn
+          FROM public.report_runs r LEFT JOIN public.sync_devices d USING (device_id) WHERE r.scope=$1 AND r.client_id=$2 AND r.extension_id=$3 AND r.job_id=$4 AND r.state='running'`,
+        [job.scope, job.clientId, job.extensionId, job.id]);
+        const now = run && !run.withdrawn ? await present(job) : null;
+        await transaction(pool, async db => {
+          if (run) await lockOwner(db, run.basis.owner);
+          if (!await hold(db, ticket)) throw new Lost();
+          // Neither a withdrawn device nor an outdated attempt is a failure of the job.
+          if (!run || run.withdrawn || await outdated(db, job, run.basis, now)) { await rewrite(db, ticket); return true; }
+          await db.query("UPDATE public.report_runs SET state='lapsed',error='interrupted',context=NULL WHERE id=$1", [run.id]);
+          await afterFailure(db, job, run.step, "interrupted", "lapsed");
+          return true;
+        });
+      });
     }
   }
 
@@ -131,11 +133,15 @@ export function reportGeneration(pool: Pool, providers: ReadonlyMap<string, Repo
           AND d.origin='auto' AND length(d.period)=10 AND left(d.period,7)=j.period))`, [scope, device.deviceId, offered]);
     if (!ticket) return null;
     const job = jobOf(ticket);
-    const { rows: tried } = await pool.query<{ provider: ReportProvider }>(`SELECT DISTINCT provider FROM public.report_runs
-      WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND job_id=$4 AND state='refused' AND device_id=$5`, [job.scope, job.clientId, job.extensionId, job.id, device.deviceId]);
-    const { rows: [preference] } = await pool.query<{ provider: ReportProvider }>("SELECT provider FROM public.report_preferences WHERE scope=$1", [scope]);
-    const able = offered.filter(name => !tried.some(row => row.provider === name));
-    return { job, provider: able.find(name => name === (preference?.provider ?? "claude")) ?? able[0] };
+    return working(pool, ticket, async () => {
+      const { rows: tried } = await pool.query<{ provider: ReportProvider }>(`SELECT DISTINCT provider FROM public.report_runs
+        WHERE scope=$1 AND client_id=$2 AND extension_id=$3 AND job_id=$4 AND state='refused' AND device_id=$5`, [job.scope, job.clientId, job.extensionId, job.id, device.deviceId]);
+      const { rows: [preference] } = await pool.query<{ provider: ReportProvider }>("SELECT provider FROM public.report_preferences WHERE scope=$1", [scope]);
+      const able = offered.filter(name => !tried.some(row => row.provider === name));
+      // The last of them has just refused it in another request of this device.
+      if (!able.length) { await settle(pool, ticket, { to: "return" }); return undefined; }
+      return { job, provider: able.find(name => name === (preference?.provider ?? "claude")) ?? able[0] };
+    });
   }
 
   /**

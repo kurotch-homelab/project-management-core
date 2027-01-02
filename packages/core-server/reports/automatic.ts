@@ -4,7 +4,7 @@ import { transaction } from "../database/index.ts";
 import { reportMonths, type ReportConfiguration } from "./materials.ts";
 import { routedMaterials, routedReports } from "./plan.ts";
 import { lockPeriod, lockSetting, targetParams } from "./postgres.ts";
-import { connect, hold, Lost, plan, release, retryMs, settle, takeNext, targetOf, unlessLost, type Cause, type Ticket, type Versions } from "./queue.ts";
+import { connect, hold, Lost, plan, release, retryMs, settle, takeNext, targetOf, working, type Cause, type Ticket, type Versions } from "./queue.ts";
 import type { ReportSession } from "./routes.ts";
 import { lockOwner, readRouting } from "./standing.ts";
 
@@ -44,7 +44,7 @@ export async function startDueReports(pool: Pool, providers: ReadonlyMap<string,
   for (;;) {
     const past = await takeNext(pool, versions, "j.state='planned' AND NOT EXISTS (SELECT 1 FROM public.report_periods(at.now,$3) due WHERE due.period=j.period)", [timeZone], { ready: false });
     if (!past) break;
-    await settle(pool, past, { to: "skipped", reason: null }).catch(unlessLost);
+    await working(pool, past, () => settle(pool, past, { to: "skipped", reason: null }));
   }
   // Most of the time nothing is ready. The condition finds that out without asking the time record service.
   const sessions = new Map<string, ReportSession>();

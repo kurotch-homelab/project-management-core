@@ -136,6 +136,50 @@ test("what the server does by itself goes on after a break, and is done once", {
   assert.ok(lines.length >= 15 && lines.every(text => line.test(text)), lines.find(text => !line.test(text)));
 });
 
+test("a job whose taking is not answered is free again at once", { timeout: 60_000 }, async t => {
+  const now = new Date(at(month + "-16", "06:00"));
+  const { f, relay, free } = await server(t, { now, timing: { tickMs: 20, retryMs: 20 } });
+  const pc = await f.device("机のPC");
+  await f.assign("app-a", projectA);
+  await pc.claim();
+  // The database has given the ticket, and nobody heard of it. Its two minutes do not pass in this test.
+  const lost = (...parts) => relay.breakAt("after", sql => ["FOR UPDATE OF j SKIP LOCKED", ...parts].every(part => sql.includes(part)));
+  const state = async id => (await f.pool.query("SELECT state FROM report_jobs WHERE id=$1", [id])).rows[0].state;
+  await t.test("bullets", async () => {
+    const [id] = await Promise.all([f.draft(clientA, month + "-05", "bullets"), lost("j.method='bullets'", "j.id)=")]);
+    await f.pool.query("UPDATE report_jobs SET next_attempt_at=report_clock() WHERE id=$1", [id]);
+    await f.until(() => state(id), value => value === "completed");
+  });
+  await pc.materials(material("r0", "以前の作業", { at: at(month + "-05", "10:00") }));
+  await t.test("a job for a device, its end and its text", async () => {
+    const id = await f.draft(clientA, month + "-05");
+    const [refused] = await Promise.all([pc.send("/v1/device-generation/claim", { ...pc.base, providers: ["claude"] }), lost("j.stage='prepare'")]);
+    assert.equal(refused.status, 503);
+    const silent = await f.until(() => pc.claim(), Boolean);
+    const lapsed = lost("j.stage='write' AND NOT");
+    await f.pool.query("UPDATE report_jobs SET worker_until=report_clock() WHERE id=$1", [id]);
+    await lapsed;
+    const run = await f.until(() => pc.claim(), Boolean);
+    assert.equal(await pc.heartbeat(silent), 409);
+    const saved = lost("j.stage='save'");
+    f.upstream.fail = true;
+    assert.equal(await pc.result(run, { text: report("本文") }), 204);
+    f.upstream.fail = false;
+    await saved;
+    await f.until(() => state(id), value => value === "completed");
+  });
+  await t.test("a period", async () => {
+    await f.pool.query("UPDATE client_extensions SET enabled_at='2020-01-01'");
+    await f.pool.query("UPDATE report_generators SET first_at='2020-01-01'");
+    await pc.materials(material("auto", "作業", { at: at(month + "-15", "10:00") }));
+    const taken = lost("j.state='planned'", "report_materials");
+    await f.pool.query("UPDATE report_materials SET received_at=report_clock()-interval '11 minutes'");
+    await taken;
+    await f.until(async () => (await f.pool.query("SELECT 1 FROM report_jobs WHERE started_at IS NOT NULL")).rowCount, count => count === 1);
+  });
+  await free();
+});
+
 test("a reservation of time is made once, whatever becomes of the answer", { timeout: 60_000 }, async t => {
   const { pool: direct, url } = await disposableDatabase(t, ["projects/001_project_history.sql", "registration/001_candidate_registrations.sql", "registration/002_confirmation_evidence.sql"]);
   const relay = await databaseRelay(t, url);
