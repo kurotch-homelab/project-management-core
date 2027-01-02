@@ -146,7 +146,7 @@ internal sealed class DeviceWindow : Window
             await Cycle();
         }));
         Heading("3　送信する作業場所を選択");
-        content.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = "「時間と報告書の素材」を選ぶと、依頼・報告の文章と自分のコミット件名を接続先に送ります。保存済みの素材は Web の作業場所から削除できます。" });
+        content.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = "作業場所名は接続先に送られます。ホスト名を含む場合は保存前に変更できます。「時間と報告書の素材」を選ぶと、依頼・報告の文章と自分のコミット件名を接続先に送ります。保存済みの素材は Web の作業場所から削除できます。" });
         content.Children.Add(search);
         search.TextChanged += async (_, _) => await Act(() => { page = 0; displayedPlaces = ""; Refresh(); return Task.CompletedTask; });
         content.Children.Add(Button("選択を保存して完了", async () =>
@@ -170,7 +170,7 @@ internal sealed class DeviceWindow : Window
             displayedPlaces = ""; Refresh(); LayoutSteps(3); await ShowProviders();
         })); content.Children.Add(places);
         Heading("4　文章生成・同期");
-        content.Children.Add(Button("今すぐ同期", async () => { profile?.ResumeRecovery(); retry = materialsDue = default; await Cycle(); }));
+        content.Children.Add(Button("今すぐ同期", async () => { profile?.ResumeRecovery(); profile?.Set("materialUpdate", ""); retry = materialsDue = default; await Cycle(); }));
         content.Children.Add(Button("Web を開く", OpenWeb));
         content.Children.Add(generation);
         generation.IsCheckedChanged += async (_, _) => await Act(async () =>
@@ -324,7 +324,7 @@ internal sealed class DeviceWindow : Window
         timeState = summary;
         StartMaterials();
         var skipped = profile.Rows("SELECT COUNT(*) FROM material_rejected")[0][0];
-        SetStatus(summary + (collector!.DeferredMessage.Length == 0 ? "" : "\n" + collector.DeferredMessage) + (materialState.Length == 0 ? "" : "\n" + materialState) + (skipped == "0" ? "" : $"　送信できない素材 {skipped} 件"));
+        SetStatus(summary + (collector!.DeferredMessage.Length == 0 ? "" : "\n" + collector.DeferredMessage) + (materialState.Length == 0 || materialState == collector.DeferredMessage ? "" : "\n" + materialState) + (skipped == "0" ? "" : $"　送信できない素材 {skipped} 件"));
     }
     async Task StopMaterials()
     {

@@ -63,6 +63,13 @@ internal static partial class Program
                 Console.WriteLine($"{provider.Provider}: installed={provider.Installed}, signedIn={provider.SignedIn}, check={provider.Limitation}");
             return;
         }
+        if (args is ["--redact-fixtures"])
+        {
+            Console.InputEncoding = Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            var inputs = System.Text.Json.JsonSerializer.Deserialize<string[]>(Console.In.ReadToEnd())!;
+            Console.Write(System.Text.Json.JsonSerializer.Serialize(inputs.Select(input => ProjectManagement.Agent.Sync.ReportMaterials.Clean(input, "作業場所"))));
+            return;
+        }
         if (args is ["--count-codex-materials"]) { CountCodexMaterials(); return; }
         if (args is ["--read-only-trial"]) { ReadOnlyTrial(); return; }
         if (args is ["--published-v2", var exe]) { await PublishedCheck(exe); return; }

@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.node.json",
   "compilerOptions": {
+    "resolveJsonModule": true,
     "rootDir": ".",
     "outDir": "dist",
     "tsBuildInfoFile": "dist/core-server.tsbuildinfo",
@@ -17,6 +18,7 @@
     "extensions/*.ts",
     "registration/*.ts",
     "reports/*.ts",
+    "reports/redaction-rules.json",
     "summary/*.ts",
     "sync/*.ts"
   ],

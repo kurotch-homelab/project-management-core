@@ -186,5 +186,121 @@
   {
     "input": "DB_PASS=\"example value\"",
     "expected": "DB_PASS=[伏せ字]"
+  },
+  {
+    "input": "DELETE /Users/example/work/a.log",
+    "expected": "DELETE 作業場所"
+  },
+  {
+    "input": "Delete /home/example/tmp/x",
+    "expected": "Delete 作業場所"
+  },
+  {
+    "input": "put /home/example/.ssh/id",
+    "expected": "put 作業場所"
+  },
+  {
+    "input": "PATCH /etc/example/app.conf",
+    "expected": "PATCH 作業場所"
+  },
+  {
+    "input": "OPTIONS /Users/example",
+    "expected": "OPTIONS 作業場所"
+  },
+  {
+    "input": "GET C:\\Users\\example\\file.txt",
+    "expected": "GET 作業場所"
+  },
+  {
+    "input": "http://example.test,/home/example/y",
+    "expected": "http://example.test,作業場所"
+  },
+  {
+    "input": "get /nested/route/file",
+    "expected": "get 作業場所"
+  },
+  {
+    "input": "TRACE /nested/route/file",
+    "expected": "TRACE 作業場所"
+  },
+  {
+    "input": "/docs/setup.html",
+    "expected": "作業場所"
+  },
+  {
+    "input": "vscode://file/Users/example/a",
+    "expected": "作業場所"
+  },
+  {
+    "input": "SMTP_PASS=example-1",
+    "expected": "SMTP_PASS=[伏せ字]"
+  },
+  {
+    "input": "MYSQL_PASS=example-1",
+    "expected": "MYSQL_PASS=[伏せ字]"
+  },
+  {
+    "input": "password=example-1",
+    "expected": "password=[伏せ字]"
+  },
+  {
+    "input": "spring.datasource.example.example.example.example.example.example.example.example.example.example.example.example.password=example-1",
+    "expected": "spring.datasource.example.example.example.example.example.example.example.example.example.example.example.example.password=[伏せ字]"
+  },
+  {
+    "input": "max_tokens_secret=example-1",
+    "expected": "max_tokens_secret=[伏せ字]"
+  },
+  {
+    "input": "{\\\"password\\\": \\\"example value\\\"}",
+    "expected": "{\\\"password\\\": [伏せ字]}"
+  },
+  {
+    "input": "mysql -u example -psample1",
+    "expected": "mysql -u example -p[伏せ字]"
+  },
+  {
+    "input": "curl -s -u sample1",
+    "expected": "curl -s -u [伏せ字]"
+  },
+  {
+    "input": "curl --user sample1",
+    "expected": "curl --user [伏せ字]"
+  },
+  {
+    "input": "sshpass -p sample1",
+    "expected": "sshpass -p [伏せ字]"
+  },
+  {
+    "input": "GET /deep/example/route",
+    "expected": "GET /deep/example/route"
+  },
+  {
+    "input": "/v2/deep/example/route",
+    "expected": "/v2/deep/example/route"
+  },
+  {
+    "input": "作成/更新/削除/一覧 の画面",
+    "expected": "作成/更新/削除/一覧 の画面"
+  },
+  {
+    "input": "入力/出力/確認/承認の順に進む",
+    "expected": "入力/出力/確認/承認の順に進む"
+  },
+  {
+    "input": "password is required",
+    "expected": "password is required"
+  },
+  {
+    "input": "tokens: 12000",
+    "expected": "tokens: 12000"
+  },
+  {
+    "input": "max_output_tokens: 4096",
+    "expected": "max_output_tokens: 4096"
+  },
+  {
+    "input": "tokenizer = example",
+    "expected": "tokenizer = example"
   }
 ]

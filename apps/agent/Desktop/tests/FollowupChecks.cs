@@ -112,7 +112,7 @@ internal static partial class Program
         {
             var wrapper = $"<{tag}>\nautomatic\n</{tag}>";
             Check(Extract(wrapper+wrapper)==null && Extract(wrapper+"\n修正\n"+wrapper)=="修正", "Strip known envelopes and retain surrounding requests");
-            Check(Extract("例 "+wrapper)=="例 "+wrapper, "Inline markup remains part of the request");
+            Check(Extract("例 "+wrapper)==(tag=="system-reminder" ? "例" : "例 "+wrapper), "Inline markup remains part of the request");
         }
         Check(Extract("<system-reminder>\n<system-reminder>internal</system-reminder>\ninternal</system-reminder>\n例")=="例","Nested automatic envelopes remain private");
         foreach(var prose in new[]{"<section>例</section>","例 This session is being continued の意味は？"})
@@ -123,6 +123,14 @@ internal static partial class Program
             var text = ReportMaterials.Clean(Extract(sample)!,"場所");
             Check(text.Length is >0 and <=4000,"Bound long inputs before filtering");
         }
+        foreach (var human in new[]{"例\n# AGENTS.md の見出しを変える", "<command-palette> の色を直す"})
+            Check(Extract(human)==human, "Human headings and custom elements survive extraction");
+        Check(Extract("<ide_opened_file>example</ide_opened_file>")==null,"IDE notification excluded");
+        var longReport = new string('先',3000) + new string('中',13000) + string.Concat(Enumerable.Repeat("🌱",900));
+        Check(ReportMaterials.Clean(Extract(longReport)!,"場所")==new string('先',3000)+"\n［省略］\n"+string.Concat(Enumerable.Repeat("🌱",900)), "Retain both ends in Unicode code points");
+        var key = "-----BEGIN PRIVATE KEY-----\n"+new string('x',6000)+"\n-----END PRIVATE KEY-----\n";
+        var credentials = key + new string('a',2020)+" https://example:"+new string('z',3000)+"@example.test/end";
+        Check(!ReportMaterials.Clean(Extract(credentials)!,"場所").Contains('z'),"Mask entire credentials before shortening");
         var boundary = new string('x',3970)+" password=example-value"+new string('z',8000);
         Check(!ReportMaterials.Clean(boundary,"場所").Contains("example"),"Redact across truncation boundary");
         var folder = Directory.CreateTempSubdirectory("example-origins-");
