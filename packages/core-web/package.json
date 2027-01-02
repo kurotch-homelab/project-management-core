@@ -1,6 +1,6 @@
 {
   "name": "@project-management/core-web",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -21,8 +21,8 @@
   },
   "dependencies": {
     "@cloudscape-design/components": "3.0.1442",
-    "@project-management/core-server": "0.8.0",
-    "@project-management/domain": "0.8.0",
+    "@project-management/core-server": "0.9.0",
+    "@project-management/domain": "0.9.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
