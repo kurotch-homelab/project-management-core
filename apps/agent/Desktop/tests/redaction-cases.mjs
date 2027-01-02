@@ -4,7 +4,7 @@ import { referenceExample, referenceArgument } from "./redaction-reference.mjs";
 
 export const handChecked = JSON.parse(readFileSync(new URL("./redaction-decisions.json",import.meta.url),"utf8"));
 export function checkedCase([input, expected]) {
-  const name=input.match(/password|authorization|api-key|secrets?|tokens?/i);
+  const name=input.match(/Secret Access Key|API キー|パスワード|トークン|tokenCount|token_expires_in|password|authorization|api-key|secrets?|tokens?/i);
   const end=name.index+name[0].length;
   const result=referenceExample(input,end);
   assert.equal(result.expected,expected,input);
@@ -68,4 +68,31 @@ export function* quoteCases() {
         }
       }
   }
+}
+
+export function* reviewCases() {
+  function row(family,name,before,after) {
+    const input=before+name+after;
+    return {family,input,...referenceExample(input,before.length+name.length)};
+  }
+  for(const name of ["password","token","api-key"])
+    for(const body of [" ","<b>","<value>","**","<![CDATA["," <b>**"])
+      for(const v of ["Demo42","true","1234","str=X7"])
+        yield row("tag body",name,"<",' data-id="1">'+body+v+(body.includes("CDATA")?"]]":body.includes("*")?"**":"")+"</"+name+">");
+  for(const name of ["password","--api-key","_tokens_"])
+    for(const open of ["","(","\x22","「"])
+      for(const type of ["str","*str*","Basic","*Bearer*"])
+        for(const gap of [" = ",": "," ","; ","、"])
+          for(const tail of [""," 次の項目"])
+            yield row("type or scheme",name,"",": "+open+type+gap+"X7"+tail);
+  for(const name of ["パスワード","password"])
+    for(const note of ["（管理者）"," (admin 用)","（変更2）"," (default: X7、変更可)","（仮設定"," (memo)"])
+      for(const gap of [" ",": "," は "])
+        yield row("annotation",name,"",note+gap+"X7");
+  for(const stem of ["api","access","secret","private","account","signing","encryption","client","master","auth","API","アクセス","秘密","認証","シークレット","Secret Access"])
+    for(const space of [""," ","-","_"]) for(const key of ["key","KEY","キー","鍵"])
+      for(const after of [": X7"," = true"," は A7"])
+        yield row("key name",stem+space+key,"",after);
+  for(const name of ["トークン","tokenCount","token_expires_in","_tokens_","accessToken","XMLTokenCount","password_TOKENIZER","password"])
+    for(const v of ["12","1200","120,000","X1200"]) yield row("token count",name,"",": "+v);
 }

@@ -48,7 +48,7 @@ for(let i=0;i<6000;i++) {
   example("Summary: update "+stem+"Widget"+random(10)+" in /"+stem+"/reports/v2.");
   example("release-v"+random(60)+"."+random(60)+"."+random(60)+" on 2026-01-02");
   const count=String(random(99999));
-  example(name+"="+count+"に変更",name+"="+(count.length>3?mark:count)+"に変更");
+  example(name+"="+count+"に変更",name+"="+(count.length>3 && suffix!=="Token"?mark:count)+"に変更");
   example("記録 "+mixed+" の確認","記録 "+mark+" の確認");
   example("記録 "+mixed+"!/"+word(digits,8)+" の確認","記録 "+mark+" の確認");
 }

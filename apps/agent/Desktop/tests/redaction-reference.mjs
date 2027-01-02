@@ -74,10 +74,16 @@ function decision(line, nameEnd, element=false) {
   const tagName=/<(?:[\w.-]+:)?[\w.-]+$/u.test(line.slice(0,nameEnd));
   const tagEnd=tagName ? line.indexOf(">",nameEnd) : -1;
   if(tagEnd>=0){at=tagEnd+1;gap="=";}
-  const isLiteral=text=>/^(?:true|false|null|none)$/i.test(text) || literal.test(text) && (text.replace(/\D/g,"").length<=3 || /(?:^|[^\w])tokens?$/i.test(line.slice(0,nameEnd)));
-  if(element) {at=nameEnd+1;gap="=";close=enclosure(line,at);if(close) at++;}
-  while (!element && at < line.length) {
+  const note=line.slice(at).match(/^ *(?:\(([^)]*)\)|（([^）]*)）)/u);
+  const annotation=!tagName && note && japanese.test(note[1]??note[2]) && !/[0-9=:：]/u.test(note[0]);
+  if(annotation) {at+=note[0].length;gap="";}
+  const name=line.slice(0,nameEnd).match(/[\w-]+$|トークン$/u)?.[0]??"";
+  const countName=name==="トークン" || (name.replace(/([A-Z])([A-Z][a-z])/g,"$1 $2").match(/[A-Z][a-z]+|[a-z]+|[A-Z]+/g)??[]).some(w=>/^tokens?$/i.test(w));
+  const isLiteral=text=>/^(?:true|false|null|none)$/i.test(text) || literal.test(text) && (text.replace(/\D/g,"").length<=3 || countName);
+  if(element) {at=nameEnd+1;gap="=";}
+  while (at < line.length) {
     const rest = line.slice(at);
+    if(rest.startsWith("<![CDATA[")) {gap+="<![CDATA[";at+=9;continue;}
     if(/[=:：]/.test(gap) && /^[\[{]/.test(rest)) return sequence(line,at,line.slice(0,nameEnd));
     if (cut.test(rest) || (pairs.has(line[at]) && pairs.get(line[at]) === line[at+1])) return { rule:"boundary" };
     const tag = rest.match(/^<\/?[a-z][^<>\n]*>/iu);
@@ -93,21 +99,24 @@ function decision(line, nameEnd, element=false) {
   }
   const flag=/--[a-z][\w-]*$/i.test(line.slice(0,nameEnd));
   if(flag && /^\s+-/u.test(line.slice(nameEnd))) return {rule:"no-value"};
-  if (!flag && !gap.trim()) return {rule:"space-only"};
+  if ((!flag || annotation) && !gap.trim()) return {rule:"space-only"};
   const assigned = flag || /[=:：]/u.test(gap);
   const candidate = value(line, at, close);
   if (!candidate) return {rule:"no-value"};
-  const tail=candidate.end+(close && line[candidate.end]===close?1:0);
+  const paired=Boolean(close && line[candidate.end]===close);
+  const tail=candidate.end+(paired?1:0);
   const scheme=/^(?:Basic|Bearer)$/i.test(candidate.text) || /(?:^|[^\w])authorization$/i.test(line.slice(0,nameEnd)) && alpha.test(candidate.text);
   if(scheme) {
-    if(line[tail]!==" ") return {rule:"scheme"};
-    const rhs=tail+line.slice(tail).match(/^ +/)[0].length;
+    const afterScheme=afterNameClosings(line,candidate.end);
+    if(line[afterScheme]!==" ") return {rule:"scheme"};
+    const rhs=afterScheme+line.slice(afterScheme).match(/^ +/)[0].length;
+    if(!/[a-z0-9]/i.test(line[rhs]??"") && !pairs.has(line[rhs])) return {rule:"scheme"};
     const delim=enclosure(line,rhs), cred=value(line,rhs+(delim?1:0),delim);
     return {rule:"scheme",span:cred && !isLiteral(cred.text)?cred:undefined};
   }
-  if (!close || alpha.test(candidate.text)) {
+  if (!paired || alpha.test(candidate.text)) {
     const word=line.slice(at).match(/^[a-z]+/i);
-    const typeEnd=close?tail:at+(word?.[0].length??0);
+    const typeEnd=paired?tail:at+(word?.[0].length??0);
     const rest=afterNameClosings(line,typeEnd);
     const operatorAt=rest+line.slice(rest).match(/^\s*/)[0].length;
     const op=typeEnd>at && line.slice(operatorAt).match(assign);
