@@ -99,7 +99,8 @@ internal static partial class Program
         await ProtocolExamples();
         OutputChecks();
         await WorkspaceChecks();
-        await MaterialChecks(); await ReviewInputs(); await ReviewReceipts(); await LeaseRecovery(); ReviewPolicies();
+        await MaterialChecks(); await ReviewInputs(); await ReviewReceipts(); MaterialTextAndNames(); await MaterialVersions();
+        for (int seed = 0; seed < 96; seed++) await FirstSetupReceipts(seed); await LeaseRecovery(); ReviewPolicies();
         var runtime = Environment.ProcessPath!;
         string[] fixtureArgs = Path.GetFileNameWithoutExtension(runtime) == "dotnet" ?
             [typeof(Program).Assembly.Location, "--writer-fixture"] : ["--writer-fixture"];

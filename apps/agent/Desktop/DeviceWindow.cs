@@ -324,7 +324,7 @@ internal sealed class DeviceWindow : Window
         timeState = summary;
         StartMaterials();
         var skipped = profile.Rows("SELECT COUNT(*) FROM material_rejected")[0][0];
-        SetStatus(summary + (materialState.Length == 0 ? "" : "\n" + materialState) + (skipped == "0" ? "" : $"　送信できない素材 {skipped} 件"));
+        SetStatus(summary + (collector!.DeferredMessage.Length == 0 ? "" : "\n" + collector.DeferredMessage) + (materialState.Length == 0 ? "" : "\n" + materialState) + (skipped == "0" ? "" : $"　送信できない素材 {skipped} 件"));
     }
     async Task StopMaterials()
     {
@@ -351,7 +351,7 @@ internal sealed class DeviceWindow : Window
                 foreach (var source in new[] { "claude", "codex" }) if (device.Get(source) == "on") await reader.Scan(source, logRoot(source), from, now.ToUnixTimeSeconds(), token);
                 await reader.Commits(from, token);
             }, token);
-            materialFailures = 0; materialsDue = now.AddSeconds(37); materialState = "";
+            materialFailures = 0; materialsDue = now.AddSeconds(37); materialState = reader.DeferredMessage;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e) when (e is not OutOfMemoryException) { materialsDue = RetryTime(e, now, ref materialFailures); if (e is RetryLater) materialsNotBefore = materialsDue; materialState = "素材：" + Problem(e); }
@@ -362,6 +362,7 @@ internal sealed class DeviceWindow : Window
     {
         ReceiptWait wait when wait.After == DateTimeOffset.MaxValue => "受領位置が一致しません。接続先を確認して「今すぐ同期」を押してください。",
         ReceiptWait => "受領位置を再確認しました。再送を待っています。",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.UnprocessableEntity } => "要求の版が対応していません（422）。端末アプリを更新してください。",
         RetryLater => "利用上限です。指定の時間に再送します。",
         HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized } => "資格情報が失効しました。再接続してください。",
         HttpRequestException { StatusCode: { } s } when (int)s is 400 or 409 or 413 or 422 => $"サーバーが送信内容を拒否しました（{(int)s}）。設定とアプリの版を確認してください。",

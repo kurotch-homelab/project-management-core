@@ -114,6 +114,7 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
     }
     internal static string S(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
     public IReadOnlyDictionary<string, string?> Resolved => resolved;
+    public string DeferredMessage => resolved.ContainsValue(null) ? "Git で作業場所を確認できず、一部の記録を保留しています。Git をインストールし、所有者を確認したリポジトリだけを safe.directory に追加してください。" : "";
     internal void RetryWorkspaces() => checkedFolders.Clear();
     internal sealed class WorkspaceUnavailable : IOException { }
     internal string Place(string cwd)
@@ -124,12 +125,39 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
         var label = resolveForTest != null ? resolveForTest(cwd) : Directory.Exists(cwd) ? WorkspaceName(cwd) : null;
         if (label == null) { if (!Directory.Exists(cwd)) return resolved[cwd] = profile.Get(lookup); resolved[cwd] = null; throw new WorkspaceUnavailable(); }
         label = SafeLabel(label);
-        var k = DeviceProfile.Hash(label.Contains('/') ? "repo:" + label : "folder:" + cwd);
+        var k = DeviceProfile.Hash(label.Contains('/') ? "repo:" + label : "folder:" + FolderRoot(cwd));
         profile.Set(lookup, k);
         profile.Run("INSERT OR IGNORE INTO places(k,label) VALUES($p0,$p1)", k, label);
         return resolved[cwd] = k;
     }
-    public static string? WorkspaceName(string cwd)
+    internal static string FolderRoot(string cwd)
+    {
+        for (var dir = new DirectoryInfo(cwd); dir != null; dir = dir.Parent)
+            if (Path.Exists(Path.Combine(dir.FullName, ".git"))) return dir.FullName;
+        return cwd;
+    }
+    // Read literal HostName mappings only. Dynamic or unmatched aliases retain their origin spelling.
+    static string SshHost(string alias, string config)
+    {
+        bool applies = false;
+        try
+        {
+            foreach (var raw in File.ReadLines(config))
+            {
+                var fields = raw.Split('#')[0].Trim().Split([' ', '\t', '='], StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length < 2) continue;
+                if (fields[0].Equals("Host", StringComparison.OrdinalIgnoreCase))
+                    applies = fields.Skip(1).Contains(alias, StringComparer.OrdinalIgnoreCase);
+                else if (fields[0].Equals("Match", StringComparison.OrdinalIgnoreCase)) applies = false;
+                else if (applies && fields[0].Equals("HostName", StringComparison.OrdinalIgnoreCase))
+                    return Uri.CheckHostName(fields[1]) != UriHostNameType.Unknown ? fields[1] : alias;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return alias;
+    }
+    public static string? WorkspaceName(string cwd, string? sshConfig = null)
     {
         var dir = new DirectoryInfo(cwd);
         for (; dir != null; dir = dir.Parent)
@@ -145,11 +173,13 @@ public sealed class ActivityCollector(DeviceProfile profile, Func<SafeFileHandle
                 var remote = output.GetAwaiter().GetResult().Trim();
                 if (p.ExitCode == 1 && remote == "") return dir.Name;
                 if (p.ExitCode != 0) return null;
-                if (remote.StartsWith("git@", StringComparison.Ordinal) && !remote.Contains("://")) remote = "ssh://" + remote.Replace(':', '/');
-                if (!Uri.TryCreate(remote, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "ssh") || uri.Host.Length == 0) return dir.Name;
+                if (!remote.Contains("://") && System.Text.RegularExpressions.Regex.Match(remote, @"^(?:[\w.-]+@)?([\w.-]+):([^/\\][^\\]*)$") is { Success: true } scp && scp.Groups[1].Length > 1)
+                    remote = "ssh://" + scp.Groups[1].Value + "/" + scp.Groups[2].Value;
+                if (!Uri.TryCreate(remote, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http" or "ssh") || uri.Host.Length == 0) return dir.Name;
                 var parts = uri.AbsolutePath.Trim('/').Split('/');
                 if (parts.Length < 2) return dir.Name;
-                var name = (uri.IdnHost + "/" + string.Join("/", parts)).ToLowerInvariant();
+                var host = uri.Scheme == "ssh" ? SshHost(uri.IdnHost, sshConfig ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh", "config")) : uri.IdnHost;
+                var name = (host + "/" + string.Join("/", parts)).ToLowerInvariant();
                 if (name.EndsWith(".git")) name = name[..^4];
                 return Valid(name) ? name : dir.Name;
             }

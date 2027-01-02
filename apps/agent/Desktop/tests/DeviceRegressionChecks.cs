@@ -89,7 +89,9 @@ internal static partial class Program
                 Event(20,"event_msg",Item("UserMessage","e","Later request"))]);
             c.Collect("codex", directory.FullName, 0, 10, default);
             Check(p.Rows("SELECT label FROM places").Single()[0] == "right", "Other places make progress during Git failure");
+            Check(c.DeferredMessage.Contains("Git") && c.DeferredMessage.Contains("safe.directory"), "Deferred workspace explains the repair");
             offline = false; c.Collect("codex", directory.FullName, 0, 10, default);
+            Check(c.DeferredMessage == "", "Recovered workspace clears the explanation");
             Check(p.Rows("SELECT 1 FROM seen WHERE t=2").Count > 0, "Deferred time recovered");
             p.Run("UPDATE places SET enabled=2"); var m = new ReportMaterials(p, c, FileIdentity.FromHandle);
             offline = true; await m.Scan("codex", directory.FullName, 0, 10, default);

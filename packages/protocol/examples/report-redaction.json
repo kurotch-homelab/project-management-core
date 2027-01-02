@@ -46,5 +46,145 @@
   {
     "input": "A / B の2案",
     "expected": "A / B の2案"
+  },
+  {
+    "input": "/data/example/report.md",
+    "expected": "作業場所"
+  },
+  {
+    "input": "/app/src/main.ts",
+    "expected": "作業場所"
+  },
+  {
+    "input": "/work/example/a/b.txt",
+    "expected": "作業場所"
+  },
+  {
+    "input": "/Applications/Example.app/Contents/a",
+    "expected": "作業場所"
+  },
+  {
+    "input": "/Users/Example Person/work/file",
+    "expected": "作業場所"
+  },
+  {
+    "input": "（/srv2/example/log.txt）",
+    "expected": "（作業場所）"
+  },
+  {
+    "input": "cwd:/home/example/report",
+    "expected": "cwd:作業場所"
+  },
+  {
+    "input": "GET /v1/reports/a",
+    "expected": "GET /v1/reports/a"
+  },
+  {
+    "input": "GET /deep/example/file.md",
+    "expected": "GET /deep/example/file.md"
+  },
+  {
+    "input": "/v1/reports/a",
+    "expected": "/v1/reports/a"
+  },
+  {
+    "input": "/settings",
+    "expected": "/settings"
+  },
+  {
+    "input": "/settings/mail を開く",
+    "expected": "/settings/mail を開く"
+  },
+  {
+    "input": "https://example.test/data/example/report.md",
+    "expected": "https://example.test/data/example/report.md"
+  },
+  {
+    "input": "12:30/13:00",
+    "expected": "12:30/13:00"
+  },
+  {
+    "input": "max_tokens: 4096",
+    "expected": "max_tokens: 4096"
+  },
+  {
+    "input": "tokenCount=1200",
+    "expected": "tokenCount=1200"
+  },
+  {
+    "input": "basic end-to-end test",
+    "expected": "basic end-to-end test"
+  },
+  {
+    "input": "Basic authentication",
+    "expected": "Basic authentication"
+  },
+  {
+    "input": "password: 必須項目にする",
+    "expected": "password: 必須項目にする"
+  },
+  {
+    "input": "DB_PASS=example",
+    "expected": "DB_PASS=[伏せ字]"
+  },
+  {
+    "input": "curl -u example:sample",
+    "expected": "curl -u [伏せ字]"
+  },
+  {
+    "input": "mysql -pexample",
+    "expected": "mysql -p[伏せ字]"
+  },
+  {
+    "input": "Ocp-Apim-Subscription-Key: example",
+    "expected": "Ocp-Apim-Subscription-Key: [伏せ字]"
+  },
+  {
+    "input": "https://example.test/?sig=example",
+    "expected": "https://example.test/?sig=[伏せ字]"
+  },
+  {
+    "input": "password is example",
+    "expected": "password is [伏せ字]"
+  },
+  {
+    "input": "パスワード「example」",
+    "expected": "パスワード「[伏せ字]」"
+  },
+  {
+    "input": "パスワードを example に変更",
+    "expected": "パスワードを [伏せ字] に変更"
+  },
+  {
+    "input": "Bearer　example-value",
+    "expected": "Bearer [伏せ字]"
+  },
+  {
+    "input": "C:\\\\Example\\\\report.txt",
+    "expected": "作業場所"
+  },
+  {
+    "input": "～は「/home/example/sample」です",
+    "expected": "～は「作業場所」です"
+  },
+  {
+    "input": "パスワードは8文字以上にする",
+    "expected": "パスワードは8文字以上にする"
+  },
+  {
+    "input": "/data/example",
+    "expected": "作業場所"
+  },
+  {
+    "input": "tool -print result",
+    "expected": "tool -print result"
+  },
+  {
+    "input": "Bearer authentication",
+    "expected": "Bearer authentication"
+  },
+  {
+    "input": "DB_PASS=\"example value\"",
+    "expected": "DB_PASS=[伏せ字]"
   }
 ]
